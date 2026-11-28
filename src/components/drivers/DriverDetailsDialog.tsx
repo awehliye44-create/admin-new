@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getDaysUntilExpiryLondon } from '@/lib/documentExpiryLondon';
-import { isDocumentExpired, isDocumentExpiringSoon } from '@/lib/driverDocumentCompliance';
 import { DriverPayoutPanel } from "@/components/drivers/DriverPayoutPanel";
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
@@ -74,6 +72,11 @@ import {
   versionLifecycleLabel,
   type DocumentVersionRow,
 } from '@/lib/documentVersionChains';
+import {
+  buildDriverDetailsDocumentRows,
+  configuredDocumentTypesForServiceArea,
+  driverDetailsMandatoryCompletion,
+} from '@/lib/driverDetailsDocumentList';
 
 interface Driver {
   id: string;
@@ -278,7 +281,7 @@ export function DriverDetailsDialog({
   });
 
   // React Query: document compliance
-  const { data: documentCompliance = { requiredTypes: [], driverDocs: [], documentRecords: [] as DriverDocumentRecord[] }, isLoading: isLoadingDocs } = useQuery({
+  const { data: documentCompliance = { configuredTypes: [], driverDocs: [], documentRecords: [] as DriverDocumentRecord[] }, isLoading: isLoadingDocs } = useQuery({
     queryKey: ['driver-doc-compliance', driver?.id],
     queryFn: () => fetchDocumentComplianceData(driver!.id),
     staleTime: 60_000,
@@ -340,7 +343,7 @@ export function DriverDetailsDialog({
       mandatory: boolean;
       is_active: boolean;
       expiry_required: boolean;
-      display_in_driver_app: boolean;
+      sort_order: number | null;
     }[] = [];
 
     if (assignedServiceAreaId) {
@@ -349,10 +352,10 @@ export function DriverDetailsDialog({
         mandatory: boolean;
         is_active: boolean;
         expiry_required: boolean;
-        display_in_driver_app: boolean;
+        sort_order: number | null;
       }>('drivers', 'service_area_document_rules', {
         columns: [
-          'doc_type_id', 'mandatory', 'is_active', 'expiry_required', 'display_in_driver_app',
+          'doc_type_id', 'mandatory', 'is_active', 'expiry_required', 'sort_order',
         ],
         filters: [{ op: 'eq', col: 'service_area_id', val: assignedServiceAreaId }],
         limit: 500,
@@ -360,21 +363,8 @@ export function DriverDetailsDialog({
       saRules = rulesData;
     }
 
-    // Assigned SA only — no global is_required fallback, no multi-SA union.
-    const requiredTypes = allTypes
-      .map((dt) => {
-        const saRule = saRules.find((r) => r.doc_type_id === dt.id);
-        if (!saRule) return null;
-        if (!saRule.is_active || !saRule.mandatory || saRule.display_in_driver_app === false) {
-          return null;
-        }
-        return {
-          slug: dt.slug,
-          name: dt.name,
-          has_expiry: saRule.expiry_required !== false,
-        };
-      })
-      .filter(Boolean) as { slug: string; name: string; has_expiry: boolean }[];
+    // Assigned SA only — active rules, mandatory and optional. No global fallback.
+    const configuredTypes = configuredDocumentTypesForServiceArea(allTypes, saRules);
 
     const documentRecords = (docsPage.rows || []) as DriverDocumentRecord[];
     const driverDocs = documentRecords.filter(
@@ -382,7 +372,7 @@ export function DriverDetailsDialog({
     );
 
     return {
-      requiredTypes,
+      configuredTypes,
       driverDocs,
       documentRecords,
       assignedServiceAreaId,
@@ -391,37 +381,19 @@ export function DriverDetailsDialog({
     };
   };
 
-  const getDocComplianceItems = () => {
-    const { requiredTypes, driverDocs } = documentCompliance;
-
-    return requiredTypes.map((dt) => {
-      const doc = driverDocs.find((d) => d.document_type === dt.slug);
-      if (!doc) {
-        return { name: dt.name, slug: dt.slug, status: 'missing' as const, daysLeft: null, fileUrl: null, doc: null };
-      }
-      const base = { name: dt.name, slug: dt.slug, fileUrl: doc.file_url, doc };
-
-      if (doc.status === 'rejected') return { ...base, status: 'rejected' as const, daysLeft: null };
-      if (doc.status !== 'approved') return { ...base, status: 'pending' as const, daysLeft: null };
-
-      if (doc.expiry_date) {
-        const daysLeft = getDaysUntilExpiryLondon(doc.expiry_date);
-        if (isDocumentExpired(doc.expiry_date)) {
-          return { ...base, status: 'expired' as const, daysLeft };
-        }
-        if (isDocumentExpiringSoon(doc.expiry_date, 30)) {
-          return { ...base, status: 'expiring_soon' as const, daysLeft };
-        }
-      }
-
-      return { ...base, status: 'valid' as const, daysLeft: null };
-    });
+  const getDocComplianceItems = (activeVehicleId: string | null) => {
+    return buildDriverDetailsDocumentRows(
+      documentCompliance.configuredTypes ?? [],
+      documentCompliance.driverDocs ?? [],
+      activeVehicleId,
+    );
   };
 
   const canApproveDriver = () => {
-    const items = getDocComplianceItems();
-    if (items.length === 0) return true; // No required docs configured
-    return items.every((i) => i.status === 'valid' || i.status === 'expiring_soon');
+    const activeVehicleId = vehicles.find(
+      (vehicle) => vehicle.driver_id === driver?.id && vehicle.is_trip_active && vehicle.operational_status !== 'archived',
+    )?.id ?? null;
+    return driverDetailsMandatoryCompletion(getDocComplianceItems(activeVehicleId)).complete;
   };
 
   const fetchTierCategories = async () => {
@@ -1064,11 +1036,12 @@ export function DriverDetailsDialog({
                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                   </div>
                 ) : (() => {
-                  const items = getDocComplianceItems();
+                  const activeVehicle = driverVehicles.find((vehicle) => vehicle.is_trip_active) ?? null;
+                  const items = getDocComplianceItems(activeVehicle?.id ?? null);
+                  const completion = driverDetailsMandatoryCompletion(items);
                   // Removed drivers: view only, same as the Documents page.
                   const driverRemoved = driver.driver_status === 'deleted' || Boolean(driver.deleted_at);
                   const canAddDocs = canAddDocuments && !driverRemoved;
-                  const approvedItems = items.filter(i => i.status === 'valid' || i.status === 'expiring_soon');
                   const complianceMeta = documentCompliance as {
                     assignedServiceAreaId?: string | null;
                     assignedServiceAreaName?: string | null;
@@ -1076,9 +1049,7 @@ export function DriverDetailsDialog({
                   };
                   const assignedSaName = complianceMeta.assignedServiceAreaName ?? null;
                   const rulesConfigured = complianceMeta.rulesConfigured !== false;
-                  const blocking = items.filter((i) =>
-                    ['missing', 'expired', 'rejected', 'pending'].includes(i.status),
-                  );
+                  const blockingCount = completion.blockingMandatory;
 
                   return (
                     <div className="space-y-4">
@@ -1103,7 +1074,7 @@ export function DriverDetailsDialog({
                               ? 'DRIVER_SERVICE_AREA_NOT_ASSIGNED'
                               : !rulesConfigured
                               ? 'SERVICE_AREA_DOCUMENT_RULES_NOT_CONFIGURED'
-                              : `${items.length} mandatory for ${assignedSaName}`}
+                              : `${completion.mandatoryCount} mandatory and ${completion.optionalCount} optional for ${assignedSaName}`}
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground">
@@ -1124,24 +1095,24 @@ export function DriverDetailsDialog({
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-muted-foreground" />
                           <span className="text-sm text-muted-foreground">
-                            {approvedItems.length} of {items.length} required document{items.length !== 1 ? 's' : ''} approved
+                            {completion.approvedMandatory} of {completion.mandatoryCount} mandatory document{completion.mandatoryCount !== 1 ? 's' : ''} approved
                             {assignedSaName ? ` (${assignedSaName})` : ''}
                           </span>
                         </div>
-                        {items.length === 0 && assignedSaName && rulesConfigured ? (
+                        {completion.mandatoryCount === 0 && assignedSaName && rulesConfigured ? (
                           <Badge variant="outline" className="text-green-700 bg-green-500/10 border-green-500/30">
                             <CheckCircle className="h-3 w-3 mr-1" />
                             No mandatory docs
                           </Badge>
-                        ) : approvedItems.length === items.length && items.length > 0 ? (
+                        ) : completion.complete && completion.mandatoryCount > 0 ? (
                           <Badge variant="outline" className="text-green-700 bg-green-500/10 border-green-500/30">
                             <CheckCircle className="h-3 w-3 mr-1" />
                             All Approved
                           </Badge>
-                        ) : blocking.length > 0 ? (
+                        ) : blockingCount > 0 ? (
                           <Badge variant="outline" className="text-red-700 bg-red-500/10 border-red-500/30">
                             <AlertTriangle className="h-3 w-3 mr-1" />
-                            {blocking.length} blocking
+                            {blockingCount} blocking
                           </Badge>
                         ) : null}
                       </div>
@@ -1154,6 +1125,8 @@ export function DriverDetailsDialog({
                                 ? 'text-green-700 bg-green-500/10 border-green-500/30'
                                 : item.status === 'expiring_soon'
                                 ? 'text-yellow-700 bg-yellow-500/10 border-yellow-500/30'
+                                : item.status === 'not_uploaded'
+                                ? 'text-muted-foreground bg-muted border-border'
                                 : item.status === 'expired' || item.status === 'missing' || item.status === 'rejected'
                                 ? 'text-red-700 bg-red-500/10 border-red-500/30'
                                 : 'text-amber-700 bg-amber-500/10 border-amber-500/30';
@@ -1164,6 +1137,8 @@ export function DriverDetailsDialog({
                                 ? `Expiring in ${item.daysLeft} days`
                                 : item.status === 'missing'
                                 ? 'Missing'
+                                : item.status === 'not_uploaded'
+                                ? 'Not uploaded'
                                 : item.status === 'expired'
                                 ? 'Expired'
                                 : item.status === 'rejected'
@@ -1175,6 +1150,16 @@ export function DriverDetailsDialog({
                                   <FileText className="h-4 w-4 text-muted-foreground" />
                                   <div>
                                     <span className="text-sm font-medium">{item.name}</span>
+                                    <Badge variant="outline" className="ml-2 text-xs">
+                                      {item.requirement === 'mandatory' ? 'Mandatory' : 'Optional'}
+                                    </Badge>
+                                    <p className="text-xs text-muted-foreground">
+                                      {item.vehicleScoped
+                                        ? activeVehicle
+                                          ? `Active vehicle · ${activeVehicle.license_plate || 'registration on file'}`
+                                          : 'Active vehicle · none assigned'
+                                        : 'Driver document'}
+                                    </p>
                                     <p className="text-xs text-muted-foreground">
                                       {item.doc?.expiry_date
                                         ? `Expires ${new Date(`${item.doc.expiry_date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
@@ -1249,7 +1234,7 @@ export function DriverDetailsDialog({
                                       Re-reject
                                     </Button>
                                   )}
-                                  {canAddDocs && ['missing', 'rejected', 'expired'].includes(item.status) && (
+                                  {canAddDocs && ['missing', 'not_uploaded', 'rejected', 'expired'].includes(item.status) && (
                                     <Button
                                       variant="ghost"
                                       size="sm"

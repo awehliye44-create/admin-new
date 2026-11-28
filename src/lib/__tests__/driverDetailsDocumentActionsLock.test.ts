@@ -32,7 +32,7 @@ describe('Driver Details document actions', () => {
 
   it('offers Add on missing, rejected and expired rows only to staff allowed to upload', () => {
     expect(DETAILS).toMatch(
-      /canAddDocs && \['missing', 'rejected', 'expired'\]\.includes\(item\.status\)[\s\S]{0,300}setIsAddDocumentsOpen\(true\)/,
+      /canAddDocs && \['missing', 'not_uploaded', 'rejected', 'expired'\]\.includes\(item\.status\)[\s\S]{0,300}setIsAddDocumentsOpen\(true\)/,
     );
   });
 
