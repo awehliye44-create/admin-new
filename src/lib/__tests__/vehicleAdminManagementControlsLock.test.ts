@@ -16,7 +16,7 @@ describe('vehicle admin management controls lock', () => {
   const lib = read('src/lib/vehicleLifecycleAdmin.ts');
   const vehicles = read('src/pages/Vehicles.tsx');
   const details = read('src/components/drivers/DriverDetailsDialog.tsx');
-  const docs = read('src/pages/Documents.tsx');
+  const docs = read('src/components/drivers/DriverDetailsDialog.tsx');
   const edit = read('src/components/vehicles/AdminVehicleEditDialog.tsx');
 
   it('lifecycle Admin RPCs use page RBAC, not has_role-only', () => {
@@ -66,17 +66,16 @@ describe('vehicle admin management controls lock', () => {
     expect(details).toContain('adminArchiveDriverVehicle');
   });
 
-  it('Documents soft-retire live rows and require reason for hard purge', () => {
-    expect(docs).toContain('adminRetireDocument');
-    expect(docs).toContain('Remove from active use');
+  it('Driver Details keeps document history and vehicle-link resolve without deleting rows', () => {
     expect(docs).toContain('Edit metadata');
-    expect(docs).toContain('purgeReason');
-    expect(docs).toContain('A reason is required for permanent deletion');
     expect(docs).toContain('Show history');
     expect(docs).toContain('adminResolveDocumentVehicleLink');
     expect(docs).toContain('groupDocumentsIntoVersionChains');
     expect(docs).toContain('versionLifecycleLabel');
-    expect(docs).toMatch(/Current|Retired/);
+    expect(docs).toContain('Ambiguous vehicle link');
+    expect(docs).not.toContain('adminRetireDocument');
+    expect(docs).not.toContain('Delete permanently');
+    expect(docs).not.toMatch(/adminPageMutate\('drivers', 'documents', 'delete'/);
   });
 
   it('shared reassignment copy states driver-private docs stay private', () => {

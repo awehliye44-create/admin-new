@@ -16,7 +16,6 @@ const LIFECYCLE = new URL(
   import.meta.url,
 );
 const VEHICLES_PAGE = new URL("../../../src/pages/Vehicles.tsx", import.meta.url);
-const DOCUMENTS_PAGE = new URL("../../../src/pages/Documents.tsx", import.meta.url);
 const DRIVER_DETAILS = new URL(
   "../../../src/components/drivers/DriverDetailsDialog.tsx",
   import.meta.url,
@@ -98,10 +97,9 @@ Deno.test("Admin Vehicles / Driver Details / Documents expose assign, return, re
   assert(details.includes("Return to fleet"));
   assert(details.includes("adminReactivateDriverVehicle"));
 
-  const docs = await Deno.readTextFile(DOCUMENTS_PAGE);
-  assert(docs.includes("Resolve vehicle link"));
-  assert(docs.includes("adminResolveDocumentVehicleLink"));
-  assert(docs.includes("ambiguous"));
+  assert(details.includes("Resolve vehicle link"));
+  assert(details.includes("adminResolveDocumentVehicleLink"));
+  assert(details.includes("ambiguity_review_required"));
 
   const lib = await Deno.readTextFile(ADMIN_LIB);
   assert(lib.includes("admin_assign_shared_vehicle"));

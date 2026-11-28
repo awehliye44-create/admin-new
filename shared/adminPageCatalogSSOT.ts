@@ -116,7 +116,13 @@ export const ADMIN_PAGE_CATALOG: readonly AdminPageDefinition[] = [
   { slug: 'drivers', label: 'Driver List', group: 'fleet', help: 'Allows the role to view driver accounts, status, and onboarding progress.' },
   { slug: 'vehicles', label: 'Vehicle List', group: 'fleet', help: 'Allows the role to view and manage vehicles and their approval state.' },
   { slug: 'vehicle-types', label: 'Vehicle Types', group: 'fleet', help: 'Allows the role to manage the vehicle categories offered to customers.' },
-  { slug: 'documents', label: 'Document Review', group: 'fleet', help: 'Allows the role to view driver and vehicle documents and their expiry state.' },
+  {
+    slug: 'documents',
+    label: 'Document Review',
+    group: 'fleet',
+    sidebar: false,
+    help: 'Legacy grant kept for existing roles. Driver documents are viewed, added, rejected, and edited from Driver Details. This grant no longer opens a separate page.',
+  },
   { slug: 'document-management', label: 'Document Management', group: 'fleet', help: 'Allows the role to review, approve, or reject uploaded compliance documents.' },
 
   // Service areas

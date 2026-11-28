@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDaysUntilExpiryLondon } from '@/lib/documentExpiryLondon';
 import { isDocumentExpired, isDocumentExpiringSoon } from '@/lib/driverDocumentCompliance';
 import { DriverPayoutPanel } from "@/components/drivers/DriverPayoutPanel";
@@ -16,6 +16,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -63,10 +64,16 @@ import {
   adminListOpenVehicleAssignments,
   adminReactivateDriverVehicle,
   adminReturnSharedVehicleAssignment,
+  adminResolveDocumentVehicleLink,
   adminSetTripActiveVehicle,
   adminSuspendDriverVehicle,
   type OpenVehicleAssignment,
 } from '@/lib/vehicleLifecycleAdmin';
+import {
+  groupDocumentsIntoVersionChains,
+  versionLifecycleLabel,
+  type DocumentVersionRow,
+} from '@/lib/documentVersionChains';
 
 interface Driver {
   id: string;
@@ -141,6 +148,22 @@ interface Region {
   name: string;
 }
 
+interface DriverDocumentRecord {
+  id: string;
+  document_type: string;
+  document_name: string;
+  status: string;
+  expiry_date: string | null;
+  file_url: string | null;
+  notes: string | null;
+  is_current: boolean | null;
+  superseded_by: string | null;
+  vehicle_id: string | null;
+  ambiguity_review_required: boolean | null;
+  created_at: string;
+  rejection_reason: string | null;
+}
+
 interface DriverDetailsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -174,10 +197,22 @@ export function DriverDetailsDialog({
   canAddDocuments = false,
   onDocumentsChanged,
 }: DriverDetailsDialogProps) {
+  const queryClient = useQueryClient();
   const [docReviewTarget, setDocReviewTarget] = useState<{
     doc: DocumentReviewTarget;
     decision: DocumentReviewDecision;
   } | null>(null);
+  const [showDocHistory, setShowDocHistory] = useState(false);
+  const [metaTarget, setMetaTarget] = useState<DriverDocumentRecord | null>(null);
+  const [metaExpiry, setMetaExpiry] = useState('');
+  const [metaNotes, setMetaNotes] = useState('');
+  const [metaBusy, setMetaBusy] = useState(false);
+  const [ambiguityTarget, setAmbiguityTarget] = useState<DriverDocumentRecord | null>(null);
+  const [ambiguityVehicles, setAmbiguityVehicles] = useState<
+    { id: string; make: string | null; model: string | null; year: number | null; license_plate: string | null }[]
+  >([]);
+  const [ambiguityVehicleId, setAmbiguityVehicleId] = useState('');
+  const [ambiguityBusy, setAmbiguityBusy] = useState(false);
   const [isAddDocumentsOpen, setIsAddDocumentsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [isUpdating, setIsUpdating] = useState(false);
@@ -243,7 +278,7 @@ export function DriverDetailsDialog({
   });
 
   // React Query: document compliance
-  const { data: documentCompliance = { requiredTypes: [], driverDocs: [] }, isLoading: isLoadingDocs } = useQuery({
+  const { data: documentCompliance = { requiredTypes: [], driverDocs: [], documentRecords: [] as DriverDocumentRecord[] }, isLoading: isLoadingDocs } = useQuery({
     queryKey: ['driver-doc-compliance', driver?.id],
     queryFn: () => fetchDocumentComplianceData(driver!.id),
     staleTime: 60_000,
@@ -253,6 +288,7 @@ export function DriverDetailsDialog({
   useEffect(() => {
     if (open && driver) {
       setIsPetFriendly(driver.is_pet_friendly ?? false);
+      setShowDocHistory(false);
       fetchTierCategories();
       fetchDriverCommissionData();
     }
@@ -269,16 +305,15 @@ export function DriverDetailsDialog({
         order: [{ col: 'display_order', asc: true }],
         limit: 500,
       }),
-      adminPageSelect('drivers', 'documents', {
+      adminPageSelect<DriverDocumentRecord>('drivers', 'documents', {
         columns: [
           'id', 'document_type', 'document_name', 'status', 'expiry_date', 'file_url',
-          'is_current', 'superseded_by',
+          'notes', 'is_current', 'superseded_by', 'vehicle_id', 'ambiguity_review_required',
+          'created_at', 'rejection_reason',
         ],
-        filters: [
-          { op: 'eq', col: 'driver_id', val: driverId },
-          { op: 'eq', col: 'is_current', val: true },
-        ],
-        limit: 200,
+        filters: [{ op: 'eq', col: 'driver_id', val: driverId }],
+        order: [{ col: 'created_at', asc: false }],
+        limit: 500,
       }),
       adminPageSelect('drivers', 'drivers', {
         columns: ['id', 'service_area_id'],
@@ -341,9 +376,15 @@ export function DriverDetailsDialog({
       })
       .filter(Boolean) as { slug: string; name: string; has_expiry: boolean }[];
 
+    const documentRecords = (docsPage.rows || []) as DriverDocumentRecord[];
+    const driverDocs = documentRecords.filter(
+      (doc) => doc.is_current !== false && !doc.superseded_by,
+    );
+
     return {
       requiredTypes,
-      driverDocs: (docsPage.rows || []) as { id: string; document_type: string; document_name: string; status: string; expiry_date: string | null; file_url: string | null }[],
+      driverDocs,
+      documentRecords,
       assignedServiceAreaId,
       assignedServiceAreaName,
       rulesConfigured: Boolean(assignedServiceAreaId) && saRules.length > 0,
@@ -684,6 +725,89 @@ export function DriverDetailsDialog({
     (v) => v.driver_id === driver.id && v.operational_status !== 'archived',
   );
   const anotherVehicleIsActive = driverVehicles.some((v) => v.is_trip_active);
+
+  const refreshDriverDocuments = () => {
+    void queryClient.invalidateQueries({ queryKey: ['driver-doc-compliance', driver.id] });
+    onDocumentsChanged?.();
+  };
+
+  const openDocumentMetadata = (doc: {
+    id: string;
+    expiry_date: string | null;
+    notes?: string | null;
+    document_type: string;
+    document_name: string;
+    status: string;
+    file_url?: string | null;
+    is_current?: boolean | null;
+    superseded_by?: string | null;
+    vehicle_id?: string | null;
+    ambiguity_review_required?: boolean | null;
+    created_at?: string;
+    rejection_reason?: string | null;
+  }) => {
+    setMetaTarget({
+      id: doc.id,
+      document_type: doc.document_type,
+      document_name: doc.document_name,
+      status: doc.status,
+      expiry_date: doc.expiry_date,
+      file_url: doc.file_url ?? null,
+      notes: doc.notes ?? null,
+      is_current: doc.is_current ?? null,
+      superseded_by: doc.superseded_by ?? null,
+      vehicle_id: doc.vehicle_id ?? null,
+      ambiguity_review_required: doc.ambiguity_review_required ?? null,
+      created_at: doc.created_at ?? '',
+      rejection_reason: doc.rejection_reason ?? null,
+    });
+    setMetaExpiry(doc.expiry_date ?? '');
+    setMetaNotes(doc.notes ?? '');
+  };
+
+  const openAmbiguousVehicleLink = async (doc: { id: string; vehicle_id?: string | null }) => {
+    setAmbiguityTarget({
+      id: doc.id,
+      document_type: '',
+      document_name: '',
+      status: '',
+      expiry_date: null,
+      file_url: null,
+      notes: null,
+      is_current: null,
+      superseded_by: null,
+      vehicle_id: doc.vehicle_id ?? null,
+      ambiguity_review_required: true,
+      created_at: '',
+      rejection_reason: null,
+    });
+    setAmbiguityVehicleId(doc.vehicle_id ?? '');
+    try {
+      const { rows } = await adminPageSelect<{
+        id: string;
+        make: string | null;
+        model: string | null;
+        year: number | null;
+        license_plate: string | null;
+      }>('drivers', 'vehicles', {
+        columns: ['id', 'make', 'model', 'year', 'license_plate'],
+        filters: [{ op: 'eq', col: 'driver_id', val: driver.id }],
+        limit: 50,
+      });
+      setAmbiguityVehicles(rows);
+    } catch {
+      setAmbiguityVehicles([]);
+      toast.error('Could not load this driver’s vehicles');
+    }
+  };
+
+  const openDocumentFile = async (fileUrl: string | null) => {
+    if (!fileUrl) return;
+    const { getSignedDocumentUrl } = await import('@/hooks/useDriverFileUrl');
+    const url = await getSignedDocumentUrl(fileUrl);
+    if (url) window.open(url, '_blank');
+    else toast.error('Document file could not be loaded');
+  };
 
   return (
     <>
@@ -1056,6 +1180,11 @@ export function DriverDetailsDialog({
                                         ? `Expires ${new Date(`${item.doc.expiry_date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
                                         : 'No expiry date'}
                                     </p>
+                                    {item.doc?.ambiguity_review_required ? (
+                                      <Badge variant="outline" className="mt-1 bg-amber-100 text-amber-800 text-xs">
+                                        Ambiguous vehicle link
+                                      </Badge>
+                                    ) : null}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -1131,6 +1260,26 @@ export function DriverDetailsDialog({
                                       Add
                                     </Button>
                                   )}
+                                  {!driverRemoved && item.doc ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs"
+                                      onClick={() => openDocumentMetadata(item.doc!)}
+                                    >
+                                      Edit metadata
+                                    </Button>
+                                  ) : null}
+                                  {!driverRemoved && item.doc?.ambiguity_review_required ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs"
+                                      onClick={() => void openAmbiguousVehicleLink(item.doc!)}
+                                    >
+                                      Resolve vehicle link
+                                    </Button>
+                                  ) : null}
                                   <Badge variant="outline" className={statusClass}>
                                     {statusLabel}
                                   </Badge>
@@ -1148,6 +1297,173 @@ export function DriverDetailsDialog({
                             : `No mandatory documents for ${assignedSaName}. Driver can go online.`}
                         </div>
                       )}
+
+                      {(() => {
+                        const records = documentCompliance.documentRecords ?? [];
+                        const versionRows: DocumentVersionRow[] = records.map((doc) => ({
+                          ...doc,
+                          driver_id: driver.id,
+                          is_current: doc.is_current !== false,
+                          reviewed_at: null,
+                        }));
+                        const chains = groupDocumentsIntoVersionChains(versionRows);
+                        const checklistIds = new Set(
+                          items.filter((item) => item.doc).map((item) => item.doc!.id),
+                        );
+                        const visibleChains = chains
+                          .map((chain) => ({
+                            ...chain,
+                            versions: showDocHistory
+                              ? chain.versions
+                              : chain.versions.filter(
+                                  (version) =>
+                                    Boolean(version.ambiguity_review_required) ||
+                                    (version.is_current !== false &&
+                                      !version.superseded_by &&
+                                      !checklistIds.has(version.id)),
+                                ),
+                          }))
+                          .filter((chain) => chain.versions.length > 0);
+
+                        return (
+                          <div className="space-y-3 border rounded-lg p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-medium">Document records</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Files, versions, and vehicle links stay on this driver. Show history for earlier versions.
+                                </p>
+                              </div>
+                              <Button
+                                variant={showDocHistory ? 'default' : 'outline'}
+                                size="sm"
+                                onClick={() => setShowDocHistory((current) => !current)}
+                              >
+                                {showDocHistory ? 'Hide history' : 'Show history'}
+                              </Button>
+                            </div>
+                            {visibleChains.length === 0 ? (
+                              <p className="text-xs text-muted-foreground">
+                                {records.length === 0
+                                  ? 'No document records yet.'
+                                  : 'Required documents are listed above.'}
+                              </p>
+                            ) : (
+                              visibleChains.map((chain) =>
+                                chain.versions.map((version, versionIndex) => {
+                                  const lifecycle = versionLifecycleLabel(version);
+                                  const plate = vehicles.find((vehicle) => vehicle.id === version.vehicle_id)
+                                    ?.license_plate;
+                                  const isCurrent = version.is_current !== false && !version.superseded_by;
+                                  return (
+                                    <div
+                                      key={version.id}
+                                      className={`flex items-start justify-between gap-3 p-3 border rounded-lg ${
+                                        versionIndex > 0 ? 'bg-muted/40' : ''
+                                      }`}
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-medium truncate">{version.document_name}</p>
+                                        <p className="text-xs text-muted-foreground">
+                                          {version.document_type}
+                                          {version.vehicle_id
+                                            ? ` · ${plate || 'registration on file'}`
+                                            : ''}
+                                        </p>
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                          <Badge variant="outline" className="text-xs">
+                                            {lifecycle}
+                                          </Badge>
+                                          <Badge variant="outline" className="text-xs">
+                                            {version.status}
+                                          </Badge>
+                                          {version.ambiguity_review_required ? (
+                                            <Badge variant="outline" className="bg-amber-100 text-amber-800 text-xs">
+                                              Ambiguous vehicle link
+                                            </Badge>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                      <div className="flex flex-wrap justify-end gap-1">
+                                        {version.file_url ? (
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs"
+                                            onClick={() => void openDocumentFile(version.file_url ?? null)}
+                                          >
+                                            <Eye className="h-3 w-3 mr-1" />
+                                            View
+                                          </Button>
+                                        ) : null}
+                                        {!driverRemoved && isCurrent && !checklistIds.has(version.id) && version.status === 'pending' ? (
+                                          <>
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              className="h-7 px-2 text-xs text-green-700"
+                                              onClick={() => setDocReviewTarget({
+                                                doc: { ...version, driver_id: driver.id },
+                                                decision: 'approved',
+                                              })}
+                                            >
+                                              Approve
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              className="h-7 px-2 text-xs text-destructive"
+                                              onClick={() => setDocReviewTarget({
+                                                doc: { ...version, driver_id: driver.id },
+                                                decision: 'rejected',
+                                              })}
+                                            >
+                                              Reject
+                                            </Button>
+                                          </>
+                                        ) : null}
+                                        {!driverRemoved && isCurrent && !checklistIds.has(version.id) && version.status === 'approved' ? (
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs text-destructive"
+                                            onClick={() => setDocReviewTarget({
+                                              doc: { ...version, driver_id: driver.id },
+                                              decision: 'rejected',
+                                            })}
+                                          >
+                                            Re-reject
+                                          </Button>
+                                        ) : null}
+                                        {!driverRemoved ? (
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs"
+                                            onClick={() => openDocumentMetadata(version)}
+                                          >
+                                            Edit metadata
+                                          </Button>
+                                        ) : null}
+                                        {!driverRemoved && version.ambiguity_review_required ? (
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs"
+                                            onClick={() => void openAmbiguousVehicleLink(version)}
+                                          >
+                                            Resolve vehicle link
+                                          </Button>
+                                        ) : null}
+                                      </div>
+                                    </div>
+                                  );
+                                }),
+                              )
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })()}
@@ -1771,15 +2087,145 @@ export function DriverDetailsDialog({
             decision={docReviewTarget?.decision ?? null}
             driverName={`${driver.first_name} ${driver.last_name}`.trim()}
             pageSlug="drivers"
-            onReviewed={onDocumentsChanged}
+            onReviewed={refreshDriverDocuments}
           />
           <AdminAddDriverDocumentsDialog
             open={isAddDocumentsOpen}
             onOpenChange={setIsAddDocumentsOpen}
             driver={driver}
             canUpload={canAddDocuments}
-            onSubmitted={onDocumentsChanged}
+            onSubmitted={refreshDriverDocuments}
           />
+          <Dialog
+            open={Boolean(metaTarget)}
+            onOpenChange={(next) => {
+              if (!next) setMetaTarget(null);
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Edit document metadata</DialogTitle>
+                <DialogDescription>
+                  Update the expiry date and notes. The file, earlier versions, and the audit record stay in place.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="driver-doc-meta-expiry">Expiry date</Label>
+                  <Input
+                    id="driver-doc-meta-expiry"
+                    type="date"
+                    value={metaExpiry}
+                    onChange={(event) => setMetaExpiry(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="driver-doc-meta-notes">Notes</Label>
+                  <Textarea
+                    id="driver-doc-meta-notes"
+                    value={metaNotes}
+                    onChange={(event) => setMetaNotes(event.target.value)}
+                    rows={3}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setMetaTarget(null)} disabled={metaBusy}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={metaBusy || !metaTarget}
+                  onClick={() => {
+                    if (!metaTarget) return;
+                    setMetaBusy(true);
+                    void adminPageMutate('drivers', 'documents', 'update', {
+                      id: metaTarget.id,
+                      patch: {
+                        expiry_date: metaExpiry.trim() || null,
+                        notes: metaNotes.trim() || null,
+                      },
+                    })
+                      .then(() => {
+                        toast.success('Document metadata updated');
+                        setMetaTarget(null);
+                        refreshDriverDocuments();
+                      })
+                      .catch((err: Error) => toast.error(err.message || 'Update failed'))
+                      .finally(() => setMetaBusy(false));
+                  }}
+                >
+                  {metaBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Save
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Dialog
+            open={Boolean(ambiguityTarget)}
+            onOpenChange={(next) => {
+              if (!next) {
+                setAmbiguityTarget(null);
+                setAmbiguityVehicles([]);
+                setAmbiguityVehicleId('');
+              }
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Resolve vehicle document link</DialogTitle>
+                <DialogDescription>
+                  This document could not be associated automatically. Choose the vehicle it belongs to.
+                  Confirm only when the registration is certain.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-2">
+                <Label>Vehicle</Label>
+                <Select value={ambiguityVehicleId} onValueChange={setAmbiguityVehicleId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select vehicle" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ambiguityVehicles.map((vehicle) => (
+                      <SelectItem key={vehicle.id} value={vehicle.id}>
+                        {vehicle.license_plate || '—'} · {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setAmbiguityTarget(null)}
+                  disabled={ambiguityBusy}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  disabled={ambiguityBusy || !ambiguityTarget || !ambiguityVehicleId}
+                  onClick={() => {
+                    if (!ambiguityTarget) return;
+                    setAmbiguityBusy(true);
+                    void adminResolveDocumentVehicleLink(ambiguityTarget.id, ambiguityVehicleId)
+                      .then((result) => {
+                        if (result.ok) {
+                          toast.success('Vehicle link resolved');
+                          setAmbiguityTarget(null);
+                          refreshDriverDocuments();
+                          return;
+                        }
+                        toast.error(
+                          'message' in result ? result.message : 'Could not resolve the vehicle link',
+                        );
+                      })
+                      .finally(() => setAmbiguityBusy(false));
+                  }}
+                >
+                  {ambiguityBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Confirm link'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </>
       )}
     </>

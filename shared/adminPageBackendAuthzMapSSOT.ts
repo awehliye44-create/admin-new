@@ -243,7 +243,7 @@ export const SHARED_TABLE_OP_MAP: readonly TableOpPageMap[] = [
     pages: ['documents', 'document-management', 'drivers'],
     status: 'page_rpc',
     notes:
-      'Documents.tsx list/review/purge + DriverDetailsDialog compliance + sidebar counts via admin_page_select/mutate + admin_sidebar_badge_counts.',
+      'DriverDetailsDialog compliance, history, metadata, and vehicle-link resolve + sidebar counts via admin_page_select/mutate + admin_sidebar_badge_counts.',
     pageRpc: 'admin_page_select; admin_page_mutate',
   },
 

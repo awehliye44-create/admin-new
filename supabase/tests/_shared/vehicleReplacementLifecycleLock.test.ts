@@ -20,7 +20,10 @@ const LEGACY_MIGRATION = new URL(
   "../../migrations/20261214120000_driver_vehicle_change_request_flow.sql",
   import.meta.url,
 );
-const DOCUMENTS_PAGE = new URL("../../../src/pages/Documents.tsx", import.meta.url);
+const DRIVER_DETAILS = new URL(
+  "../../../src/components/drivers/DriverDetailsDialog.tsx",
+  import.meta.url,
+);
 const VEHICLES_PAGE = new URL("../../../src/pages/Vehicles.tsx", import.meta.url);
 
 function fnBody(sql: string, name: string): string {
@@ -149,8 +152,8 @@ Deno.test("expanded vehicle document slug set still intersects service-area rule
   assert(applicable.includes("resolve_vehicle_document_target"));
 });
 
-Deno.test("Admin Documents and Vehicles surfaces expose vehicle identity / operational status", async () => {
-  const docs = await Deno.readTextFile(DOCUMENTS_PAGE);
+Deno.test("Driver Details and Vehicles surfaces expose vehicle identity / operational status", async () => {
+  const docs = await Deno.readTextFile(DRIVER_DETAILS);
   assert(docs.includes("vehicle_id"));
   assert(docs.includes("license_plate"));
   assert(docs.includes("Ambiguous vehicle link") || docs.includes("ambiguity_review_required"));

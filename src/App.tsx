@@ -70,7 +70,6 @@ const TripHistory = lazyPage(() => import("./pages/TripHistory"));
 const Drivers = lazyPage(() => import("./pages/Drivers"));
 const Vehicles = lazyPage(() => import("./pages/Vehicles"));
 const FleetTracking = lazyPage(() => import("./pages/FleetTracking"));
-const Documents = lazyPage(() => import("./pages/Documents"));
 const DocumentManagement = lazyPage(() => import("./pages/DocumentManagement"));
 const Regions = lazyPage(() => import("./pages/Regions"));
 const Services = lazyPage(() => import("./pages/Services"));
@@ -177,7 +176,6 @@ const App = () => (
               <Route path="custom-zones" element={<CustomZones />} />
               <Route path="zone-pricing" element={<ZonePricing />} />
               <Route path="vehicle-types" element={<VehicleTypes />} />
-              <Route path="documents" element={<Documents />} />
               <Route path="document-management" element={<DocumentManagement />} />
               
               {/* Fleet Management */}
