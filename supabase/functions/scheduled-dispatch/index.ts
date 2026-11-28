@@ -1996,7 +1996,38 @@ Deno.serve(async (req) => {
       }
     }
 
-    // SN1 recovery: reclaim pending / stale sending / failed lifecycle notifies.
+    // CN2 / CN3: approaching + 15-min scheduled reminder (durable, bounded).
+    let cn2Approaching: { scanned: number; claimed: number; delivered: number } | null =
+      null;
+    let cn3Reminder: { scanned: number; claimed: number; delivered: number } | null =
+      null;
+    try {
+      const {
+        runCustomerApproachingNotifyPass,
+        runCustomerScheduledReminder15mPass,
+      } = await import("./lib/customerApproachingAndReminderPass.ts");
+      cn2Approaching = await runCustomerApproachingNotifyPass(supabase, {
+        nowMs,
+        limit: 20,
+      });
+      cn3Reminder = await runCustomerScheduledReminder15mPass(supabase, {
+        nowMs,
+        limit: 20,
+      });
+      if ((cn2Approaching?.claimed ?? 0) > 0 || (cn3Reminder?.claimed ?? 0) > 0) {
+        console.log("[scheduled-dispatch] CN2/CN3 notify", {
+          approaching: cn2Approaching,
+          reminder_15m: cn3Reminder,
+        });
+      }
+    } catch (cnErr) {
+      console.warn(
+        "[scheduled-dispatch] CN2/CN3 notify pass failed:",
+        cnErr instanceof Error ? cnErr.message : String(cnErr),
+      );
+    }
+
+    // SN1/CN1 recovery: reclaim pending / stale sending / failed lifecycle notifies.
     let sn1Reclaim: {
       scanned: number;
       delivered: number;

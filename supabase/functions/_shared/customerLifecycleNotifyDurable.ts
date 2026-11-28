@@ -10,11 +10,14 @@ import {
   buildSn1NotificationId,
   decideLifecycleIntentPersist,
   decideLifecycleSendLease,
+  driverApproachingCopy,
   isSn1LifecycleNotifyObsolete,
   resolveLifecycleDeliveryOutcome,
   scheduledBookingConfirmedCopy,
   scheduledConvertedToInstantCopy,
+  scheduledReminder15mCopy,
   sn1KindFromNotificationId,
+  type BuildSn1NotificationIdOpts,
   type Sn1LifecycleKind,
   type TripStaleSnapshot,
 } from "./customerLifecycleNotifyDurableSSOT.ts";
@@ -62,11 +65,31 @@ function eventForKind(kind: Sn1LifecycleKind): string {
     case "scheduled_booking_confirmed":
       return "scheduled_booking_confirmed";
     case "scheduled_accept":
+    case "driver_assigned":
+    case "driver_en_route":
       return "driver_assigned";
     case "scheduled_converted_to_instant":
       return "finding_another_driver_updated_fare";
     case "scheduled_cancel_rematch":
       return "driver_cancelled";
+    case "driver_arrived":
+      return "driver_arrived";
+    case "trip_started":
+      return "trip_started";
+    case "intermediate_stop_arrived":
+      return "intermediate_stop_arrived";
+    case "next_leg_started":
+      return "next_leg_started";
+    case "trip_completed":
+      return "trip_completed";
+    case "trip_cancelled":
+      return "trip_cancelled";
+    case "driver_reassigned":
+      return "new_driver_assigned";
+    case "driver_approaching":
+      return "driver_approaching";
+    case "scheduled_reminder_15m":
+      return "scheduled_reminder_15m";
   }
 }
 
@@ -85,6 +108,11 @@ export async function persistCustomerLifecycleNotifyIntent(
     tripId: string;
     passengerId: string;
     confirmedDriverId?: string | null;
+    assignmentKey?: string | null;
+    stopId?: string | null;
+    title?: string | null;
+    body?: string | null;
+    path?: string | null;
     scheduledAt?: string | null;
     convertedToInstant?: boolean;
     source: string;
@@ -93,7 +121,11 @@ export async function persistCustomerLifecycleNotifyIntent(
 ): Promise<PersistLifecycleIntentResult> {
   const tripId = String(input.tripId ?? "").trim();
   const passengerId = String(input.passengerId ?? "").trim();
-  const notificationId = buildSn1NotificationId(input.kind, tripId);
+  const idOpts: BuildSn1NotificationIdOpts = {
+    assignmentKey: input.assignmentKey ?? input.confirmedDriverId,
+    stopId: input.stopId,
+  };
+  const notificationId = buildSn1NotificationId(input.kind, tripId, idOpts);
   if (!tripId || !passengerId) {
     return { ok: false, reason: "missing_ids", notificationId };
   }
@@ -119,9 +151,17 @@ export async function persistCustomerLifecycleNotifyIntent(
     sn1_kind: input.kind,
     delivery_confirmation: "not_device_heads_up",
   };
+  const assignKey = String(input.assignmentKey ?? input.confirmedDriverId ?? "").trim();
   if (input.confirmedDriverId) {
     metadata.confirmed_driver_id = input.confirmedDriverId;
+  } else if (assignKey) {
+    metadata.confirmed_driver_id = assignKey;
   }
+  if (assignKey) metadata.assignment_key = assignKey;
+  if (input.stopId) metadata.stop_id = String(input.stopId).trim();
+  if (input.title) metadata.title = input.title;
+  if (input.body) metadata.body = input.body;
+  if (input.path) metadata.path = input.path;
   if (input.scheduledAt) metadata.scheduled_at = input.scheduledAt;
   if (input.convertedToInstant != null) {
     metadata.converted_to_instant = input.convertedToInstant;
@@ -171,7 +211,7 @@ async function loadTripSnapshot(
   const { data } = await supabase
     .from("trips")
     .select(
-      "status, scheduled_status, confirmed_driver_id, driver_id, passenger_id, scheduled_at",
+      "status, scheduled_status, confirmed_driver_id, driver_id, passenger_id, scheduled_at, arrived_at, started_at, completed_at",
     )
     .eq("id", tripId)
     .maybeSingle();
@@ -182,6 +222,10 @@ async function loadTripSnapshot(
     confirmedDriverId: data.confirmed_driver_id,
     driverId: data.driver_id,
     passengerId: data.passenger_id,
+    arrivedAt: data.arrived_at,
+    startedAt: data.started_at,
+    completedAt: data.completed_at,
+    scheduledAt: data.scheduled_at,
   };
 }
 
@@ -312,7 +356,29 @@ export async function deliverCustomerLifecycleNotify(
     path = path ?? "/booking/finding-drivers";
   } else if (kind === "scheduled_accept") {
     path = path ?? "/account/rides";
+  } else if (kind === "driver_approaching") {
+    const copy = driverApproachingCopy();
+    title = title ??
+      (typeof meta.title === "string" ? meta.title : null) ??
+      copy.title;
+    body = body ??
+      (typeof meta.body === "string" ? meta.body : null) ??
+      copy.body;
+    path = path ?? "/booking/driver-accepted";
+  } else if (kind === "scheduled_reminder_15m") {
+    const copy = scheduledReminder15mCopy();
+    title = title ??
+      (typeof meta.title === "string" ? meta.title : null) ??
+      copy.title;
+    body = body ??
+      (typeof meta.body === "string" ? meta.body : null) ??
+      copy.body;
+    path = path ?? "/account/rides";
+  } else if (typeof meta.title === "string" && !title) {
+    title = meta.title;
   }
+  if (typeof meta.body === "string" && !body) body = meta.body;
+  if (typeof meta.path === "string" && !path) path = meta.path;
 
   let httpOk = false;
   let sent: number | null = null;
@@ -383,6 +449,8 @@ export async function deliverCustomerLifecycleNotifyByKind(
   input: {
     kind: Sn1LifecycleKind;
     tripId: string;
+    assignmentKey?: string | null;
+    stopId?: string | null;
     title?: string;
     body?: string;
     path?: string;
@@ -390,12 +458,43 @@ export async function deliverCustomerLifecycleNotifyByKind(
   },
 ): Promise<DeliverLifecycleResult> {
   return deliverCustomerLifecycleNotify(supabase, {
-    notificationId: buildSn1NotificationId(input.kind, input.tripId),
+    notificationId: buildSn1NotificationId(input.kind, input.tripId, {
+      assignmentKey: input.assignmentKey,
+      stopId: input.stopId,
+    }),
     title: input.title,
     body: input.body,
     path: input.path,
     driverName: input.driverName,
   });
+}
+
+/**
+ * Persist durable intent then return a background deliver thunk.
+ * Call persist on the HTTP path; schedule the thunk via scheduleEdgeBackground.
+ */
+export async function persistCustomerLifecycleNotifyForAsyncDeliver(
+  supabase: SupabaseClient,
+  input: Parameters<typeof persistCustomerLifecycleNotifyIntent>[1],
+): Promise<{
+  intent: PersistLifecycleIntentResult;
+  deliver: () => Promise<DeliverLifecycleResult | { status: "skipped"; reason: string }>;
+}> {
+  const intent = await persistCustomerLifecycleNotifyIntent(supabase, input);
+  return {
+    intent,
+    deliver: async () => {
+      if (!intent.ok) {
+        return { status: "skipped" as const, reason: intent.reason };
+      }
+      return deliverCustomerLifecycleNotify(supabase, {
+        notificationId: intent.notificationId,
+        title: input.title ?? undefined,
+        body: input.body ?? undefined,
+        path: input.path ?? undefined,
+      });
+    },
+  };
 }
 
 /**
@@ -429,6 +528,23 @@ export async function reclaimPendingCustomerLifecycleNotifies(
   } catch (err) {
     console.warn(
       "[sn1] reconcile_missing_lifecycle_intents failed",
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+  try {
+    const { data: cn1Recon } = await supabase.rpc(
+      "cn1_reconcile_missing_live_lifecycle_intents",
+      { p_limit: limit },
+    );
+    if (cn1Recon && typeof cn1Recon === "object") {
+      reconcile = {
+        ...(reconcile ?? {}),
+        cn1_live: cn1Recon as Record<string, unknown>,
+      };
+    }
+  } catch (err) {
+    console.warn(
+      "[cn1] reconcile_missing_live_lifecycle_intents failed",
       err instanceof Error ? err.message : String(err),
     );
   }

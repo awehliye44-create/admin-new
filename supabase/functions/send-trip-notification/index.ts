@@ -80,7 +80,14 @@ interface SendTripNotificationRequest {
 const NOTIFICATION_COPY: Record<string, { title: string; body: string }> = {
   driver_assigned:    { title: 'ONECAB DRIVER ASSIGNED',    body: 'Your driver is on the way.' },
   trip_accepted:      { title: 'ONECAB DRIVER ASSIGNED',    body: 'Your driver is on the way.' },
-  driver_approaching: { title: 'ONECAB DRIVER ARRIVING',      body: 'Your driver is arriving soon.' },
+  driver_approaching: {
+    title: '📍 Your driver is almost here!',
+    body: 'Please get ready for your pickup.',
+  },
+  scheduled_reminder_15m: {
+    title: '⏰ Your scheduled ride is coming up!',
+    body: 'Your pickup is in 15 minutes. Please get ready.',
+  },
   driver_arrived:     { title: 'ONECAB DRIVER ARRIVED',     body: 'Your driver has arrived.' },
   waiting_started:    { title: 'Waiting Time',       body: 'Waiting time charges may apply soon.' },
   trip_started:       { title: 'ONECAB TRIP STARTED',       body: 'Your trip has started.' },
@@ -149,7 +156,8 @@ const EVENT_PRIORITY: Record<string, 'high' | 'normal'> = {
   driver_assigned: 'high',
   trip_accepted: 'high',
   trip_cancelled: 'high',
-  driver_approaching: 'normal',
+  driver_approaching: 'high',
+  scheduled_reminder_15m: 'high',
   driver_arrived: 'high',
   waiting_started: 'high',
   trip_started: 'high',
@@ -181,6 +189,7 @@ const EVENT_SCREEN: Record<string, string> = {
   driver_assigned: '/booking/driver-accepted',
   trip_accepted: '/booking/driver-accepted',
   driver_approaching: '/booking/driver-accepted',
+  scheduled_reminder_15m: '/account/rides',
   driver_arrived: '/booking/driver-accepted',
   waiting_started: '/booking/driver-accepted',
   trip_started: '/booking/driver-accepted',

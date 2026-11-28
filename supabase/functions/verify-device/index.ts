@@ -58,6 +58,14 @@ serve(async (req) => {
     const serverDeviceId = data?.device_id ?? null;
     const active = serverDeviceId === body.device_id;
 
+    // CU065: surface whether an authoritative push token exists so the client
+    // can force rebind when active device + empty tokens.
+    const { count: tokenCount } = await admin
+      .from("customer_push_tokens")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId);
+    const hasPushToken = typeof tokenCount === "number" && tokenCount > 0;
+
     // Refresh last_seen for the active device so admins can see freshness.
     if (active) {
       await admin
@@ -66,7 +74,11 @@ serve(async (req) => {
         .eq("user_id", userId);
     }
 
-    return json({ active, server_device_id: serverDeviceId });
+    return json({
+      active,
+      server_device_id: serverDeviceId,
+      has_push_token: hasPushToken,
+    });
   } catch (err) {
     console.error("[verify-device] exception", err);
     // Fail-open on unexpected errors.

@@ -20,13 +20,36 @@ export type Sn1LifecycleKind =
   | "scheduled_booking_confirmed"
   | "scheduled_accept"
   | "scheduled_converted_to_instant"
-  | "scheduled_cancel_rematch";
+  | "scheduled_cancel_rematch"
+  // CN1 live / instant lifecycle
+  | "driver_assigned"
+  | "driver_en_route"
+  | "driver_arrived"
+  | "trip_started"
+  | "intermediate_stop_arrived"
+  | "next_leg_started"
+  | "trip_completed"
+  | "trip_cancelled"
+  | "driver_reassigned"
+  // CN2 / CN3
+  | "driver_approaching"
+  | "scheduled_reminder_15m";
+
+export type BuildSn1NotificationIdOpts = {
+  /** Assignment generation — prefer live driver_id for one-shot rematch safety. */
+  assignmentKey?: string | null;
+  /** Intermediate stop identity (uuid or stop_index string). */
+  stopId?: string | null;
+};
 
 export function buildSn1NotificationId(
   kind: Sn1LifecycleKind,
   tripId: string,
+  opts?: BuildSn1NotificationIdOpts,
 ): string {
   const id = String(tripId ?? "").trim();
+  const assign = String(opts?.assignmentKey ?? "").trim() || "na";
+  const stop = String(opts?.stopId ?? "").trim() || "na";
   switch (kind) {
     case "scheduled_booking_confirmed":
       return `sn1:scheduled_booking_confirmed:${id}`;
@@ -37,6 +60,28 @@ export function buildSn1NotificationId(
       return `sn1:scheduled_converted_to_instant:${id}`;
     case "scheduled_cancel_rematch":
       return `driver_cancelled-scheduled-${id}`;
+    case "driver_assigned":
+      return `cn1:driver_assigned:${id}:${assign}`;
+    case "driver_en_route":
+      return `cn1:driver_en_route:${id}:${assign}`;
+    case "driver_arrived":
+      return `cn1:driver_arrived:${id}:${assign}`;
+    case "trip_started":
+      return `cn1:trip_started:${id}`;
+    case "intermediate_stop_arrived":
+      return `cn1:intermediate_stop_arrived:${id}:${stop}`;
+    case "next_leg_started":
+      return `cn1:next_leg_started:${id}:${stop}`;
+    case "trip_completed":
+      return `cn1:trip_completed:${id}`;
+    case "trip_cancelled":
+      return `cn1:trip_cancelled:${id}`;
+    case "driver_reassigned":
+      return `cn1:driver_reassigned:${id}:${assign}`;
+    case "driver_approaching":
+      return `cn1:driver_approaching:${id}:${assign}`;
+    case "scheduled_reminder_15m":
+      return `cn1:scheduled_reminder_15m:${id}`;
   }
 }
 
@@ -55,6 +100,21 @@ export function sn1KindFromNotificationId(
   }
   if (/^driver_cancelled-scheduled-.+$/.test(id)) {
     return "scheduled_cancel_rematch";
+  }
+  if (id.startsWith("cn1:driver_assigned:")) return "driver_assigned";
+  if (id.startsWith("cn1:driver_en_route:")) return "driver_en_route";
+  if (id.startsWith("cn1:driver_arrived:")) return "driver_arrived";
+  if (id.startsWith("cn1:trip_started:")) return "trip_started";
+  if (id.startsWith("cn1:intermediate_stop_arrived:")) {
+    return "intermediate_stop_arrived";
+  }
+  if (id.startsWith("cn1:next_leg_started:")) return "next_leg_started";
+  if (id.startsWith("cn1:trip_completed:")) return "trip_completed";
+  if (id.startsWith("cn1:trip_cancelled:")) return "trip_cancelled";
+  if (id.startsWith("cn1:driver_reassigned:")) return "driver_reassigned";
+  if (id.startsWith("cn1:driver_approaching:")) return "driver_approaching";
+  if (id.startsWith("cn1:scheduled_reminder_15m:")) {
+    return "scheduled_reminder_15m";
   }
   return null;
 }
@@ -147,6 +207,10 @@ export type TripStaleSnapshot = {
   confirmedDriverId?: string | null | undefined;
   driverId?: string | null | undefined;
   passengerId?: string | null | undefined;
+  arrivedAt?: string | null | undefined;
+  startedAt?: string | null | undefined;
+  completedAt?: string | null | undefined;
+  scheduledAt?: string | null | undefined;
 };
 
 /**
@@ -166,10 +230,16 @@ export function isSn1LifecycleNotifyObsolete(input: {
   if (!passenger || passenger !== claimedPassenger) {
     return { obsolete: true, reason: "passenger_mismatch" };
   }
-  if (TERMINAL_TRIP.has(status)) {
+  // Completion / cancel notifies are intentionally relevant at terminal status.
+  const allowTerminalKind =
+    input.kind === "trip_completed" || input.kind === "trip_cancelled";
+  if (TERMINAL_TRIP.has(status) && !allowTerminalKind) {
     return { obsolete: true, reason: "trip_terminal" };
   }
-  if (sched === "cancelled" || sched === "no_driver_found" || sched === "expired") {
+  if (
+    (sched === "cancelled" || sched === "no_driver_found" || sched === "expired") &&
+    !allowTerminalKind
+  ) {
     return { obsolete: true, reason: "scheduled_terminal" };
   }
 
@@ -245,7 +315,142 @@ export function isSn1LifecycleNotifyObsolete(input: {
       }
       return { obsolete: false };
     }
+    case "driver_assigned":
+    case "driver_reassigned": {
+      const claimedDriver = String(input.claimedConfirmedDriverId ?? "").trim();
+      const liveDriver = String(input.trip.driverId ?? "").trim() ||
+        String(input.trip.confirmedDriverId ?? "").trim();
+      if (claimedDriver && liveDriver && claimedDriver !== liveDriver) {
+        return { obsolete: true, reason: "driver_reassigned" };
+      }
+      if (TERMINAL_TRIP.has(status)) {
+        return { obsolete: true, reason: "trip_terminal" };
+      }
+      return { obsolete: false };
+    }
+    case "driver_en_route": {
+      if (
+        status !== "en_route_to_pickup" &&
+        status !== "en_route" &&
+        sched !== "driver_en_route"
+      ) {
+        // Still OK briefly if arrived — suppress as obsolete for en_route copy.
+        if (
+          status === "arrived_at_pickup" ||
+          status === "arrived" ||
+          status === "in_progress" ||
+          input.trip.arrivedAt
+        ) {
+          return { obsolete: true, reason: "already_arrived" };
+        }
+        return { obsolete: true, reason: "not_en_route" };
+      }
+      return matchClaimedAssignment(input);
+    }
+    case "driver_approaching": {
+      if (
+        status === "arrived_at_pickup" ||
+        status === "arrived" ||
+        status === "in_progress" ||
+        status === "completed" ||
+        input.trip.arrivedAt ||
+        input.trip.startedAt
+      ) {
+        return { obsolete: true, reason: "already_arrived" };
+      }
+      if (status !== "en_route_to_pickup" && status !== "en_route") {
+        return { obsolete: true, reason: "not_en_route" };
+      }
+      return matchClaimedAssignment(input);
+    }
+    case "driver_arrived": {
+      if (input.trip.startedAt || status === "in_progress" || status === "completed") {
+        return { obsolete: true, reason: "trip_already_started" };
+      }
+      if (
+        status !== "arrived_at_pickup" &&
+        status !== "arrived" &&
+        !input.trip.arrivedAt
+      ) {
+        return { obsolete: true, reason: "not_arrived" };
+      }
+      return matchClaimedAssignment(input);
+    }
+    case "trip_started": {
+      if (status === "completed" || input.trip.completedAt) {
+        return { obsolete: true, reason: "trip_completed" };
+      }
+      if (status !== "in_progress" && !input.trip.startedAt) {
+        return { obsolete: true, reason: "not_started" };
+      }
+      return { obsolete: false };
+    }
+    case "intermediate_stop_arrived":
+    case "next_leg_started": {
+      if (TERMINAL_TRIP.has(status) || status === "completed") {
+        return { obsolete: true, reason: "trip_terminal" };
+      }
+      if (status !== "in_progress") {
+        return { obsolete: true, reason: "not_in_progress" };
+      }
+      return { obsolete: false };
+    }
+    case "trip_completed": {
+      // Completion notify is relevant exactly when completed.
+      if (status !== "completed" && !input.trip.completedAt) {
+        return { obsolete: true, reason: "not_completed" };
+      }
+      return { obsolete: false };
+    }
+    case "trip_cancelled": {
+      // Cancel copy is for terminal cancel / rematch searching — allow searching.
+      if (
+        !TERMINAL_TRIP.has(status) &&
+        status !== "searching" &&
+        status !== "searching_new_driver"
+      ) {
+        return { obsolete: true, reason: "not_cancelled" };
+      }
+      return { obsolete: false };
+    }
+    case "scheduled_reminder_15m": {
+      if (TERMINAL_TRIP.has(status)) {
+        return { obsolete: true, reason: "trip_terminal" };
+      }
+      if (
+        status === "en_route_to_pickup" ||
+        status === "en_route" ||
+        status === "arrived_at_pickup" ||
+        status === "in_progress" ||
+        input.trip.arrivedAt ||
+        input.trip.startedAt
+      ) {
+        return { obsolete: true, reason: "already_activated" };
+      }
+      const scheduledMs = Date.parse(String(input.trip.scheduledAt ?? ""));
+      if (Number.isFinite(scheduledMs) && scheduledMs < Date.now() - 60_000) {
+        return { obsolete: true, reason: "pickup_passed" };
+      }
+      if (sched === "converted_to_instant" || sched === "cancelled" || sched === "expired") {
+        return { obsolete: true, reason: "scheduled_terminal" };
+      }
+      return { obsolete: false };
+    }
   }
+}
+
+function matchClaimedAssignment(input: {
+  trip: TripStaleSnapshot;
+  claimedConfirmedDriverId?: string | null;
+}): { obsolete: boolean; reason?: string } {
+  const claimedDriver = String(input.claimedConfirmedDriverId ?? "").trim();
+  if (!claimedDriver) return { obsolete: false };
+  const liveDriver = String(input.trip.driverId ?? "").trim() ||
+    String(input.trip.confirmedDriverId ?? "").trim();
+  if (liveDriver && liveDriver !== claimedDriver) {
+    return { obsolete: true, reason: "driver_reassigned" };
+  }
+  return { obsolete: false };
 }
 
 export function resolveLifecycleDeliveryOutcome(input: {
@@ -265,8 +470,13 @@ export function resolveLifecycleDeliveryOutcome(input: {
     return { status: "failed", errorMessage: "http_not_ok" };
   }
   const reason = String(input.reason ?? "").trim().toLowerCase();
+  // Permission denial is terminal; temporary missing registration must stay
+  // reclaimable while the lifecycle event remains relevant (CU065 / CN1).
+  if (reason === "permission_denied") {
+    return { status: "skipped", skippedReason: "permission_denied" };
+  }
   if (reason === "no_tokens") {
-    return { status: "skipped", skippedReason: "no_tokens" };
+    return { status: "failed", errorMessage: "no_tokens" };
   }
   if (typeof input.sent === "number" && input.sent > 0) {
     return { status: "sent" };
@@ -276,6 +486,25 @@ export function resolveLifecycleDeliveryOutcome(input: {
   }
   return { status: "ambiguous", errorMessage: "provider_outcome_ambiguous" };
 }
+
+/** Owner-locked CN2 / CN3 customer copy. */
+export function driverApproachingCopy(): { title: string; body: string } {
+  return {
+    title: "📍 Your driver is almost here!",
+    body: "Please get ready for your pickup.",
+  };
+}
+
+export function scheduledReminder15mCopy(): { title: string; body: string } {
+  return {
+    title: "⏰ Your scheduled ride is coming up!",
+    body: "Your pickup is in 15 minutes. Please get ready.",
+  };
+}
+
+/** 0.5 statute miles in metres. */
+export const CN2_APPROACHING_MAX_DISTANCE_METERS = 0.5 * 1609.34;
+export const CN2_APPROACHING_MAX_ETA_MINUTES = 2;
 
 export function scheduledBookingConfirmedCopy(scheduledAtIso: string | null): {
   title: string;

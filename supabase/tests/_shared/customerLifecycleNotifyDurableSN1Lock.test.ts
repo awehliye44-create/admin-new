@@ -189,10 +189,24 @@ Deno.test("SN1 delivery outcome maps provider results without inventing heads-up
     resolveLifecycleDeliveryOutcome({ httpOk: true, sent: 1, reason: null }).status,
     "sent",
   );
+  // CN1/CU065: temporary missing tokens stay reclaimable (failed), not skipped.
   assertEquals(
     resolveLifecycleDeliveryOutcome({ httpOk: true, sent: 0, reason: "no_tokens" })
-      .skippedReason,
+      .status,
+    "failed",
+  );
+  assertEquals(
+    resolveLifecycleDeliveryOutcome({ httpOk: true, sent: 0, reason: "no_tokens" })
+      .errorMessage,
     "no_tokens",
+  );
+  assertEquals(
+    resolveLifecycleDeliveryOutcome({
+      httpOk: true,
+      sent: 0,
+      reason: "permission_denied",
+    }).skippedReason,
+    "permission_denied",
   );
   assertEquals(
     resolveLifecycleDeliveryOutcome({ httpOk: false, sent: null, reason: null }).status,

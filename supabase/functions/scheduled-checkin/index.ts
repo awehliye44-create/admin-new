@@ -36,7 +36,11 @@ import {
   buildDepartureAckAcknowledgedFields,
   resolveDepartureAckConfig,
 } from "../_shared/scheduledDepartureAckSSOT.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import {
+  deliverCustomerLifecycleNotify,
+  persistCustomerLifecycleNotifyIntent,
+} from "../_shared/customerLifecycleNotifyDurable.ts";
+import { scheduleEdgeBackground } from "../_shared/scheduleEdgeBackground.ts";
 
 const RATE_LIMIT_CONFIG = { limit: 20, windowMs: 60_000, keyPrefix: "scheduled-checkin" };
 
@@ -334,18 +338,32 @@ Deno.serve(async (req) => {
       pickup_lng: trip.pickup_longitude,
     });
 
-    // Notify customer: driver is on the way
+    // CN1: durable en-route intent on path; FCM async (no sync provider).
     if (trip.passenger_id) {
+      const driverName = driverRow.first_name?.trim() ?? "Your driver";
+      const title = "Your driver is on the way";
+      const body =
+        `${driverName} is heading to your pickup at ${trip.pickup_address ?? "your location"}.`;
       try {
-        const driverName = driverRow.first_name?.trim() ?? "Your driver";
-        await notifyCustomerTripLifecycle(supabase, {
-          passengerId: trip.passenger_id,
+        const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+          kind: "driver_en_route",
           tripId: trip_id,
-          event: "driver_assigned",
-          title: "Your driver is on the way",
-          body: `${driverName} is heading to your pickup at ${trip.pickup_address ?? "your location"}.`,
-          notificationId: `driver_assigned-${trip_id}-scheduled_checkin`,
+          passengerId: String(trip.passenger_id),
+          assignmentKey: driverId,
+          confirmedDriverId: driverId,
+          title,
+          body,
+          source: "scheduled-checkin:heading_to_pickup",
         });
+        if (intent.ok) {
+          scheduleEdgeBackground(async () => {
+            await deliverCustomerLifecycleNotify(supabase, {
+              notificationId: intent.notificationId,
+              title,
+              body,
+            });
+          }, "scheduled_checkin_en_route_notify");
+        }
       } catch (notifErr) {
         console.warn("[scheduled-checkin] Customer notification failed:", notifErr);
       }

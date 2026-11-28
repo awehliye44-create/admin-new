@@ -44,7 +44,10 @@ import {
   type AcceptPostCanonicalOutcome,
 } from "./lib/acceptOfferPerf.ts";
 import { opsLog } from "../_shared/opsLog.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import {
+  deliverCustomerLifecycleNotify,
+  persistCustomerLifecycleNotifyIntent,
+} from "../_shared/customerLifecycleNotifyDurable.ts";
 import {
   evaluateInstantOfferScheduledCommitmentGate,
   loadDriverConfirmedScheduledCommitments,
@@ -667,16 +670,30 @@ Deno.serve(async (req) => {
 
         if (passengerUserId) {
           perf.mark("notification_enqueue");
+          const stackedIntent = await persistCustomerLifecycleNotifyIntent(supabase, {
+            kind: "driver_assigned",
+            tripId: acceptedTripId,
+            passengerId: passengerUserId,
+            assignmentKey: driver_id,
+            confirmedDriverId: driver_id,
+            title: "Driver assigned",
+            body:
+              "Your driver is completing a nearby trip first. We'll keep you updated.",
+            source: "accept-offer:stacked_assign",
+          });
           const notifyResult = await notifyCustomerAssignedWithRetry(
-            (args) =>
-              notifyCustomerTripLifecycle(supabase, {
-                userId: args.userId,
-                passengerId: args.passengerId,
-                tripId: args.tripId,
-                event: "driver_assigned",
-                title: args.title,
-                body: args.body,
-              }),
+            async () => {
+              if (!stackedIntent.ok) throw new Error(stackedIntent.reason);
+              const result = await deliverCustomerLifecycleNotify(supabase, {
+                notificationId: stackedIntent.notificationId,
+                title: "Driver assigned",
+                body:
+                  "Your driver is completing a nearby trip first. We'll keep you updated.",
+              });
+              if (result.status === "failed" || result.status === "claim_failed") {
+                throw new Error(result.reason ?? result.status);
+              }
+            },
             {
               userId: passengerUserId,
               tripId: acceptedTripId,
@@ -1014,7 +1031,8 @@ Deno.serve(async (req) => {
     markPostAssignmentEnrichmentSkipped(perf);
 
     // P0 only when applicable: scheduled urgent dispatch status (cheap, correctness).
-    if (tripId && offerRow?.is_urgent_dispatch) {
+    const isUrgentScheduledActivation = Boolean(tripId && offerRow?.is_urgent_dispatch);
+    if (isUrgentScheduledActivation) {
       perf.mark("scheduled_guard_start");
       console.log("[accept-offer] Scheduled urgent offer accepted — updating scheduled_status");
       await supabase
@@ -1028,6 +1046,22 @@ Deno.serve(async (req) => {
       perf.mark("scheduled_guard_end");
     } else {
       markScheduledGuardSkipped(perf);
+    }
+
+    // CN1: durable Customer notify intent on HTTP path (FCM stays async).
+    let acceptNotifyId: string | null = null;
+    if (tripId && knownPassengerId) {
+      const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+        kind: isUrgentScheduledActivation ? "driver_en_route" : "driver_assigned",
+        tripId,
+        passengerId: knownPassengerId,
+        assignmentKey: driver_id,
+        confirmedDriverId: driver_id,
+        source: isUrgentScheduledActivation
+          ? "accept-offer:scheduled_activation"
+          : "accept-offer:instant_assign",
+      });
+      if (intent.ok) acceptNotifyId = intent.notificationId;
     }
 
     perf.mark("response_build_start");
@@ -1083,16 +1117,32 @@ Deno.serve(async (req) => {
         }
         if (passengerId) {
           perf.mark("notification_enqueue");
+          let notificationId = acceptNotifyId;
+          if (!notificationId) {
+            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+              kind: isUrgentScheduledActivation
+                ? "driver_en_route"
+                : "driver_assigned",
+              tripId,
+              passengerId,
+              assignmentKey: driver_id,
+              confirmedDriverId: driver_id,
+              source: isUrgentScheduledActivation
+                ? "accept-offer:scheduled_activation_bg"
+                : "accept-offer:instant_assign_bg",
+            });
+            if (intent.ok) notificationId = intent.notificationId;
+          }
           const notifyResult = await notifyCustomerAssignedWithRetry(
-            (args) =>
-              notifyCustomerTripLifecycle(supabase, {
-                userId: args.userId,
-                passengerId: args.passengerId,
-                tripId: args.tripId,
-                event: "driver_assigned",
-                title: args.title,
-                body: args.body,
-              }),
+            async () => {
+              if (!notificationId) throw new Error("missing_notify_intent");
+              const result = await deliverCustomerLifecycleNotify(supabase, {
+                notificationId,
+              });
+              if (result.status === "failed" || result.status === "claim_failed") {
+                throw new Error(result.reason ?? result.status);
+              }
+            },
             { passengerId, tripId },
           );
           outcome.notify_attempts = notifyResult.attempts;
