@@ -483,8 +483,13 @@ $function$;
 
 -- ---------------------------------------------------------------------------
 -- Disable multi-vehicle operational RPCs (return FEATURE_REMOVED)
+-- DROP first: CREATE OR REPLACE cannot remove prior parameter DEFAULTs.
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.admin_set_trip_active_vehicle(p_vehicle_id uuid, p_reason text)
+DROP FUNCTION IF EXISTS public.admin_set_trip_active_vehicle(uuid, text);
+CREATE OR REPLACE FUNCTION public.admin_set_trip_active_vehicle(
+  p_vehicle_id uuid,
+  p_reason text DEFAULT NULL
+)
 RETURNS jsonb
 LANGUAGE sql
 SECURITY DEFINER
@@ -497,6 +502,7 @@ AS $$
   );
 $$;
 
+DROP FUNCTION IF EXISTS public.admin_reactivate_driver_vehicle(uuid, uuid);
 CREATE OR REPLACE FUNCTION public.admin_reactivate_driver_vehicle(
   p_vehicle_id uuid,
   p_release_temporary_vehicle_id uuid DEFAULT NULL
@@ -513,6 +519,7 @@ AS $$
   );
 $$;
 
+DROP FUNCTION IF EXISTS public.admin_assign_shared_vehicle(uuid, uuid, boolean, text);
 CREATE OR REPLACE FUNCTION public.admin_assign_shared_vehicle(
   p_vehicle_id uuid,
   p_driver_id uuid,
@@ -531,6 +538,7 @@ AS $$
   );
 $$;
 
+DROP FUNCTION IF EXISTS public.admin_return_shared_vehicle_assignment(uuid, text);
 CREATE OR REPLACE FUNCTION public.admin_return_shared_vehicle_assignment(
   p_assignment_id uuid,
   p_ended_reason text DEFAULT 'returned_to_fleet'
@@ -546,6 +554,15 @@ AS $$
     'message', 'Single-vehicle architecture: shared/fleet return is removed.'
   );
 $$;
+
+REVOKE ALL ON FUNCTION public.admin_set_trip_active_vehicle(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_set_trip_active_vehicle(uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admin_reactivate_driver_vehicle(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_reactivate_driver_vehicle(uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admin_assign_shared_vehicle(uuid, uuid, boolean, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_assign_shared_vehicle(uuid, uuid, boolean, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admin_return_shared_vehicle_assignment(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_return_shared_vehicle_assignment(uuid, text) TO authenticated, service_role;
 
 -- Go-online vehicle gate uses current vehicle.
 CREATE OR REPLACE FUNCTION public.driver_has_eligible_trip_vehicle(p_driver_id uuid)
