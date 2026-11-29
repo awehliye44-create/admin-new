@@ -6,7 +6,7 @@
 | Artifact | Exact value |
 |---|---|
 | Admin branch | `single-vehicle-architecture` |
-| Admin final deployment tip | `159e33be834bc5ee8c3e5fbc4fb120695071b58d` |
+| Admin final deployment tip | `1989e216bb2dbf1549b1cd99b049a2139797c8fa` |
 | Admin legal_hold/purge code | `d6fa3dc21014146042face56854ba787246801ed` |
 | Admin prior green code tip | `14b4d7523b1d5c0f8e7983485fef30fe005b4077` |
 | Included in tip | `legal_hold` column · operational superseded-row DELETE purge · cleanup/overwrite path protection · lock + dryrun |
