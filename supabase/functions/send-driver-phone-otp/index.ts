@@ -196,6 +196,20 @@ Deno.serve(async (req) => {
           ? PHONE_CHANGE_ERROR_MESSAGES[code as keyof typeof PHONE_CHANGE_ERROR_MESSAGES]
           : mapped.message;
         const status = mapped.code === "rate_limited" ? 429 : 400;
+        await opsLog(service, {
+          level: "warn",
+          source: "send-driver-phone-otp",
+          app: "driver_app",
+          message: message,
+          error_code: code,
+          http_status: status,
+          metadata: {
+            purpose,
+            auth_user_id: user.id,
+            provider_message: dispatched.message.slice(0, 180),
+            phone_suffix: guard.normalizedPhone.slice(-4),
+          },
+        });
         return jsonResponse(phoneChangeErrorBody(code, message), status);
       }
     }
@@ -205,6 +219,20 @@ Deno.serve(async (req) => {
       purpose,
       phone_suffix: guard.normalizedPhone.slice(-4),
     }));
+
+    await opsLog(service, {
+      level: "info",
+      source: "send-driver-phone-otp",
+      app: "driver_app",
+      message: "DRIVER_PHONE_OTP_SENT",
+      http_status: 200,
+      metadata: {
+        purpose,
+        auth_user_id: user.id,
+        phone_suffix: guard.normalizedPhone.slice(-4),
+        accepted: true,
+      },
+    });
 
     return jsonResponse(phoneChangeSuccessBody(guard.normalizedPhone));
   } catch (err) {
