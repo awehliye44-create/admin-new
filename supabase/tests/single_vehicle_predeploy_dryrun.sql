@@ -81,6 +81,14 @@ BEGIN
     v_fail := v_fail + 1; v_msg := v_msg || ' missing_current_ref_guard';
   END IF;
 
+  -- legal_hold column + protection (retained docs must survive cleanup)
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'legal_hold'
+  ) THEN
+    v_fail := v_fail + 1; v_msg := v_msg || ' missing_legal_hold_column';
+  END IF;
+
   -- FEATURE_REMOVED stubs
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p

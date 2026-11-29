@@ -46,6 +46,16 @@ describe('document in-place overwrite lock', () => {
     expect(mig).not.toMatch(/INSERT INTO public\.documents[\s\S]*is_current,\s*true[\s\S]*superseded_by/);
   });
 
+  it('protects legal_hold rows/paths and deletes superseded operational rows', () => {
+    expect(mig).toContain('ADD COLUMN IF NOT EXISTS legal_hold boolean NOT NULL DEFAULT false');
+    expect(mig).toContain('OR coalesce(d.legal_hold, false) = true');
+    expect(mig).toContain('AND coalesce(d.legal_hold, false) = false');
+    expect(mig).toMatch(
+      /DELETE FROM public\.documents d\s+WHERE coalesce\(d\.is_current, true\) = false\s+AND coalesce\(d\.legal_hold, false\) = false/,
+    );
+    expect(mig).toContain('coalesce(v_doc.legal_hold, false) = false');
+  });
+
   it('Admin client no longer exports multi-vehicle switch/assign wrappers', () => {
     const lib = read('src/lib/vehicleLifecycleAdmin.ts');
     expect(lib).not.toContain('export async function adminAssignSharedVehicle');

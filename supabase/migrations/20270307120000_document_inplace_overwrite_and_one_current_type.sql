@@ -2,13 +2,21 @@
 -- Owner FINAL: renewals UPDATE the existing documents row; no operational accumulation.
 -- Historical migrations unchanged. Do not apply to production until Owner review.
 --
--- Retention note (product policy): No statute-cited retention period is defined
--- in-repo for PHV document binaries. Operational policy = one current logical
--- document per type; superseded storage objects are queued for durable delete
--- after a successful overwrite. Admin/compliance exports remain outside this
--- table if a separate legal hold is required.
+-- Retention note (product policy): No statute-cited PHV retention years are
+-- defined in-repo. Operational policy = one current logical document per type.
+-- Superseded operational rows (is_current=false, legal_hold=false) are removed
+-- after their storage paths are enqueued. Rows with legal_hold=true (and their
+-- storage objects) are protected from the cleanup worker and from operational purge.
+-- Mark legal_hold BEFORE migrate when compliance requires retention.
 
 BEGIN;
+
+-- Legal hold: protect retained documents/files from operational purge + cleanup.
+ALTER TABLE public.documents
+  ADD COLUMN IF NOT EXISTS legal_hold boolean NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN public.documents.legal_hold IS
+  'When true, row and its storage paths must not be purged or Storage-deleted by operational cleanup.';
 
 -- ---------------------------------------------------------------------------
 -- Durable storage cleanup queue (failed deletes retry)
@@ -35,8 +43,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS document_storage_cleanup_queue_pending_uniq
 
 COMMENT ON TABLE public.document_storage_cleanup_queue IS
   'Durable delete queue for storage objects superseded by in-place document overwrite. '
-  'Consumer: pg_cron → process_document_storage_cleanup_batch. Never deletes a path still '
-  'referenced by a current documents/attachments row. Attempts bounded (abandon after 10).';
+  'Consumer: pg_cron → Edge process-document-storage-cleanup (Storage API). Never deletes a '
+  'path referenced by a current OR legal_hold document/attachment. Attempts bounded (abandon after 10).';
 
 CREATE OR REPLACE FUNCTION public.enqueue_document_storage_cleanup(
   p_bucket text,
@@ -60,7 +68,7 @@ BEGIN
 END;
 $$;
 
--- True when path is still the live locator for any current document/attachment.
+-- True when path must not be Storage-deleted: current document/attachment OR legal hold.
 CREATE OR REPLACE FUNCTION public.document_storage_path_is_current_reference(
   p_path text
 ) RETURNS boolean
@@ -72,15 +80,23 @@ AS $$
   SELECT EXISTS (
     SELECT 1
       FROM public.documents d
-     WHERE coalesce(d.is_current, true) = true
-       AND nullif(btrim(coalesce(d.file_url, '')), '') = btrim(p_path)
+     WHERE nullif(btrim(coalesce(d.file_url, '')), '') = btrim(p_path)
+       AND (
+         coalesce(d.is_current, true) = true
+         OR coalesce(d.legal_hold, false) = true
+       )
   ) OR EXISTS (
     SELECT 1
       FROM public.document_attachments a
-     WHERE coalesce(a.is_current, true) = true
-       AND (
+      JOIN public.documents d ON d.id = a.document_id
+     WHERE (
          nullif(btrim(coalesce(a.storage_path, '')), '') = btrim(p_path)
          OR nullif(btrim(coalesce(a.file_url, '')), '') = btrim(p_path)
+       )
+       AND (
+         coalesce(a.is_current, true) = true
+         OR coalesce(d.is_current, true) = true
+         OR coalesce(d.legal_hold, false) = true
        )
   );
 $$;
@@ -279,6 +295,35 @@ DROP INDEX IF EXISTS public.uniq_documents_one_current_per_driver_type;
 CREATE UNIQUE INDEX uniq_documents_one_current_per_driver_type
   ON public.documents (driver_id, document_type)
   WHERE is_current = true;
+
+-- Purge superseded operational rows (not legal hold): enqueue their storage
+-- paths, then DELETE the documents rows (attachments CASCADE). Legal-hold rows
+-- stay for compliance and remain protected from the cleanup worker.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT a.storage_path AS path
+      FROM public.document_attachments a
+      JOIN public.documents d ON d.id = a.document_id
+     WHERE coalesce(d.is_current, true) = false
+       AND coalesce(d.legal_hold, false) = false
+       AND nullif(btrim(coalesce(a.storage_path, '')), '') IS NOT NULL
+    UNION
+    SELECT d.file_url AS path
+      FROM public.documents d
+     WHERE coalesce(d.is_current, true) = false
+       AND coalesce(d.legal_hold, false) = false
+       AND nullif(btrim(coalesce(d.file_url, '')), '') IS NOT NULL
+  LOOP
+    PERFORM public.enqueue_document_storage_cleanup('driver-documents', r.path);
+  END LOOP;
+
+  DELETE FROM public.documents d
+   WHERE coalesce(d.is_current, true) = false
+     AND coalesce(d.legal_hold, false) = false;
+END $$;
 
 -- Current-document guard: INSERT of a second current is rejected (use in-place
 -- submit_driver_document). UPDATE that marks a row current demotes any other
@@ -531,7 +576,9 @@ BEGIN
    LIMIT 1;
 
   IF v_prev_attachment_id IS NOT NULL THEN
-    IF v_old_attachment_path IS DISTINCT FROM v_file_locator
+    -- Never queue cleanup for legal-hold documents (retain prior binaries).
+    IF coalesce(v_doc.legal_hold, false) = false
+       AND v_old_attachment_path IS DISTINCT FROM v_file_locator
        AND v_old_attachment_path IS NOT NULL
        AND btrim(v_old_attachment_path) <> '' THEN
       PERFORM public.enqueue_document_storage_cleanup('driver-documents', v_old_attachment_path);
@@ -565,7 +612,9 @@ BEGIN
   END IF;
 
   -- Queue prior documents.file_url cleanup when it changed and is not the new path.
-  IF v_old_path IS NOT NULL
+  -- Skip when the logical document is on legal hold (retain prior binary).
+  IF coalesce(v_doc.legal_hold, false) = false
+     AND v_old_path IS NOT NULL
      AND v_old_path IS DISTINCT FROM v_file_locator
      AND NOT EXISTS (
        SELECT 1 FROM public.document_attachments a
