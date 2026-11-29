@@ -6,7 +6,7 @@
 | Artifact | Exact value |
 |---|---|
 | Admin branch | `single-vehicle-architecture` |
-| Admin final deployment tip |  |
+| Admin final deployment tip | `d6fa3dc21014146042face56854ba787246801ed` (legal_hold/purge migration + locks; branch HEAD may include docs-only stamps after this) |
 | Admin prior green code tip | `14b4d7523b1d5c0f8e7983485fef30fe005b4077` |
 | Included in tip | `legal_hold` column · operational superseded-row DELETE purge · cleanup/overwrite path protection · lock + dryrun |
 | PR | https://github.com/awehliye44-create/admin-new/pull/150 |
@@ -177,13 +177,12 @@ Includes: single-vehicle UI, MK006, auth lifecycle (`9ace19f`), blank-map recove
 
 Execute **with verification gates between stages**. Stop immediately if any mandatory gate fails.
 
-1. Commit legal_hold/purge working-tree delta onto PR tip (if not already).  
-2. Backup + optional `legal_hold` marks.  
-3. **DB migrate** three files → gate §G.1–4.  
-4. **Edge deploy** §F2 → gate cleanup claim + eligibility Edges healthy.  
-5. **Admin** merge PR #150 → `main` → gate Vehicles UI.  
-6. **Driver OTA** `5fd99b4` × 4 runtimes → gate §G.10.  
-7. Post-deploy §G.5–9.
+1. Backup + optional `legal_hold` marks.  
+2. **DB migrate** three files → gate §G.1–4.  
+3. **Edge deploy** §F2 → gate cleanup claim + eligibility Edges healthy.  
+4. **Admin** merge PR #150 → `main` → gate Vehicles UI.  
+5. **Driver OTA** `5fd99b4` × 4 runtimes → gate §G.10.  
+6. Post-deploy §G.5–9.
 
 **Do not** change financial freeze, Atomic STOP, or Customer B2 @ 10%.
 
