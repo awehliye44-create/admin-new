@@ -252,7 +252,7 @@ No conflicting current vehicle-scoped docs already on LT22KTU.
 
 | Repo | Ref | SHA |
 |---|---|---|
-| `admin-new` | local `main` + remote `single-vehicle-architecture` (not `origin/main`) | tip `3339343ef934a8c314e1f2d3da9b4f6acbf10b97` (feature `119aba9938dcd9d361e165f197cfabcb7d0477d9`) |
+| `admin-new` | local `main` + remote `single-vehicle-architecture` (not `origin/main`) | tip `5e3b0627b578584fc05cc97d9dcbe68f79f18e43` (feature `119aba9938dcd9d361e165f197cfabcb7d0477d9`) |
 | `onecab-driver-native` | `master` / `origin/master` | `3f33771e430b6979da57797243b8e8d618ef9444` |
 | Preserved Driver auth/map | prior | `9ace19facfffb823485ed6c37fafda679c92ae91` |
 | Preserved guard-onboarding session revoke | prior Admin | `69a913f5df415c42314149fc7234a3b8580b39f2` |
@@ -299,7 +299,7 @@ No conflicting current vehicle-scoped docs already on LT22KTU.
 
 | Repo | Action | Result |
 |---|---|---|
-| `admin-new` | Commit on local `main`; push **`single-vehicle-architecture` only** | tip `3339343e` on review branch; **`origin/main` not updated** (Pages gate) |
+| `admin-new` | Commit on local `main`; push **`single-vehicle-architecture` only** | tip `5e3b0627` on review branch; **`origin/main` not updated** (Pages gate) |
 | `onecab-driver-native` | Commit + push `master` | `3f33771e` on `origin/master` |
 
 Admin review branch: https://github.com/awehliye44-create/admin-new/tree/single-vehicle-architecture  
