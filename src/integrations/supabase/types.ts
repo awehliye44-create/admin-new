@@ -6688,6 +6688,39 @@ export type Database = {
           },
         ]
       }
+      document_storage_cleanup_queue: {
+        Row: {
+          abandoned_at: string | null
+          attempts: number
+          bucket_id: string
+          enqueued_at: string
+          id: string
+          last_error: string | null
+          object_path: string
+          processed_at: string | null
+        }
+        Insert: {
+          abandoned_at?: string | null
+          attempts?: number
+          bucket_id?: string
+          enqueued_at?: string
+          id?: string
+          last_error?: string | null
+          object_path: string
+          processed_at?: string | null
+        }
+        Update: {
+          abandoned_at?: string | null
+          attempts?: number
+          bucket_id?: string
+          enqueued_at?: string
+          id?: string
+          last_error?: string | null
+          object_path?: string
+          processed_at?: string | null
+        }
+        Relationships: []
+      }
       document_types: {
         Row: {
           created_at: string
@@ -6747,6 +6780,7 @@ export type Database = {
           id: string
           is_current: boolean
           last_reminded_at: string | null
+          legal_hold: boolean
           notes: string | null
           rejection_reason: string | null
           reminder_sent_days: number[] | null
@@ -6774,6 +6808,7 @@ export type Database = {
           id?: string
           is_current?: boolean
           last_reminded_at?: string | null
+          legal_hold?: boolean
           notes?: string | null
           rejection_reason?: string | null
           reminder_sent_days?: number[] | null
@@ -6801,6 +6836,7 @@ export type Database = {
           id?: string
           is_current?: boolean
           last_reminded_at?: string | null
+          legal_hold?: boolean
           notes?: string | null
           rejection_reason?: string | null
           reminder_sent_days?: number[] | null
@@ -28311,6 +28347,121 @@ export type Database = {
           },
         ]
       }
+      vehicle_single_reconcile_report: {
+        Row: {
+          action: string
+          candidate_vehicle_ids: string[]
+          chosen_vehicle_id: string | null
+          created_at: string
+          details: Json
+          driver_id: string
+          id: string
+        }
+        Insert: {
+          action: string
+          candidate_vehicle_ids?: string[]
+          chosen_vehicle_id?: string | null
+          created_at?: string
+          details?: Json
+          driver_id: string
+          id?: string
+        }
+        Update: {
+          action?: string
+          candidate_vehicle_ids?: string[]
+          chosen_vehicle_id?: string | null
+          created_at?: string
+          details?: Json
+          driver_id?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_chosen_vehicle_id_fkey"
+            columns: ["chosen_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "admin_driver_fleet_status"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "admin_driver_online_snapshot"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "commission_wallet_driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "dispatchable_drivers"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_document_compliance_ssot"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_document_status"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_passenger_profile"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "drivers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "drivers_public_safe"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_single_reconcile_report_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "platform_collected_driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+        ]
+      }
       vehicle_types: {
         Row: {
           capacity: number
@@ -32621,6 +32772,14 @@ export type Database = {
           trip_id: string
         }[]
       }
+      claim_document_storage_cleanup_batch: {
+        Args: { p_limit?: number }
+        Returns: {
+          bucket_id: string
+          id: string
+          object_path: string
+        }[]
+      }
       claim_driver_payout_submission: {
         Args: {
           p_claim_token?: string
@@ -32776,6 +32935,10 @@ export type Database = {
           p_trip_id: string
         }
         Returns: Json
+      }
+      complete_document_storage_cleanup: {
+        Args: { p_error?: string; p_id: string; p_ok: boolean }
+        Returns: undefined
       }
       complete_email_change_customer: {
         Args: { _new_email: string; _user_id: string }
@@ -33094,6 +33257,10 @@ export type Database = {
           p_require_push_token?: boolean
         }
         Returns: string
+      }
+      document_storage_path_is_current_reference: {
+        Args: { p_path: string }
+        Returns: boolean
       }
       document_type_renewal_open_days: {
         Args: { p_reminder_days: number[] }
@@ -33579,6 +33746,10 @@ export type Database = {
       driver_wallet_trip_earnings_in_range_pence: {
         Args: { p_driver_id: string; p_end: string; p_start: string }
         Returns: number
+      }
+      enqueue_document_storage_cleanup: {
+        Args: { p_bucket: string; p_path: string }
+        Returns: undefined
       }
       enqueue_driver_trip_bonus_progress: {
         Args: {
@@ -35241,6 +35412,10 @@ export type Database = {
         Args: { point_lat: number; point_lng: number; polygon_geojson: Json }
         Returns: boolean
       }
+      process_document_storage_cleanup_batch: {
+        Args: { p_limit?: number }
+        Returns: number
+      }
       process_driver_trip_bonus_progress_outbox_trip: {
         Args: { p_trip_id: string }
         Returns: Json
@@ -35688,6 +35863,10 @@ export type Database = {
           discount_pence: number
           gross_fare_pence: number
         }[]
+      }
+      resolve_current_vehicle_id: {
+        Args: { p_driver_id: string }
+        Returns: string
       }
       resolve_driver_alert: {
         Args: { p_alert_type: string; p_driver_id: string }
