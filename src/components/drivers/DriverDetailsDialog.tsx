@@ -53,6 +53,7 @@ import { isDriverPayoutOnboardingComplete } from '@/lib/manualPayoutGate';
 import { DriverStandardsPanel } from '@/components/drivers/DriverStandardsPanel';
 import { AdminAddDriverDocumentsDialog } from '@/components/drivers/AdminAddDriverDocumentsDialog';
 import { DriverComplianceAuditLog } from '@/components/drivers/DriverComplianceAuditLog';
+import { DriverDocumentPreviewDialog, type DriverDocumentPreviewTarget } from '@/components/documents/DriverDocumentPreviewDialog';
 import {
   DocumentReviewDialog,
   type DocumentReviewDecision,
@@ -193,6 +194,7 @@ export function DriverDetailsDialog({
   onDocumentsChanged,
 }: DriverDetailsDialogProps) {
   const queryClient = useQueryClient();
+  const [previewDocument, setPreviewDocument] = useState<DriverDocumentPreviewTarget | null>(null);
   const [docReviewTarget, setDocReviewTarget] = useState<{
     doc: DocumentReviewTarget;
     decision: DocumentReviewDecision;
@@ -1186,15 +1188,7 @@ export function DriverDetailsDialog({
                                       variant="ghost"
                                       size="sm"
                                       className="h-7 px-2 text-xs"
-                                      onClick={async () => {
-                                        const { getSignedDocumentUrl } = await import('@/hooks/useDriverFileUrl');
-                                        const url = await getSignedDocumentUrl(item.fileUrl);
-                                        if (url) {
-                                          window.open(url, '_blank');
-                                        } else {
-                                          toast.error('Document file could not be loaded');
-                                        }
-                                      }}
+                                      onClick={() => { if (item.fileUrl) setPreviewDocument({ fileUrl: item.fileUrl, name: item.name }); }}
                                     >
                                       <Eye className="h-3 w-3 mr-1" />
                                       View
@@ -1715,6 +1709,8 @@ export function DriverDetailsDialog({
             .finally(() => setVehicleReasonBusy(false));
         }}
       />
+
+      <DriverDocumentPreviewDialog document={open ? previewDocument : null} onClose={() => setPreviewDocument(null)} />
 
       {/* Vehicle Rejection Dialog */}
       <AlertDialog open={!!rejectVehicleId} onOpenChange={(open) => !open && setRejectVehicleId(null)}>

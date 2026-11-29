@@ -14,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
-import { getSignedDocumentUrl } from '@/hooks/useDriverFileUrl';
+import { DriverDocumentPreviewDialog, type DriverDocumentPreviewTarget } from '@/components/documents/DriverDocumentPreviewDialog';
 import {
   approvalReadiness,
   changedVehicleFields,
@@ -60,7 +60,7 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
   const [rejectionReason, setRejectionReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
   const [submitting, setSubmitting] = useState<'approve' | 'reject' | null>(null);
-  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+  const [previewDocument, setPreviewDocument] = useState<DriverDocumentPreviewTarget | null>(null);
 
   const load = useCallback(async (id: string) => {
     setIsLoading(true);
@@ -119,13 +119,9 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
     return next;
   };
 
-  const openDocument = async (doc: ReviewDocument) => {
+  const openDocument = (doc: ReviewDocument) => {
     if (!doc.file_url || !doc.document_id) return;
-    setOpeningDoc(doc.document_id);
-    const url = await getSignedDocumentUrl(doc.file_url);
-    setOpeningDoc(null);
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
-    else toast.error('Document file could not be loaded');
+    setPreviewDocument({ fileUrl: doc.file_url, name: doc.name });
   };
 
   const decide = async (decision: 'approve' | 'reject') => {
@@ -162,6 +158,7 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
   const pending = review?.request.status === 'pending';
 
   return (
+    <>
     <Dialog open={!!requestId} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -262,14 +259,10 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={!doc.file_url || openingDoc === doc.document_id}
+                          disabled={!doc.file_url}
                           onClick={() => void openDocument(doc)}
                         >
-                          {openingDoc === doc.document_id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <ExternalLink className="h-4 w-4" />
-                          )}
+                          <ExternalLink className="h-4 w-4" />
                           <span className="ml-1">View</span>
                         </Button>
                       </div>
@@ -360,5 +353,7 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
         )}
       </DialogContent>
     </Dialog>
+    <DriverDocumentPreviewDialog document={requestId ? previewDocument : null} onClose={() => setPreviewDocument(null)} />
+    </>
   );
 }
