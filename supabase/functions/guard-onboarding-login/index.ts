@@ -8,7 +8,28 @@ import {
   type OnboardingAppType,
   type OnboardingLoginIntent,
 } from "../_shared/onboardingLoginGuard.ts";
+import {
+  decideOnboardingSessionRevoke,
+  extractBearerAccessToken,
+} from "../_shared/onboardingLoginSessionRevokeSSOT.ts";
+import { resolveAuthSessionIdFromClaims } from "../_shared/sessionAccessRoleSSOT.ts";
 import { getVerificationState } from "./lib/verificationState.ts";
+
+/** Decode JWT claims without verifying — token already validated via getUser. */
+function decodeJwtClaims(token: string): Record<string, unknown> | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded));
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -80,21 +101,48 @@ Deno.serve(async (req) => {
       // every sign_in attempt is blocked and revoked until the 30-min pending TTL expires.
       // Session revocation remains correct for initial-onboarding blocks (PHONE_NOT_VERIFIED,
       // EMAIL_NOT_VERIFIED, etc.) where the account was never fully activated.
+      //
+      // #GUARD-ONBOARDING-SESSION-REVOKE — current session only (never global).
+      // Shared auth.users Customer+Driver: global revoke drops the sibling app.
       const isPhoneChangePending = result.block_code === ONBOARDING_LOGIN_BLOCK.PHONE_CHANGE_PENDING;
       if (shouldRevokeSessionOnBlock(intent) && !isPhoneChangePending) {
-        const { error: signOutError } = await service.auth.admin.signOut(user.id, "global");
-        sessionRevoked = !signOutError;
-        if (signOutError) {
-          console.warn("ONBOARDING_LOGIN_SESSION_REVOKE_FAILED", JSON.stringify({
-            user_id: user.id,
-            error: signOutError.message,
-          }));
-        } else {
-          console.info("ONBOARDING_LOGIN_SESSION_REVOKED", JSON.stringify({
+        const accessToken = extractBearerAccessToken(authHeader);
+        const sessionId = resolveAuthSessionIdFromClaims(
+          accessToken ? decodeJwtClaims(accessToken) : null,
+        );
+        const revokeDecision = decideOnboardingSessionRevoke({
+          accessToken,
+          sessionId,
+        });
+        if (revokeDecision.action === "fail_closed") {
+          console.warn("ONBOARDING_LOGIN_SESSION_REVOKE_FAIL_CLOSED", JSON.stringify({
             user_id: user.id,
             app_type: appType,
             block_code: result.block_code,
+            reason: revokeDecision.reason,
           }));
+        } else {
+          const { error: signOutError } = await service.auth.admin.signOut(
+            revokeDecision.accessToken,
+            revokeDecision.adminSignOutScope,
+          );
+          sessionRevoked = !signOutError;
+          if (signOutError) {
+            console.warn("ONBOARDING_LOGIN_SESSION_REVOKE_FAILED", JSON.stringify({
+              user_id: user.id,
+              session_id: revokeDecision.sessionId,
+              scope: revokeDecision.adminSignOutScope,
+              error: signOutError.message,
+            }));
+          } else {
+            console.info("ONBOARDING_LOGIN_SESSION_REVOKED", JSON.stringify({
+              user_id: user.id,
+              app_type: appType,
+              block_code: result.block_code,
+              session_id: revokeDecision.sessionId,
+              scope: revokeDecision.adminSignOutScope,
+            }));
+          }
         }
       }
     }
