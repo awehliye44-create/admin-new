@@ -14,12 +14,12 @@
 
 | Repo | Branch | Tip SHA | CI | URL |
 |---|---|---|---|---|
-| **Admin** `admin-new` | `single-vehicle-architecture` (PR #150) | `345a84fd54c48e371b73a6a0e4d50f24b15be1c4` *(pre-cleanup-hardening tip that went green)* | **SUCCESS** — Build · SSOT + PostgreSQL gates | https://github.com/awehliye44-create/admin-new/actions/runs/46279958302 |
+| **Admin** `admin-new` | `single-vehicle-architecture` (PR #150) | `14b4d752` (full: `14b4d752` tip after cleanup hardening) | **SUCCESS** — Build · SSOT + PostgreSQL gates | https://github.com/awehliye44-create/admin-new/actions/runs/46282123998 |
 | **Driver** `onecab-driver-native` | `master` | `5fd99b4f99c0d4cbe35b46dabdc40a18f4c111ac` | **SUCCESS** — Offer/fare/waiting/OTA locks + Android MESSAGING_EVENT | https://github.com/awehliye44-create/onecab-driver-native/actions/runs/46278187438 |
 
 PR #150: https://github.com/awehliye44-create/admin-new/pull/150
 
-**Note:** Follow-up Admin commits after `345a84fd` (cleanup consumer / overwrite lock / `has_expiry` fix) must re-run PR CI before merge. Do not merge on a red tip.
+**Prior green tip** (harness-only): `345a84fd` → https://github.com/awehliye44-create/admin-new/actions/runs/46279958302
 
 **Why emails fired earlier:** GitHub Actions failure notifications. Root causes fixed on the review branch were (1) FEATURE_REMOVED recreate without DROP, (2) AUTHORISED harness sessions missing `provider_order_id` (also failing on `main`).
 
