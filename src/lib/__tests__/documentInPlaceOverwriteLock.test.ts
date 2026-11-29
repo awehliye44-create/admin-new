@@ -31,7 +31,18 @@ describe('document in-place overwrite lock', () => {
   it('queues durable storage cleanup and does not accumulate document rows on renewal', () => {
     expect(mig).toContain('document_storage_cleanup_queue');
     expect(mig).toContain('enqueue_document_storage_cleanup');
-    expect(mig).toContain('process_document_storage_cleanup_batch');
+    expect(mig).toContain('claim_document_storage_cleanup_batch');
+    expect(mig).toContain('complete_document_storage_cleanup');
+    expect(mig).toContain('process-document-storage-cleanup');
+    expect(mig).toContain('document_storage_path_is_current_reference');
+    expect(mig).toContain('skipped_still_current_reference');
+    expect(mig).toContain('abandoned_at');
+    expect(mig).toContain('document-storage-cleanup-every-5-min');
+    expect(mig).toContain('document_storage_cleanup_queue_pending_uniq');
+    expect(mig).toContain('onecab.document_inplace_overwrite');
+    expect(mig).toContain('DOCUMENT_CURRENT_EXISTS');
+    expect(mig).toContain('has_expiry');
+    expect(mig).not.toContain('requires_expiry');
     expect(mig).not.toMatch(/INSERT INTO public\.documents[\s\S]*is_current,\s*true[\s\S]*superseded_by/);
   });
 

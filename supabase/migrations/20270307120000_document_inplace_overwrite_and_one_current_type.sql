@@ -20,15 +20,23 @@ CREATE TABLE IF NOT EXISTS public.document_storage_cleanup_queue (
   enqueued_at timestamptz NOT NULL DEFAULT now(),
   attempts int NOT NULL DEFAULT 0,
   last_error text NULL,
-  processed_at timestamptz NULL
+  processed_at timestamptz NULL,
+  abandoned_at timestamptz NULL
 );
 
 CREATE INDEX IF NOT EXISTS document_storage_cleanup_queue_pending_idx
   ON public.document_storage_cleanup_queue (enqueued_at)
-  WHERE processed_at IS NULL;
+  WHERE processed_at IS NULL AND abandoned_at IS NULL;
+
+-- Idempotent pending enqueue: one open row per bucket+path.
+CREATE UNIQUE INDEX IF NOT EXISTS document_storage_cleanup_queue_pending_uniq
+  ON public.document_storage_cleanup_queue (bucket_id, object_path)
+  WHERE processed_at IS NULL AND abandoned_at IS NULL;
 
 COMMENT ON TABLE public.document_storage_cleanup_queue IS
-  'Durable delete queue for storage objects superseded by in-place document overwrite.';
+  'Durable delete queue for storage objects superseded by in-place document overwrite. '
+  'Consumer: pg_cron → process_document_storage_cleanup_batch. Never deletes a path still '
+  'referenced by a current documents/attachments row. Attempts bounded (abandon after 10).';
 
 CREATE OR REPLACE FUNCTION public.enqueue_document_storage_cleanup(
   p_bucket text,
@@ -38,60 +46,203 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'storage'
 AS $$
+DECLARE
+  v_bucket text := coalesce(nullif(btrim(p_bucket), ''), 'driver-documents');
+  v_path text := nullif(btrim(coalesce(p_path, '')), '');
 BEGIN
-  IF p_path IS NULL OR btrim(p_path) = '' THEN
+  IF v_path IS NULL THEN
     RETURN;
   END IF;
   INSERT INTO public.document_storage_cleanup_queue (bucket_id, object_path)
-  VALUES (coalesce(nullif(btrim(p_bucket), ''), 'driver-documents'), btrim(p_path));
+  VALUES (v_bucket, v_path)
+  ON CONFLICT (bucket_id, object_path) WHERE processed_at IS NULL AND abandoned_at IS NULL
+  DO NOTHING;
 END;
 $$;
 
--- Best-effort worker: delete queued objects; leave row for retry on failure.
+-- True when path is still the live locator for any current document/attachment.
+CREATE OR REPLACE FUNCTION public.document_storage_path_is_current_reference(
+  p_path text
+) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.documents d
+     WHERE coalesce(d.is_current, true) = true
+       AND nullif(btrim(coalesce(d.file_url, '')), '') = btrim(p_path)
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.document_attachments a
+     WHERE coalesce(a.is_current, true) = true
+       AND (
+         nullif(btrim(coalesce(a.storage_path, '')), '') = btrim(p_path)
+         OR nullif(btrim(coalesce(a.file_url, '')), '') = btrim(p_path)
+       )
+  );
+$$;
+
+-- Claim pending cleanup rows for the Edge Storage-API consumer.
+-- Skips paths still referenced by a current document; abandons after 10 attempts.
+-- Does NOT delete storage.objects here — Supabase forbids direct table deletes.
+CREATE OR REPLACE FUNCTION public.claim_document_storage_cleanup_batch(
+  p_limit int DEFAULT 50
+) RETURNS TABLE(id uuid, bucket_id text, object_path text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  r record;
+  v_max_attempts int := 10;
+BEGIN
+  FOR r IN
+    SELECT q.id, q.bucket_id, q.object_path, q.attempts
+      FROM public.document_storage_cleanup_queue q
+     WHERE q.processed_at IS NULL
+       AND q.abandoned_at IS NULL
+     ORDER BY q.enqueued_at
+     LIMIT greatest(1, least(coalesce(p_limit, 50), 200))
+     FOR UPDATE SKIP LOCKED
+  LOOP
+    IF public.document_storage_path_is_current_reference(r.object_path) THEN
+      UPDATE public.document_storage_cleanup_queue
+         SET processed_at = now(),
+             attempts = attempts + 1,
+             last_error = 'skipped_still_current_reference'
+       WHERE document_storage_cleanup_queue.id = r.id;
+      CONTINUE;
+    END IF;
+
+    IF r.attempts >= v_max_attempts THEN
+      UPDATE public.document_storage_cleanup_queue
+         SET abandoned_at = now(),
+             attempts = attempts + 1,
+             last_error = coalesce(last_error, 'abandoned_max_attempts')
+       WHERE document_storage_cleanup_queue.id = r.id;
+      CONTINUE;
+    END IF;
+
+    id := r.id;
+    bucket_id := r.bucket_id;
+    object_path := r.object_path;
+    RETURN NEXT;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.complete_document_storage_cleanup(
+  p_id uuid,
+  p_ok boolean,
+  p_error text DEFAULT NULL
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_max_attempts int := 10;
+  v_attempts int;
+BEGIN
+  IF p_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF p_ok THEN
+    UPDATE public.document_storage_cleanup_queue
+       SET processed_at = now(),
+           attempts = attempts + 1,
+           last_error = NULL
+     WHERE id = p_id
+       AND processed_at IS NULL;
+    RETURN;
+  END IF;
+
+  UPDATE public.document_storage_cleanup_queue
+     SET attempts = attempts + 1,
+         last_error = left(coalesce(p_error, 'storage_delete_failed'), 500)
+   WHERE id = p_id
+   RETURNING attempts INTO v_attempts;
+
+  IF v_attempts IS NOT NULL AND v_attempts >= v_max_attempts THEN
+    UPDATE public.document_storage_cleanup_queue
+       SET abandoned_at = now()
+     WHERE id = p_id
+       AND abandoned_at IS NULL;
+  END IF;
+END;
+$$;
+
+-- Compatibility wrapper: claim+no-op count for skip/abandon only (Edge performs deletes).
 CREATE OR REPLACE FUNCTION public.process_document_storage_cleanup_batch(
   p_limit int DEFAULT 50
 ) RETURNS int
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path TO 'public', 'storage'
+SET search_path TO 'public'
 AS $$
 DECLARE
-  r record;
-  v_done int := 0;
+  v_n int := 0;
 BEGIN
-  FOR r IN
-    SELECT id, bucket_id, object_path
-      FROM public.document_storage_cleanup_queue
-     WHERE processed_at IS NULL
-     ORDER BY enqueued_at
-     LIMIT greatest(1, least(coalesce(p_limit, 50), 200))
-     FOR UPDATE SKIP LOCKED
-  LOOP
-    BEGIN
-      DELETE FROM storage.objects
-       WHERE bucket_id = r.bucket_id
-         AND name = r.object_path;
-      UPDATE public.document_storage_cleanup_queue
-         SET processed_at = now(),
-             attempts = attempts + 1,
-             last_error = NULL
-       WHERE id = r.id;
-      v_done := v_done + 1;
-    EXCEPTION WHEN OTHERS THEN
-      UPDATE public.document_storage_cleanup_queue
-         SET attempts = attempts + 1,
-             last_error = left(SQLERRM, 500)
-       WHERE id = r.id;
-    END;
-  END LOOP;
-  RETURN v_done;
+  -- Drain skip/abandon side effects; claimed rows remain pending for Edge consumer.
+  PERFORM 1 FROM public.claim_document_storage_cleanup_batch(p_limit);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.enqueue_document_storage_cleanup(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_document_storage_cleanup_batch(int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.complete_document_storage_cleanup(uuid, boolean, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.process_document_storage_cleanup_batch(int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.document_storage_path_is_current_reference(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.enqueue_document_storage_cleanup(text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.claim_document_storage_cleanup_batch(int) TO service_role;
+GRANT EXECUTE ON FUNCTION public.complete_document_storage_cleanup(uuid, boolean, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.process_document_storage_cleanup_batch(int) TO service_role;
+GRANT EXECUTE ON FUNCTION public.document_storage_path_is_current_reference(text) TO service_role;
+
+-- Operational consumer: pg_cron → Edge process-document-storage-cleanup (Storage API).
+-- Safe no-op without pg_cron. Edge must be deployed before the schedule does useful work.
+DO $$
+DECLARE
+  v_job_name text := 'document-storage-cleanup-every-5-min';
+  v_existing bigint;
+BEGIN
+  IF to_regclass('cron.job') IS NULL THEN
+    RAISE NOTICE 'pg_cron not available — skipping % schedule.', v_job_name;
+    RETURN;
+  END IF;
+
+  SELECT jobid INTO v_existing FROM cron.job WHERE jobname = v_job_name LIMIT 1;
+  IF FOUND THEN
+    RAISE NOTICE 'pg_cron job % already exists (jobid=%), skipping.', v_job_name, v_existing;
+    RETURN;
+  END IF;
+
+  PERFORM cron.schedule(
+    v_job_name,
+    '*/5 * * * *',
+    $cron_cmd$
+    SELECT net.http_post(
+      url := 'https://thazislrdkjpvvghtvzo.supabase.co/functions/v1/process-document-storage-cleanup',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || (
+          SELECT decrypted_secret FROM vault.decrypted_secrets
+          WHERE name = 'service_role_key' LIMIT 1
+        )
+      ),
+      body := '{"source":"pg_cron","limit":50}'::jsonb,
+      timeout_milliseconds := 25000
+    );
+    $cron_cmd$
+  );
+END;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Reconcile dual currents (vehicle null vs set) → one keeper per driver+type
@@ -129,7 +280,9 @@ CREATE UNIQUE INDEX uniq_documents_one_current_per_driver_type
   ON public.documents (driver_id, document_type)
   WHERE is_current = true;
 
--- Demote trigger: defend uniqueness only (no history-chain renewal model).
+-- Current-document guard: INSERT of a second current is rejected (use in-place
+-- submit_driver_document). UPDATE that marks a row current demotes any other
+-- current of the same driver+type so uniqueness holds without history renewal.
 CREATE OR REPLACE FUNCTION public.trg_documents_demote_current_before()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -141,6 +294,15 @@ BEGIN
     RETURN NEW;
   END IF;
   IF NEW.is_current = true THEN
+    IF TG_OP = 'INSERT' AND EXISTS (
+      SELECT 1 FROM public.documents d
+       WHERE d.driver_id = NEW.driver_id
+         AND d.document_type = NEW.document_type
+         AND d.is_current = true
+    ) THEN
+      RAISE EXCEPTION 'DOCUMENT_CURRENT_EXISTS: renew via submit_driver_document in-place overwrite'
+        USING ERRCODE = 'unique_violation';
+    END IF;
     UPDATE public.documents
        SET is_current = false,
            updated_at = now()
@@ -152,6 +314,49 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Allow in-place overwrite of an approved (non-expired) document from the
+-- SECURITY DEFINER submit path only. Admin mutate + versioning-only paths unchanged.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.enforce_document_lock()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_is_admin boolean;
+  today_london date;
+BEGIN
+  IF current_setting('onecab.admin_page_mutate', true) = '1' THEN
+    RETURN NEW;
+  END IF;
+  -- Set by submit_driver_document for the duration of the in-place overwrite txn.
+  IF current_setting('onecab.document_inplace_overwrite', true) = '1' THEN
+    RETURN NEW;
+  END IF;
+
+  v_is_admin := public.has_role(auth.uid(), 'admin'::app_role);
+  IF v_is_admin THEN
+    RETURN NEW;
+  END IF;
+
+  today_london := public.driver_compliance_today_london();
+
+  IF OLD.status = 'approved' THEN
+    IF OLD.expiry_date IS NOT NULL AND OLD.expiry_date < today_london THEN
+      RETURN NEW;
+    END IF;
+    IF public.document_update_is_versioning_only(OLD, NEW) THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Cannot modify an approved document. Contact admin to unlock it.';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
 
 -- ---------------------------------------------------------------------------
 -- submit_driver_document — in-place overwrite of the logical documents row
@@ -262,7 +467,10 @@ BEGIN
 
   v_file_locator := v_path;
   v_current_vehicle := public.resolve_current_vehicle_id(v_driver_id);
-  v_expiry_required := coalesce(v_type.requires_expiry, false);
+  v_expiry_required := coalesce(v_type.has_expiry, false);
+
+  -- Permit updating an approved current document for this SECURITY DEFINER path only.
+  PERFORM set_config('onecab.document_inplace_overwrite', '1', true);
 
   -- Lock existing logical document for this type (in-place overwrite).
   SELECT * INTO v_doc
