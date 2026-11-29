@@ -249,7 +249,12 @@ No conflicting current vehicle-scoped docs already on LT22KTU.
 
 ### 6.2 Commit SHAs
 
-Filled after commit/push in §7.
+| Repo | Ref | SHA |
+|---|---|---|
+| `admin-new` | local `main` + remote `single-vehicle-architecture` (not `origin/main`) | `119aba9938dcd9d361e165f197cfabcb7d0477d9` |
+| `onecab-driver-native` | `master` / `origin/master` | `3f33771e430b6979da57797243b8e8d618ef9444` |
+| Preserved Driver auth/map | prior | `9ace19facfffb823485ed6c37fafda679c92ae91` |
+| Preserved guard-onboarding session revoke | prior Admin | `69a913f5df415c42314149fc7234a3b8580b39f2` |
 
 ### 6.3 Migration safety
 
