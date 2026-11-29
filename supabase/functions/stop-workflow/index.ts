@@ -2558,15 +2558,25 @@ Deno.serve(async (req) => {
     console.log("[stop-workflow] Authorized driver:", driver_id);
     lifecyclePerf?.mark("auth_end");
 
-    // Fetch trip — explicit columns only (retired scan_go / locked_driver_id must never be selected).
+    // Fetch trip + stops in parallel — ownership still gates on trip before any mutation.
+    // Wasted stops read on trip_not_found / wrong-driver is cheaper than serialising every CTA.
     lifecyclePerf?.mark("reads_start");
-    const { data: trip, error: tripError } = await supabase
+    const tripReadPromise = supabase
       .from("trips")
       .select(
         "id, status, dispatch_status, dispatch_mode, service_area_id, vehicle_type_id, region_id, passenger_id, driver_id, confirmed_driver_id, previous_driver_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude, stops, total_stops, arrived_at, pickup_arrived_at, started_at, completed_at, cancelled_at, current_stop_index, current_stop_id, pickup_waiting_started_at, pickup_paid_waiting_started_at, pickup_waiting_charge_pence, pickup_waiting_admin_config, free_wait_expires_at, pickup_waiting_finalized_at, pickup_waiting_intervals_charged, stop_waiting_charge_pence, stop_charge_total_pence, stop_arrived_at, stop_waiting_started_at, final_fare_pence, final_customer_fare_pence, locked_base_fare_pence, financial_model, payment_status, payment_method, payment_provider, provider_order_id, payment_intent_id, payment_session_id, booking_source, corporate_account_id, tip_amount_pence, tip_pence, cash_authorized_at, scheduled_at, airport_charge_pence, driver_started_journey_to_pickup_at, special_instructions, stacked_trip_id, tip_window_expires_at, tip_window_closed_at, tip_window_status, capture_amount_pence, updated_at",
       )
       .eq("id", trip_id)
       .single();
+    const stopsReadPromise = supabase
+      .from("trip_stops")
+      .select("*")
+      .eq("trip_id", trip_id)
+      .order("stop_index", { ascending: true });
+    // Absorb early-exit rejection so an unawaited stops read cannot crash the isolate.
+    stopsReadPromise.then(() => undefined, () => undefined);
+
+    const { data: trip, error: tripError } = await tripReadPromise;
 
     if (tripError || !trip) {
       console.log("[stop-workflow] trip_not_found:", tripError);
@@ -2709,12 +2719,10 @@ Deno.serve(async (req) => {
       return await respondOk({ success: true, action: result.action, ...result.detail });
     }
 
-    // Fetch all stops ordered by index
-    let { data: stops, error: stopsError } = await supabase
-      .from("trip_stops")
-      .select("*")
-      .eq("trip_id", trip_id)
-      .order("stop_index", { ascending: true });
+    // Await the stops read started with the trip SELECT (parallel preamble).
+    lifecyclePerf?.mark("stops_await_start");
+    let { data: stops, error: stopsError } = await stopsReadPromise;
+    lifecyclePerf?.mark("reads_end");
 
     if (stopsError) {
       console.error("[stop-workflow] Error fetching stops:", stopsError);
@@ -3398,16 +3406,27 @@ Deno.serve(async (req) => {
         // Auto-arrive at pickup if not yet arrived (handles race conditions)
         if (pickupStop.status !== 'current' && !pickupStop.arrived_at) {
           console.log("[stop-workflow] Auto-arriving at pickup before start_trip");
-          await supabase
-            .from("trip_stops")
-            .update({ status: 'current' as StopStatus, arrived_at: now, updated_at: now })
-            .eq("id", pickupStop.id);
-          await updateTripSafe(supabase, trip_id, {
-            status: CANONICAL_ARRIVED_STATUS,
-            arrived_at: now,
-            pickup_arrived_at: now,
-            updated_at: now,
-          });
+          // Stop + trip rows are independent — same parallel pattern as arrive_pickup.
+          const [autoStopRes, autoTripRes] = await Promise.all([
+            supabase
+              .from("trip_stops")
+              .update({ status: 'current' as StopStatus, arrived_at: now, updated_at: now })
+              .eq("id", pickupStop.id),
+            updateTripSafe(supabase, trip_id, {
+              status: CANONICAL_ARRIVED_STATUS,
+              arrived_at: now,
+              pickup_arrived_at: now,
+              updated_at: now,
+            }),
+          ]);
+          if (autoStopRes.error) {
+            console.error("[stop-workflow] auto-arrive stop update failed:", autoStopRes.error);
+            return errorResponse("UPDATE_FAILED", "Failed to update pickup stop", 500);
+          }
+          if (autoTripRes.error) {
+            console.error("[stop-workflow] auto-arrive trip update failed:", autoTripRes.error);
+            return errorResponse("rpc_error", "Failed to update trip status", 500, autoTripRes.error);
+          }
           pickupStop.status = 'current';
           pickupStop.arrived_at = now;
           // P0 #2: auto-arrive must still create the pickup waiting instance.
@@ -3962,17 +3981,24 @@ Deno.serve(async (req) => {
           });
         }
 
-        // Record arrival first — waiting start is radius-gated separately
+        // Record arrival first — waiting start is radius-gated separately.
+        // Stop row + trip destination pointer are independent writes — parallelise.
         lifecyclePerf?.mark("validation_end");
         lifecyclePerf?.mark("canonical_mutation_start");
-        await supabase
-          .from("trip_stops")
-          .update({ status: 'current' as StopStatus, arrived_at: now, updated_at: now })
-          .eq("id", currentStop.id);
-
-        await syncTripDestinationFields(supabase, trip_id, currentStop, {
-          stop_arrived_at: now,
-        });
+        const [arriveStopUpdate, arriveStopTripSync] = await Promise.all([
+          supabase
+            .from("trip_stops")
+            .update({ status: 'current' as StopStatus, arrived_at: now, updated_at: now })
+            .eq("id", currentStop.id),
+          syncTripDestinationFields(supabase, trip_id, currentStop, {
+            stop_arrived_at: now,
+          }),
+        ]);
+        if (arriveStopUpdate.error) {
+          console.error("[stop-workflow] ARRIVED_RPC_ERROR stop:", arriveStopUpdate.error);
+          return errorResponse("UPDATE_FAILED", "Failed to update stop arrival", 500);
+        }
+        void arriveStopTripSync;
 
         console.log("[stop-workflow] ARRIVAL_MARKED_STOP_SUCCESS", {
           trip_id,
@@ -4580,35 +4606,6 @@ Deno.serve(async (req) => {
           });
         }
 
-        // Payment gate is advisory for driver Complete: shortfalls/unresolved
-        // increments stamp recovery_required inside the RPC and must NEVER
-        // block drop-off (driver calls support otherwise). Capture/admin still
-        // chase money. Race-safe via FOR UPDATE RPC. Transport/RPC errors also
-        // soft-allow — never Action-unavailable the driver here.
-        {
-          stages.mark("payment_gate_start");
-          const gateResult = await assertPlatformCollectedCompletionPaymentGate(
-            supabase,
-            trip_id,
-          );
-          stages.mark("payment_gate_end");
-          if (!gateResult.ok) {
-            console.error("[stop-workflow] completion_payment_gate_soft_allow", {
-              trip_id,
-              code: gateResult.code,
-              protected: gateResult.protectedPence,
-              required: gateResult.requiredPence,
-            });
-          } else if (gateResult.paymentUnresolved) {
-            console.warn("[stop-workflow] completion_payment_unresolved_allow", {
-              trip_id,
-              reason: gateResult.reason ?? null,
-              protected: gateResult.protectedPence,
-              required: gateResult.requiredPence,
-            });
-          }
-        }
-
         // Obsolete PLATFORM_COLLECTED cash. Fail closed before waiting,
         // status, or ledger writes. DRIVER_COLLECTED cash is not this path.
         if (completeTripCashDecision(trip) === "fail_closed_operational_cash") {
@@ -4655,6 +4652,17 @@ Deno.serve(async (req) => {
             409,
           );
         }
+
+        // Payment gate is advisory (soft-allow) and independent of waiting finalize /
+        // tip setup — start it now and await before completion writes so multi-stop
+        // waiting close and tip reads overlap the gate RPC (~300ms class).
+        stages.mark("payment_gate_start");
+        const paymentGatePromise = assertPlatformCollectedCompletionPaymentGate(
+          supabase,
+          trip_id,
+        );
+        // Tip-setup early returns must not leave an unhandled rejection.
+        paymentGatePromise.then(() => undefined, () => undefined);
 
         // P0: Close any open intermediate stop waiting before completion (multi-stop SSOT).
         // Bug #23 latency: skip aggregate waiting re-read when no open stop waiting closed.
@@ -4736,16 +4744,17 @@ Deno.serve(async (req) => {
         const needsOrderLookup = tipBaseEligible
           && !tipWindowOrderId
           && Boolean(tripForTipWindow.payment_session_id);
-        const b4bEnabled = isCompleteTripB4bEnabled();
-        // Parallel only when order lookup AND tips_enabled would both run.
-        const parallelTipReads = b4bEnabled
-          && shouldParalleliseTipSetupReads({
-            needsOrderLookup,
-            canReadTipsEnabled: tipStampEligible,
-          });
+        // Always parallelise when both tip setup reads are required (identical
+        // fail-closed semantics to legacy sequential). COMPLETE_TRIP_B4B kept for
+        // obs / offline measure only — no longer gates the live path.
+        void isCompleteTripB4bEnabled();
+        const parallelTipReads = shouldParalleliseTipSetupReads({
+          needsOrderLookup,
+          canReadTipsEnabled: tipStampEligible,
+        });
 
         if (parallelTipReads) {
-          // B4-B: independent reads only — order lookup ∥ tips_enabled.
+          // Independent reads only — order lookup ∥ tips_enabled.
           stages.mark("tip_order_lookup_start");
           stages.mark("tip_area_read_start");
           const [tipSessionRes, tipAreaRes] = await Promise.all([
@@ -4873,6 +4882,28 @@ Deno.serve(async (req) => {
                 tip_window_closed_at: null,
               };
             }
+          }
+        }
+
+        // Gate soft-allow: never blocks Rate. Awaited here so waiting finalize +
+        // tip setup overlapped the RPC; still on-path before status=completed.
+        {
+          const gateResult = await paymentGatePromise;
+          stages.mark("payment_gate_end");
+          if (!gateResult.ok) {
+            console.error("[stop-workflow] completion_payment_gate_soft_allow", {
+              trip_id,
+              code: gateResult.code,
+              protected: gateResult.protectedPence,
+              required: gateResult.requiredPence,
+            });
+          } else if (gateResult.paymentUnresolved) {
+            console.warn("[stop-workflow] completion_payment_unresolved_allow", {
+              trip_id,
+              reason: gateResult.reason ?? null,
+              protected: gateResult.protectedPence,
+              required: gateResult.requiredPence,
+            });
           }
         }
 

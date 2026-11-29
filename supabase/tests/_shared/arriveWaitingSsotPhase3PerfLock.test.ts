@@ -166,7 +166,8 @@ Deno.test("arrive_pickup keeps waiting init on-path; audit/notify P2", async () 
   const scheduleIdx = src.lastIndexOf("scheduleEdgeBackground", p2);
   assertEquals(scheduleIdx > 0, true);
   const p2Block = src.slice(scheduleIdx, p2 + 40);
-  assertEquals(p2Block.includes('event: "driver_arrived"'), true);
+  // CN1 durable kind (replaces legacy event: notifyCustomerTripLifecycle).
+  assertEquals(p2Block.includes('kind: "driver_arrived"'), true);
   assertEquals(p2Block.includes("ARRIVE_AT_PICKUP_TAPPED"), true);
   assertEquals(p2Block.includes("PICKUP_WAITING_STARTED"), true);
   // Waiting start failure remains a blocking Arrive error (money-safe).

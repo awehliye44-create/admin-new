@@ -67,6 +67,19 @@ Deno.test("stop-workflow B4-B path preserves fail-closed + B4-A + PENDING", asyn
   assertStringIncludes(src, "Promise.all");
   assertStringIncludes(src, "TIP_WINDOW_STAMP_UNAVAILABLE");
   assertStringIncludes(src, "decideTipWindowPersistPath");
-  assertStringIncludes(src, "await postPendingEntitlement");
+  assertStringIncludes(src, "postPendingEntitlement");
   assertEquals(src.includes("complete_trip_atomic"), false);
+  // Live tip-setup parallelism is workload-gated, not COMPLETE_TRIP_B4B-gated.
+  const completeIdx = src.lastIndexOf("case 'complete_trip'");
+  const completeBlock = src.slice(completeIdx);
+  const parallelAssign = completeBlock.indexOf(
+    "const parallelTipReads = shouldParalleliseTipSetupReads(",
+  );
+  assertEquals(parallelAssign > 0, true);
+  const parallelIf = completeBlock.indexOf("if (parallelTipReads)", parallelAssign);
+  assertEquals(parallelIf > parallelAssign, true);
+  const gatedByFlag = completeBlock
+    .slice(parallelAssign, parallelIf)
+    .includes("b4bEnabled &&");
+  assertEquals(gatedByFlag, false);
 });

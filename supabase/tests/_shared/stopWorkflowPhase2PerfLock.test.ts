@@ -196,3 +196,52 @@ Deno.test("notifications are not removed from stop-workflow", async () => {
     assertStringIncludes(src, `kind: "${kind}"`);
   }
 });
+
+Deno.test("shared preamble parallelises trip ∥ stops reads for every CTA", async () => {
+  const src = await Deno.readTextFile(stopWorkflowPath);
+  assertStringIncludes(src, "const tripReadPromise = supabase");
+  assertStringIncludes(src, "const stopsReadPromise = supabase");
+  assertStringIncludes(src, 'from("trip_stops")');
+  assertStringIncludes(src, "stops_await_start");
+  // Stops promise must start before trip await (overlap), then be awaited later.
+  const tripPromiseIdx = src.indexOf("const tripReadPromise = supabase");
+  const stopsPromiseIdx = src.indexOf("const stopsReadPromise = supabase");
+  const tripAwaitIdx = src.indexOf("await tripReadPromise");
+  const stopsAwaitIdx = src.indexOf("await stopsReadPromise");
+  assertEquals(
+    tripPromiseIdx > 0 &&
+      stopsPromiseIdx > tripPromiseIdx &&
+      tripAwaitIdx > stopsPromiseIdx &&
+      stopsAwaitIdx > tripAwaitIdx,
+    true,
+  );
+});
+
+Deno.test("arrive_stop parallelises stop UPDATE ∥ trip destination sync", async () => {
+  const src = await Deno.readTextFile(stopWorkflowPath);
+  const arriveIdx = src.indexOf("case 'arrive_stop'");
+  const driveIdx = src.indexOf("case 'drive_to_next'", arriveIdx);
+  const block = src.slice(arriveIdx, driveIdx > arriveIdx ? driveIdx : arriveIdx + 12000);
+  assertStringIncludes(block, "Promise.all([");
+  assertStringIncludes(block, "syncTripDestinationFields");
+  assertStringIncludes(block, 'update({ status: \'current\' as StopStatus, arrived_at: now');
+});
+
+Deno.test("complete_trip overlaps payment_gate with waiting finalize + tip setup", async () => {
+  const src = await Deno.readTextFile(stopWorkflowPath);
+  const completeIdx = src.lastIndexOf("case 'complete_trip'");
+  const block = src.slice(completeIdx);
+  const gateStart = block.indexOf('stages.mark("payment_gate_start")');
+  const waitingStart = block.indexOf("stages.mark('waiting_finalize_start')");
+  const gateEnd = block.indexOf('stages.mark("payment_gate_end")');
+  const completionWrites = block.indexOf("stages.mark('completion_writes_start')");
+  assertEquals(
+    gateStart > 0 &&
+      waitingStart > gateStart &&
+      gateEnd > waitingStart &&
+      completionWrites > gateEnd,
+    true,
+  );
+  assertStringIncludes(block, "paymentGatePromise");
+  assertStringIncludes(block, "await paymentGatePromise");
+});
