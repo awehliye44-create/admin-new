@@ -37,14 +37,15 @@ Deno.test("arrive_pickup moves driver_arrived notify off-path after waiting SSOT
   const p2Close = src.indexOf('arrive_pickup_p2');
   assertEquals(p2Close > 0, true);
   assertEquals(src.lastIndexOf("scheduleEdgeBackground", p2Close) > 0, true);
-  assertEquals(src.lastIndexOf('event: "driver_arrived"', p2Close) > 0, true);
+  // CN1 durable kinds (replaces legacy notifyCustomerTripLifecycle event:).
+  assertEquals(src.lastIndexOf('kind: "driver_arrived"', p2Close) > 0, true);
 });
 
 Deno.test("start_trip keeps waiting finalize on-path; audits+notify off-path", async () => {
   const src = await Deno.readTextFile(stopWorkflowPath);
   assertStringIncludes(src, "finalizePickupWaitingOnStartTrip");
   assertStringIncludes(src, "start_trip_p2");
-  assertStringIncludes(src, 'event: "trip_started"');
+  assertStringIncludes(src, 'kind: "trip_started"');
   assertStringIncludes(src, "PICKUP_WAITING_FINALIZED");
   const startIdx = src.indexOf("case 'start_trip'");
   const endIdx = src.indexOf("case 'arrive_stop'", startIdx);
@@ -134,15 +135,15 @@ Deno.test("arrive_stop + drive_to_next keep notifications via waitUntil", async 
   const src = await Deno.readTextFile(stopWorkflowPath);
   assertStringIncludes(src, "arrive_stop_p2");
   assertStringIncludes(src, "drive_to_next_p2");
-  assertStringIncludes(src, 'event: "intermediate_stop_arrived"');
-  assertStringIncludes(src, 'event: "next_leg_started"');
+  assertStringIncludes(src, 'kind: "intermediate_stop_arrived"');
+  assertStringIncludes(src, 'kind: "next_leg_started"');
   assertStringIncludes(src, "finalizeStopWaitingCharge");
 });
 
 Deno.test("complete_trip does not move payment capture; trip_completed notify off-path", async () => {
   const src = await Deno.readTextFile(stopWorkflowPath);
   assertStringIncludes(src, "complete_trip_p2");
-  assertStringIncludes(src, 'event: "trip_completed"');
+  assertStringIncludes(src, 'kind: "trip_completed"');
   assertStringIncludes(src, "invokeFinalizeTripCapture");
   assertStringIncludes(src, "assertPlatformCollectedCompletionPaymentGate");
   const completeIdx = src.lastIndexOf("case 'complete_trip'");
@@ -159,7 +160,7 @@ Deno.test("complete_trip does not move payment capture; trip_completed notify of
   assertEquals(bgAroundNotify.includes("invokeFinalizeTripCapture"), false);
   // Tap audit is P2 with notify after financial durability.
   assertEquals(bgAroundNotify.includes("COMPLETE_TRIP_TAPPED"), true);
-  // Between financial success log and waitUntil schedule, no on-path tap audit.
+  // Between financial success log and waitUntil schedule, no on-path tap audit / persist.
   const successIdx = completeBlock.indexOf('[stop-workflow] COMPLETE_TRIP success');
   const scheduleIdx = completeBlock.lastIndexOf(
     "scheduleEdgeBackground",
@@ -169,6 +170,10 @@ Deno.test("complete_trip does not move payment capture; trip_completed notify of
   const betweenSuccessAndBg = completeBlock.slice(successIdx, scheduleIdx);
   assertEquals(betweenSuccessAndBg.includes("COMPLETE_TRIP_TAPPED"), false);
   assertEquals(betweenSuccessAndBg.includes("await writeTripAudit"), false);
+  assertEquals(
+    betweenSuccessAndBg.includes("await persistCustomerLifecycleNotifyIntent"),
+    false,
+  );
 });
 
 Deno.test("start_trip finalize prefers frozen waiting config without Admin reload", async () => {
@@ -181,13 +186,13 @@ Deno.test("start_trip finalize prefers frozen waiting config without Admin reloa
 
 Deno.test("notifications are not removed from stop-workflow", async () => {
   const src = await Deno.readTextFile(stopWorkflowPath);
-  for (const event of [
+  for (const kind of [
     "driver_arrived",
     "trip_started",
     "intermediate_stop_arrived",
     "next_leg_started",
     "trip_completed",
   ]) {
-    assertStringIncludes(src, `event: "${event}"`);
+    assertStringIncludes(src, `kind: "${kind}"`);
   }
 });

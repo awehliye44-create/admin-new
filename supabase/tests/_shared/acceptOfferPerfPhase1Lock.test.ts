@@ -111,8 +111,10 @@ Deno.test("accept-offer does not await full trips/drivers enrichment after canon
 
 Deno.test("accept-offer still generates customer driver_assigned + RIDE_STOP + booking delivery", async () => {
   const src = await Deno.readTextFile(acceptOfferPath);
-  assertStringIncludes(src, 'event: "driver_assigned"');
-  assertStringIncludes(src, "notifyCustomerTripLifecycle");
+  // CN1: durable kind persist+deliver in P2 waitUntil (not legacy event notify).
+  assertStringIncludes(src, '"driver_assigned"');
+  assertStringIncludes(src, "persistCustomerLifecycleNotifyIntent");
+  assertStringIncludes(src, "deliverCustomerLifecycleNotify");
   assertStringIncludes(src, "sendRideStopPush");
   assertStringIncludes(src, 'type: "RIDE_STOP"');
   assertStringIncludes(src, "record_booking_delivery");
@@ -121,10 +123,16 @@ Deno.test("accept-offer still generates customer driver_assigned + RIDE_STOP + b
   assertEquals(bgIdx > 0, true);
   const bgBlock = src.slice(bgIdx, bgIdx + 8000);
   assertStringIncludes(bgBlock, "notifyCustomerAssignedWithRetry");
+  assertStringIncludes(bgBlock, "persistCustomerLifecycleNotifyIntent");
   assertStringIncludes(bgBlock, "sendRideStopPush");
   assertStringIncludes(bgBlock, "record_booking_delivery");
   assertStringIncludes(bgBlock, "opsLog");
   assertStringIncludes(src, 'phase: "post_canonical_p2"');
+  // Must not await notify persist on the Driver Accept HTTP path.
+  assertStringIncludes(
+    src,
+    "Never await notify on the Driver Accept HTTP path",
+  );
 });
 
 Deno.test("accept-offer still calls accept_ride_offer / accept_stacked_ride (atomicity preserved)", async () => {
@@ -167,10 +175,11 @@ Deno.test("P2 notify retry helper is used; notifications not removed", async () 
   const helper = await Deno.readTextFile(perfHelperPath);
   assertStringIncludes(helper, "notifyCustomerAssignedWithRetry");
   assertStringIncludes(helper, "for (let i = 0; i < 2; i++)");
-  assertStringIncludes(helper, 'event: "driver_assigned"');
   const src = await Deno.readTextFile(acceptOfferPath);
   assertStringIncludes(src, "notifyCustomerAssignedWithRetry");
-  assertEquals(src.includes("notifyCustomerTripLifecycle"), true);
+  assertStringIncludes(src, "persistCustomerLifecycleNotifyIntent");
+  assertStringIncludes(src, "deliverCustomerLifecycleNotify");
+  assertEquals(src.includes("notifyCustomerTripLifecycle"), false);
 });
 
 Deno.test("accept-offer returns lifecycle_perf_stages_ms + derived edge durations", async () => {

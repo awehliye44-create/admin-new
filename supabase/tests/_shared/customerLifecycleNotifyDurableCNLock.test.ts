@@ -247,6 +247,18 @@ Deno.test("CN1/CN2/CN3 wiring locks", async () => {
   assertStringIncludes(stop, "deliverCustomerLifecycleNotify");
   // No raw notify for primary lifecycle events on stop-workflow.
   assertEquals(stop.includes("notifyCustomerTripLifecycle"), false);
+  // Driver CTA path: persist must not block respondOk (P2 + reconcile).
+  const completeIdx = stop.lastIndexOf("case 'complete_trip'");
+  const completeBlock = stop.slice(completeIdx);
+  const successAt = completeBlock.indexOf('[stop-workflow] COMPLETE_TRIP success');
+  const p2At = completeBlock.lastIndexOf(', "complete_trip_p2"');
+  const scheduleAt = completeBlock.lastIndexOf("scheduleEdgeBackground", p2At);
+  assertEquals(successAt > 0 && scheduleAt > successAt && p2At > scheduleAt, true);
+  const betweenSuccessAndSchedule = completeBlock.slice(successAt, scheduleAt);
+  assertEquals(
+    betweenSuccessAndSchedule.includes("await persistCustomerLifecycleNotifyIntent"),
+    false,
+  );
 
   const checkin = await Deno.readTextFile(
     new URL("../../functions/scheduled-checkin/index.ts", import.meta.url),
@@ -258,6 +270,18 @@ Deno.test("CN1/CN2/CN3 wiring locks", async () => {
   );
   assertStringIncludes(accept, "persistCustomerLifecycleNotifyIntent");
   assertStringIncludes(accept, "deliverCustomerLifecycleNotify");
+  // Instant Accept: no on-path await persist between seed and P2 schedule.
+  const seedAt = accept.indexOf("Minimal authoritative seed from RPC");
+  const scheduleAfterSeed = accept.indexOf(
+    "scheduleAcceptOfferBackground",
+    seedAt,
+  );
+  assertEquals(seedAt > 0 && scheduleAfterSeed > seedAt, true);
+  const betweenSeedAndP2 = accept.slice(seedAt, scheduleAfterSeed);
+  assertEquals(
+    betweenSeedAndP2.includes("await persistCustomerLifecycleNotifyIntent"),
+    false,
+  );
 
   const dispatch = await Deno.readTextFile(
     new URL("../../functions/scheduled-dispatch/index.ts", import.meta.url),
@@ -272,4 +296,15 @@ Deno.test("CN1/CN2/CN3 wiring locks", async () => {
     ),
   );
   assertStringIncludes(durable, "cn1_reconcile_missing_live_lifecycle_intents");
+});
+
+Deno.test("CN1 complete tip-window PENDING runs in parallel with settlement stamp", async () => {
+  const stop = await Deno.readTextFile(
+    new URL("../../functions/stop-workflow/index.ts", import.meta.url),
+  );
+  const completeIdx = stop.lastIndexOf("case 'complete_trip'");
+  const block = stop.slice(completeIdx);
+  assertStringIncludes(block, "Promise.all([");
+  assertStringIncludes(block, "postPendingEntitlement(pendingSourceForParallel)");
+  assertStringIncludes(block, "tipSettlementPatch");
 });

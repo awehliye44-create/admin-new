@@ -3298,22 +3298,10 @@ Deno.serve(async (req) => {
         });
 
         // P2 — audit + customer driver_arrived must not delay Driver UI.
-        // CN1: durable intent on HTTP path; FCM async only.
+        // CN1: persist+deliver in waitUntil; reconcile covers isolate death.
         const passengerIdForNotify =
           typeof trip.passenger_id === "string" ? trip.passenger_id : null;
         const isMultiStopTrip = (stops?.length ?? 0) > 2;
-        let arriveNotifyId: string | null = null;
-        if (passengerIdForNotify) {
-          const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-            kind: "driver_arrived",
-            tripId: trip_id,
-            passengerId: passengerIdForNotify,
-            assignmentKey: driver_id,
-            confirmedDriverId: driver_id,
-            source: "stop-workflow:arrive_pickup",
-          });
-          if (intent.ok) arriveNotifyId = intent.notificationId;
-        }
         scheduleEdgeBackground(async () => {
           await writeTripAudit(supabase, {
             trip_id,
@@ -3321,10 +3309,20 @@ Deno.serve(async (req) => {
             event_type: 'ARRIVE_AT_PICKUP_TAPPED',
             details: { arrived_at: now },
           });
-          if (arriveNotifyId) {
-            await deliverCustomerLifecycleNotify(supabase, {
-              notificationId: arriveNotifyId,
+          if (passengerIdForNotify) {
+            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+              kind: "driver_arrived",
+              tripId: trip_id,
+              passengerId: passengerIdForNotify,
+              assignmentKey: driver_id,
+              confirmedDriverId: driver_id,
+              source: "stop-workflow:arrive_pickup",
             });
+            if (intent.ok) {
+              await deliverCustomerLifecycleNotify(supabase, {
+                notificationId: intent.notificationId,
+              });
+            }
           }
           if (waitingResult.started) {
             await writeTripAudit(supabase, {
@@ -3566,18 +3564,6 @@ Deno.serve(async (req) => {
               });
               const startPassengerId =
                 typeof trip.passenger_id === "string" ? trip.passenger_id : null;
-              let startNotifyId: string | null = null;
-              if (startPassengerId) {
-                const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-                  kind: "trip_started",
-                  tripId: trip_id,
-                  passengerId: startPassengerId,
-                  assignmentKey: driver_id,
-                  confirmedDriverId: driver_id,
-                  source: "stop-workflow:start_trip",
-                });
-                if (intent.ok) startNotifyId = intent.notificationId;
-              }
               scheduleEdgeBackground(async () => {
                 if (!waitingFinal!.already_finalized) {
                   await writeTripAudit(supabase, {
@@ -3613,10 +3599,20 @@ Deno.serve(async (req) => {
                     pickup_waiting_intervals_charged: waitingFinal!.intervals_charged,
                   },
                 });
-                if (startNotifyId) {
-                  await deliverCustomerLifecycleNotify(supabase, {
-                    notificationId: startNotifyId,
+                if (startPassengerId) {
+                  const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+                    kind: "trip_started",
+                    tripId: trip_id,
+                    passengerId: startPassengerId,
+                    assignmentKey: driver_id,
+                    confirmedDriverId: driver_id,
+                    source: "stop-workflow:start_trip",
                   });
+                  if (intent.ok) {
+                    await deliverCustomerLifecycleNotify(supabase, {
+                      notificationId: intent.notificationId,
+                    });
+                  }
                 }
               }, "start_trip_p2");
               return await respondOk({
@@ -3758,18 +3754,6 @@ Deno.serve(async (req) => {
           lifecyclePerf?.mark("CANONICAL_CONFIRMED");
           const startPassengerId =
             typeof trip.passenger_id === "string" ? trip.passenger_id : null;
-          let startNotifyId: string | null = null;
-          if (startPassengerId) {
-            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-              kind: "trip_started",
-              tripId: trip_id,
-              passengerId: startPassengerId,
-              assignmentKey: driver_id,
-              confirmedDriverId: driver_id,
-              source: "stop-workflow:start_trip",
-            });
-            if (intent.ok) startNotifyId = intent.notificationId;
-          }
           scheduleEdgeBackground(async () => {
             if (!waitingFinal!.already_finalized) {
               await writeTripAudit(supabase, {
@@ -3803,10 +3787,20 @@ Deno.serve(async (req) => {
                 pickup_waiting_intervals_charged: waitingFinal!.intervals_charged,
               },
             });
-            if (startNotifyId) {
-              await deliverCustomerLifecycleNotify(supabase, {
-                notificationId: startNotifyId,
+            if (startPassengerId) {
+              const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+                kind: "trip_started",
+                tripId: trip_id,
+                passengerId: startPassengerId,
+                assignmentKey: driver_id,
+                confirmedDriverId: driver_id,
+                source: "stop-workflow:start_trip",
               });
+              if (intent.ok) {
+                await deliverCustomerLifecycleNotify(supabase, {
+                  notificationId: intent.notificationId,
+                });
+              }
             }
           }, "start_trip_p2");
           return await respondOk({
@@ -3897,8 +3891,8 @@ Deno.serve(async (req) => {
           if (currentStop.type === "stop") {
             const idempotentStopPassengerId =
               typeof trip.passenger_id === "string" ? trip.passenger_id : null;
-            let stopNotifyId: string | null = null;
-            if (idempotentStopPassengerId) {
+            scheduleEdgeBackground(async () => {
+              if (!idempotentStopPassengerId) return;
               const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
                 kind: "intermediate_stop_arrived",
                 tripId: trip_id,
@@ -3907,12 +3901,9 @@ Deno.serve(async (req) => {
                 assignmentKey: driver_id,
                 source: "stop-workflow:arrive_stop_idempotent",
               });
-              if (intent.ok) stopNotifyId = intent.notificationId;
-            }
-            scheduleEdgeBackground(async () => {
-              if (stopNotifyId) {
+              if (intent.ok) {
                 await deliverCustomerLifecycleNotify(supabase, {
-                  notificationId: stopNotifyId,
+                  notificationId: intent.notificationId,
                 });
               }
             }, "arrive_stop_idempotent_p2");
@@ -4009,18 +4000,6 @@ Deno.serve(async (req) => {
         const stopIndexForNotify = currentStop.stop_index;
         const stopIdForAudit = currentStop.id;
         const stopType = currentStop.type;
-        let stopNotifyId: string | null = null;
-        if (stopPassengerId && stopType === "stop") {
-          const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-            kind: "intermediate_stop_arrived",
-            tripId: trip_id,
-            passengerId: stopPassengerId,
-            stopId: String(stopIndexForNotify),
-            assignmentKey: driver_id,
-            source: "stop-workflow:arrive_stop",
-          });
-          if (intent.ok) stopNotifyId = intent.notificationId;
-        }
         scheduleEdgeBackground(async () => {
           await writeTripAudit(supabase, {
             trip_id,
@@ -4039,10 +4018,20 @@ Deno.serve(async (req) => {
               },
             });
           }
-          if (stopNotifyId) {
-            await deliverCustomerLifecycleNotify(supabase, {
-              notificationId: stopNotifyId,
+          if (stopPassengerId && stopType === "stop") {
+            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+              kind: "intermediate_stop_arrived",
+              tripId: trip_id,
+              passengerId: stopPassengerId,
+              stopId: String(stopIndexForNotify),
+              assignmentKey: driver_id,
+              source: "stop-workflow:arrive_stop",
             });
+            if (intent.ok) {
+              await deliverCustomerLifecycleNotify(supabase, {
+                notificationId: intent.notificationId,
+              });
+            }
           }
         }, "arrive_stop_p2");
         lifecyclePerf?.mark("enrich_start");
@@ -4118,8 +4107,8 @@ Deno.serve(async (req) => {
             console.log("[stop-workflow] drive_to_next idempotent — stop already advanced");
             const idempotentPassengerId =
               typeof trip.passenger_id === "string" ? trip.passenger_id : null;
-            let nextLegNotifyId: string | null = null;
-            if (idempotentPassengerId) {
+            scheduleEdgeBackground(async () => {
+              if (!idempotentPassengerId) return;
               const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
                 kind: "next_leg_started",
                 tripId: trip_id,
@@ -4128,12 +4117,9 @@ Deno.serve(async (req) => {
                 assignmentKey: driver_id,
                 source: "stop-workflow:drive_to_next_idempotent",
               });
-              if (intent.ok) nextLegNotifyId = intent.notificationId;
-            }
-            scheduleEdgeBackground(async () => {
-              if (nextLegNotifyId) {
+              if (intent.ok) {
                 await deliverCustomerLifecycleNotify(supabase, {
-                  notificationId: nextLegNotifyId,
+                  notificationId: intent.notificationId,
                 });
               }
             }, "drive_to_next_idempotent_p2");
@@ -4373,18 +4359,6 @@ Deno.serve(async (req) => {
         const driveStopIndex = currentStop.stop_index;
         const driveChargePence = finalizeResult.chargePence;
         const driveAlreadyFinalized = finalizeResult.alreadyFinalized;
-        let nextLegNotifyId: string | null = null;
-        if (drivePassengerId) {
-          const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-            kind: "next_leg_started",
-            tripId: trip_id,
-            passengerId: drivePassengerId,
-            stopId: String(nextIndex),
-            assignmentKey: driver_id,
-            source: "stop-workflow:drive_to_next",
-          });
-          if (intent.ok) nextLegNotifyId = intent.notificationId;
-        }
         scheduleEdgeBackground(async () => {
           await writeTripAudit(supabase, {
             trip_id,
@@ -4421,10 +4395,20 @@ Deno.serve(async (req) => {
               next_stop_id: nextStopId,
             },
           });
-          if (nextLegNotifyId) {
-            await deliverCustomerLifecycleNotify(supabase, {
-              notificationId: nextLegNotifyId,
+          if (drivePassengerId) {
+            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+              kind: "next_leg_started",
+              tripId: trip_id,
+              passengerId: drivePassengerId,
+              stopId: String(nextIndex),
+              assignmentKey: driver_id,
+              source: "stop-workflow:drive_to_next",
             });
+            if (intent.ok) {
+              await deliverCustomerLifecycleNotify(supabase, {
+                notificationId: intent.notificationId,
+              });
+            }
           }
         }, "drive_to_next_p2");
         const advancedStops = (stops ?? []).map((s) => {
@@ -5333,14 +5317,22 @@ Deno.serve(async (req) => {
               skipTipWindowColumns,
               updatedAtIso: new Date().toISOString(),
             });
-            const { error: tipWindowStampErr } = await supabase
-              .from("trips")
-              .update(tipSettlementPatch)
-              .eq("id", trip_id);
+            // Parallel settlement stamp + PENDING (#98 fail-closed). PENDING is
+            // idempotent; both must finish before Rate. Saves sequential DB wait.
+            const pendingSourceForParallel = skipTipWindowColumns
+              ? "tip_window_verified_settlement_only"
+              : "tip_window_deferred";
+            const [tipStampResult, pendingFailParallel] = await Promise.all([
+              supabase.from("trips").update(tipSettlementPatch).eq("id", trip_id),
+              postPendingEntitlement(pendingSourceForParallel),
+            ]);
+            const tipWindowStampErr = tipStampResult.error;
             stages.mark("tip_window_persist_end");
+            if (pendingFailParallel) return pendingFailParallel;
 
             if (tipWindowStampErr && !skipTipWindowColumns && !tipWindowOnComplete) {
               // Fail open to immediate capture — never skip both stamp and finalize.
+              // PENDING already posted (idempotent) for #98.
               console.error("[stop-workflow] tip window stamp failed; capturing immediately", {
                 trip_id,
                 error: tipWindowStampErr.message,
@@ -5353,24 +5345,10 @@ Deno.serve(async (req) => {
               tipWindowDeferred = true;
               paymentCaptureDeferred = true;
               logTipWindowTenDeferred("deferred tip-window TEN post failed");
-              {
-                const pendingFail = await postPendingEntitlement(
-                  "tip_window_verified_settlement_failed",
-                );
-                if (pendingFail) return pendingFail;
-              }
             } else {
               tipWindowDeferred = true;
               paymentCaptureDeferred = true;
               logTipWindowTenDeferred("deferred tip-window TEN post failed");
-              {
-                const pendingFail = await postPendingEntitlement(
-                  skipTipWindowColumns
-                    ? "tip_window_verified_settlement_only"
-                    : "tip_window_deferred",
-                );
-                if (pendingFail) return pendingFail;
-              }
 
               console.log("[PAYMENT_AUDIT]", JSON.stringify({
                 stage: "tip_window_capture_deferred",
@@ -5690,18 +5668,6 @@ Deno.serve(async (req) => {
         const completeFinalStopIndex = finalStop.stop_index;
         const stackedTripIdForPromote =
           typeof trip.stacked_trip_id === "string" ? trip.stacked_trip_id : null;
-        let completeNotifyId: string | null = null;
-        if (completePassengerId) {
-          const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-            kind: "trip_completed",
-            tripId: trip_id,
-            passengerId: completePassengerId,
-            assignmentKey: driver_id,
-            confirmedDriverId: driver_id,
-            source: "stop-workflow:complete_trip",
-          });
-          if (intent.ok) completeNotifyId = intent.notificationId;
-        }
         scheduleEdgeBackground(async () => {
           await writeTripAudit(supabase, {
             trip_id,
@@ -5709,10 +5675,20 @@ Deno.serve(async (req) => {
             event_type: 'COMPLETE_TRIP_TAPPED',
             details: { final_stop_index: completeFinalStopIndex },
           });
-          if (completeNotifyId) {
-            await deliverCustomerLifecycleNotify(supabase, {
-              notificationId: completeNotifyId,
+          if (completePassengerId) {
+            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+              kind: "trip_completed",
+              tripId: trip_id,
+              passengerId: completePassengerId,
+              assignmentKey: driver_id,
+              confirmedDriverId: driver_id,
+              source: "stop-workflow:complete_trip",
             });
+            if (intent.ok) {
+              await deliverCustomerLifecycleNotify(supabase, {
+                notificationId: intent.notificationId,
+              });
+            }
           }
           if (!hasStackedTrip && driver_id) {
             // #118 — CAS duplicate of early clear (safe if already null / reassigned).

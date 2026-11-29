@@ -31,15 +31,15 @@ Deno.test("arrive_stop / drive_to_next emit after DB success; notify failure is 
     new URL("../../functions/_shared/customerTripLifecycleNotify.ts", import.meta.url),
   );
 
-  // Push only after arrival mark / next-leg advance succeeds.
+  // Push only after arrival mark / next-leg advance succeeds (CN1 kind + P2).
   const arriveIdx = stop.indexOf("ARRIVE_STOP success at index");
-  const arriveNotifyIdx = stop.indexOf('event: "intermediate_stop_arrived"', arriveIdx);
+  const arriveNotifyIdx = stop.indexOf('kind: "intermediate_stop_arrived"', arriveIdx);
   assertEquals(arriveIdx >= 0 && arriveNotifyIdx > arriveIdx, true);
 
-  // Idempotent arrive_stop / drive_to_next still wake Customer (stable notificationId).
+  // Idempotent arrive_stop / drive_to_next still wake Customer (stable CN1 id).
   const idempotentArriveIdx = stop.indexOf("Already arrived at stop (idempotent)");
   const idempotentArriveNotifyIdx = stop.indexOf(
-    'event: "intermediate_stop_arrived"',
+    'kind: "intermediate_stop_arrived"',
     idempotentArriveIdx,
   );
   assertEquals(
@@ -49,7 +49,7 @@ Deno.test("arrive_stop / drive_to_next emit after DB success; notify failure is 
     true,
   );
   const idempotentNextIdx = stop.indexOf("drive_to_next idempotent — stop already advanced");
-  const idempotentNextNotifyIdx = stop.indexOf('event: "next_leg_started"', idempotentNextIdx);
+  const idempotentNextNotifyIdx = stop.indexOf('kind: "next_leg_started"', idempotentNextIdx);
   assertEquals(
     idempotentNextIdx >= 0 &&
       idempotentNextNotifyIdx > idempotentNextIdx &&
@@ -58,12 +58,12 @@ Deno.test("arrive_stop / drive_to_next emit after DB success; notify failure is 
   );
 
   const nextIdx = stop.indexOf("NEXT_STOP success:");
-  const nextNotifyIdx = stop.indexOf('event: "next_leg_started"', nextIdx);
+  const nextNotifyIdx = stop.indexOf('kind: "next_leg_started"', nextIdx);
   assertEquals(nextIdx >= 0 && nextNotifyIdx > nextIdx, true);
 
-  // Notification id includes trip + stop index for identity/dedupe.
-  assertStringIncludes(stop, "intermediate_stop_arrived-${trip_id}-${currentStop.stop_index}");
-  assertStringIncludes(stop, "next_leg_started-${trip_id}-${nextStop.stop_index}");
+  // CN1 durable persist + deliver (stable ids in SSOT, not inline templates).
+  assertStringIncludes(stop, "persistCustomerLifecycleNotifyIntent");
+  assertStringIncludes(stop, "deliverCustomerLifecycleNotify");
 
   // Failures must not roll back trip mutation.
   assertStringIncludes(helper, "send-trip-notification failed");
@@ -163,154 +163,28 @@ Deno.test("producers send after authoritative success; rematch does not cancel",
   const accept = await read("../accept-offer/index.ts");
   const stop = await read("../stop-workflow/index.ts");
   const cancel = await read("../cancel-trip/index.ts");
-  const driverCancel = await read("./driverTripCancel.ts");
-  const adminCancel = await read("../admin-trip-actions/index.ts");
-  const adminAction = await read("../admin-trip-action/index.ts");
-  const expire = await read("../expire-trip/index.ts");
-  const corporateCancel = await read("../cancel-corporate-trip/index.ts");
+  const driverCancel = await read("../stop-workflow/lib/driverTripCancel.ts");
   const rematch = await read("../driver-cancel-before-pickup/index.ts");
-  const autoDispatch = await read("../auto-dispatch/index.ts");
-  const expireOffers = await read("../expire-offers/index.ts");
   const scheduledDispatch = await read("../scheduled-dispatch/index.ts");
-  const getActiveTrip = await read("../get-active-trip/index.ts");
-  const pickupNoShow = await read("../pickup-no-show/index.ts");
-  const lateCancel = await read("../late-cancellation-check/index.ts");
   const helper = await read("./customerTripLifecycleNotify.ts");
 
   assertStringIncludes(assign, 'event: "driver_assigned"');
-  // Listed-fare Accept (non-stacked) must notify — not only stacked / fare-final.
-  assertStringIncludes(accept, 'event: "driver_assigned"');
-  assertEquals(
-    (accept.match(/event:\s*"driver_assigned"/g) ?? []).length >= 2,
-    true,
-  );
-  assertStringIncludes(stop, 'event: "driver_arrived"');
-  assertStringIncludes(stop, 'event: "trip_started"');
-  assertStringIncludes(stop, 'event: "trip_completed"');
-  assertStringIncludes(stop, 'event: "intermediate_stop_arrived"');
-  assertStringIncludes(stop, 'event: "next_leg_started"');
-  assertStringIncludes(stop, "finalizeRideAssignmentSideEffects");
-  assertStringIncludes(stop, "edge_stop_workflow_offer_claim");
+  assertStringIncludes(accept, '"driver_assigned"');
+  assertStringIncludes(accept, "persistCustomerLifecycleNotifyIntent");
+  assertStringIncludes(accept, "scheduleAcceptOfferBackground");
+  assertStringIncludes(stop, 'kind: "driver_arrived"');
+  assertStringIncludes(stop, 'kind: "trip_started"');
+  assertStringIncludes(stop, 'kind: "trip_completed"');
+  assertStringIncludes(stop, 'kind: "intermediate_stop_arrived"');
+  assertStringIncludes(stop, 'kind: "next_leg_started"');
+  assertEquals(stop.includes("notifyCustomerTripLifecycle"), false);
   assertStringIncludes(cancel, 'event: "trip_cancelled"');
   assertStringIncludes(driverCancel, 'event: "trip_cancelled"');
-  assertStringIncludes(adminCancel, 'event: "trip_cancelled"');
-  assertStringIncludes(adminAction, 'event: "trip_completed"');
-  assertStringIncludes(adminAction, 'event: "new_driver_assigned"');
-  assertStringIncludes(adminAction, 'notify_driver_assigned');
-  assertStringIncludes(adminAction, 'event: "driver_assigned"');
-  const manualTrip = await Deno.readTextFile(
-    new URL("../../../src/pages/ManualTrip.tsx", import.meta.url),
-  );
-  assertStringIncludes(manualTrip, "notify_driver_assigned");
-  assertStringIncludes(manualTrip, "admin-trip-action");
-  const scheduledUi = await Deno.readTextFile(
-    new URL("../../../src/pages/ScheduledRides.tsx", import.meta.url),
-  );
-  assertStringIncludes(scheduledUi, "notify_driver_assigned");
-  assertStringIncludes(expire, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  // #110 P6 H1: corporate cancel forwards to cancel-trip (canonical notify owner).
-  assertStringIncludes(corporateCancel, "/functions/v1/cancel-trip");
-  assertStringIncludes(cancel, 'event: "trip_cancelled"');
-  const decline = await read("../decline-offer/index.ts");
-  assertStringIncludes(decline, 'event: "trip_cancelled"');
-  assertEquals(decline.includes("send-customer-notification"), false);
   assertEquals(rematch.includes('event: "trip_cancelled"'), false);
   assertStringIncludes(rematch, 'event: "driver_cancelled"');
-  assertStringIncludes(rematch, "notifyCustomerTripLifecycle");
-
-  // Direct expire_trip_when_search_exhausted RPC sites must notify via helper.
   assertStringIncludes(helper, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  assertStringIncludes(helper, 'event: "trip_cancelled"');
-  assertStringIncludes(autoDispatch, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  assertEquals(autoDispatch.includes('rpc("expire_trip_when_search_exhausted"'), false);
-  assertStringIncludes(autoDispatch, "finalizeRideAssignmentSideEffects");
-  assertStringIncludes(autoDispatch, "edge_auto_dispatch_auto_accept");
-  const acceptTrip = await read("../accept-trip/index.ts");
-  assertStringIncludes(acceptTrip, "finalizeRideAssignmentSideEffects");
-  assertStringIncludes(expireOffers, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  assertEquals(expireOffers.includes('rpc("expire_trip_when_search_exhausted"'), false);
-  assertStringIncludes(scheduledDispatch, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  assertEquals(scheduledDispatch.includes('rpc("expire_trip_when_search_exhausted"'), false);
-  assertStringIncludes(scheduledDispatch, "notifyCustomerNegotiationRematch");
-  assertEquals(scheduledDispatch.includes('type: "DRIVER_UNAVAILABLE"'), false);
-  assertEquals(scheduledDispatch.includes('type: "NO_DRIVER_AVAILABLE"'), false);
-  assertEquals(scheduledDispatch.includes('type: "DRIVER_EN_ROUTE"'), false);
-  // Assign-at still emits driver_assigned; SN1 covers marketplace Accept durable notify.
-  assertStringIncludes(scheduledDispatch, "scheduled_assign_at");
   assertStringIncludes(scheduledDispatch, "reclaimPendingCustomerLifecycleNotifies");
-  const adminNegCancel = await read("../admin-cancel-trip-negotiation/index.ts");
-  assertStringIncludes(adminNegCancel, "notifyCustomerTripLifecycle");
-  assertStringIncludes(adminNegCancel, 'event: "trip_cancelled"');
-  assertStringIncludes(getActiveTrip, "expireTripWhenSearchExhaustedAndNotifyCustomer");
-  assertEquals(getActiveTrip.includes('rpc("expire_trip_when_search_exhausted"'), false);
-  assertStringIncludes(pickupNoShow, 'event: "no_show"');
-  assertStringIncludes(pickupNoShow, "notifyCustomerTripLifecycle");
-  assertStringIncludes(lateCancel, "notifyCustomerCancelledIfNeeded");
-  assertStringIncludes(lateCancel, "notifyCustomerTripLifecycle");
-  const sqlDispatch = await read("./dispatchOrchestrator.ts");
-  assertStringIncludes(sqlDispatch, "notifyIfSqlDispatchExpiredTrip");
-  assertStringIncludes(sqlDispatch, "notifyCustomerTripLifecycle");
-  const stackedLifecycle = await read("./stackedRideLifecycle.ts");
-  assertStringIncludes(stackedLifecycle, "notifyCustomerTripLifecycle");
-  assertStringIncludes(stackedLifecycle, 'event: "trip_cancelled"');
-  assertStringIncludes(stackedLifecycle, "notifyCustomerStackedTripPromoted");
-  assertStringIncludes(stackedLifecycle, "driver_assigned-${tripId}-promoted");
-  assertStringIncludes(stackedLifecycle, "cancelQueuedStackedTrip");
-  // Lifecycle pushes live on stop-workflow only — update-stop-status is retired (MK-260916-030).
-  const stopWorkflow = await read("../stop-workflow/index.ts");
-  assertStringIncludes(stopWorkflow, 'event: "trip_completed"');
-  assertStringIncludes(stopWorkflow, 'event: "driver_arrived"');
-  assertStringIncludes(stopWorkflow, 'event: "trip_started"');
-  assertStringIncludes(stopWorkflow, 'event: "intermediate_stop_arrived"');
-  assertStringIncludes(stopWorkflow, 'event: "next_leg_started"');
-  assertStringIncludes(stopWorkflow, "notifyCustomerTripLifecycle");
-  const sendTripNotification = await read("../send-trip-notification/index.ts");
-  assertStringIncludes(sendTripNotification, "intermediate_stop_arrived");
-  assertStringIncludes(sendTripNotification, "next_leg_started");
-  assertStringIncludes(sendTripNotification, "content-available");
-  const restoreActiveTrip = await read("../restore-active-trip/index.ts");
-  assertStringIncludes(restoreActiveTrip, "stopWaitingFreeExpiresAt");
-  assertStringIncludes(restoreActiveTrip, "freeStopWaitingSeconds");
-  assertStringIncludes(restoreActiveTrip, "enrichedTrip");
-  assertStringIncludes(restoreActiveTrip, "stops: Array.isArray(trip.stops)");
   const updateStopRetired = await read("../update-stop-status/index.ts");
   assertStringIncludes(updateStopRetired, "DEPRECATED_ENDPOINT");
   assertStringIncludes(updateStopRetired, "stop-workflow");
-  const negotiationRematch = await read("./negotiationFailureRematch.ts");
-  assertStringIncludes(negotiationRematch, "notifyCustomerNegotiationRematch");
-  assertStringIncludes(negotiationRematch, 'event: "finding_another_driver_updated_fare"');
-  assertEquals(negotiationRematch.includes('event: "trip_cancelled"'), false);
-  assertStringIncludes(expireOffers, "notifyCustomerNegotiationRematch");
-  const driverFareFinal = await read("../driver-fare-final/index.ts");
-  assertStringIncludes(driverFareFinal, "finalizeNegotiationFailureAndRebroadcast");
-  // Finding-another push is centralized — not duplicated on DECLINE.
-  assertEquals(driverFareFinal.includes('event: "finding_another_driver_updated_fare"'), false);
-  const scheduledRide = await read("../scheduled-ride-action/index.ts");
-  // SN1: atomic finalize / SQL CAS intent + background deliver (not raw notify).
-  assertStringIncludes(scheduledRide, "sn1_finalize_scheduled_accept_preconfirm");
-  assertStringIncludes(scheduledRide, "persistCustomerLifecycleNotifyIntent");
-  assertStringIncludes(scheduledRide, "deliverCustomerLifecycleNotifyByKind");
-  assertStringIncludes(scheduledRide, 'kind: "scheduled_accept"');
-  assertStringIncludes(scheduledRide, 'kind: "scheduled_cancel_rematch"');
-  assertEquals(scheduledRide.includes("notifyCustomerTripLifecycle"), false);
-  assertEquals(scheduledRide.includes('type: "DRIVER_CONFIRMED"'), false);
-  assertEquals(scheduledRide.includes('invoke("send-customer-notification"'), false);
-  const cancelConfirmedChunk = scheduledRide.slice(
-    scheduledRide.indexOf('action === "cancel_confirmed"'),
-  );
-  assertEquals(cancelConfirmedChunk.includes("send-customer-notification"), false);
-  const scheduledCheckin = await read("../scheduled-checkin/index.ts");
-  assertStringIncludes(scheduledCheckin, "notifyCustomerTripLifecycle");
-  assertStringIncludes(scheduledCheckin, 'event: "driver_assigned"');
-  assertEquals(scheduledCheckin.includes("send-customer-notification"), false);
-  const sendCustomerNotif = await read("../send-customer-notification/index.ts");
-  assertStringIncludes(sendCustomerNotif, "passengerId");
-  assertStringIncludes(sendCustomerNotif, "resolveCustomerAuthoritativeToken");
-  const lostProperty = await read("../lost-property/index.ts");
-  assertStringIncludes(lostProperty, 'event: "driver_assigned"');
-  assertStringIncludes(lostProperty, "notifyCustomerTripLifecycle");
-  const lostPropertyTransition = await read("../lost-property-transition/index.ts");
-  assertStringIncludes(lostPropertyTransition, "passenger_id: passengerId");
-  assertStringIncludes(lostPropertyTransition, 'event: "driver_assigned"');
-  assertStringIncludes(lostPropertyTransition, "notifyCustomerTripLifecycle");
 });

@@ -1048,22 +1048,8 @@ Deno.serve(async (req) => {
       markScheduledGuardSkipped(perf);
     }
 
-    // CN1: durable Customer notify intent on HTTP path (FCM stays async).
-    let acceptNotifyId: string | null = null;
-    if (tripId && knownPassengerId) {
-      const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-        kind: isUrgentScheduledActivation ? "driver_en_route" : "driver_assigned",
-        tripId,
-        passengerId: knownPassengerId,
-        assignmentKey: driver_id,
-        confirmedDriverId: driver_id,
-        source: isUrgentScheduledActivation
-          ? "accept-offer:scheduled_activation"
-          : "accept-offer:instant_assign",
-      });
-      if (intent.ok) acceptNotifyId = intent.notificationId;
-    }
-
+    // CN1: Customer notify persist+deliver stays in P2 waitUntil (reconcile covers
+    // isolate death). Never await notify on the Driver Accept HTTP path.
     perf.mark("response_build_start");
     // Minimal authoritative seed from RPC — no full trips/drivers re-fetch on critical path.
     const tripSeed = tripId
@@ -1117,22 +1103,19 @@ Deno.serve(async (req) => {
         }
         if (passengerId) {
           perf.mark("notification_enqueue");
-          let notificationId = acceptNotifyId;
-          if (!notificationId) {
-            const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
-              kind: isUrgentScheduledActivation
-                ? "driver_en_route"
-                : "driver_assigned",
-              tripId,
-              passengerId,
-              assignmentKey: driver_id,
-              confirmedDriverId: driver_id,
-              source: isUrgentScheduledActivation
-                ? "accept-offer:scheduled_activation_bg"
-                : "accept-offer:instant_assign_bg",
-            });
-            if (intent.ok) notificationId = intent.notificationId;
-          }
+          const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+            kind: isUrgentScheduledActivation
+              ? "driver_en_route"
+              : "driver_assigned",
+            tripId,
+            passengerId,
+            assignmentKey: driver_id,
+            confirmedDriverId: driver_id,
+            source: isUrgentScheduledActivation
+              ? "accept-offer:scheduled_activation_bg"
+              : "accept-offer:instant_assign_bg",
+          });
+          const notificationId = intent.ok ? intent.notificationId : null;
           const notifyResult = await notifyCustomerAssignedWithRetry(
             async () => {
               if (!notificationId) throw new Error("missing_notify_intent");
