@@ -136,14 +136,16 @@ Deno.test("11-12: finalize/webhook retry → reconcile_already_captured (no seco
   assertEquals(decision.action, "reconcile_already_captured");
 });
 
-Deno.test("13: stale CANCELLED cannot overwrite newer AUTHORISED (shared rank SSOT)", async () => {
+Deno.test("13: AUTHORISED→CANCELLED hold release allowed; COMPLETED sticky (#CUST-PAY-1)", async () => {
   const { isRevolutProviderStateRegression, revolutProviderStateRank } = await import(
     "../../../shared/revolutProviderStateRankSSOT.ts"
   );
   assertEquals(revolutProviderStateRank("CANCELLED") < revolutProviderStateRank("AUTHORISED"), true);
-  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "CANCELLED"), true);
+  // Hold void/release must update provider_state (MK-261129-003).
+  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "CANCELLED"), false);
   assertEquals(isRevolutProviderStateRegression("CANCELLED", "AUTHORISED"), false);
   assertEquals(isRevolutProviderStateRegression("AUTHORISED", "COMPLETED"), false);
+  assertEquals(isRevolutProviderStateRegression("COMPLETED", "CANCELLED"), true);
 });
 
 Deno.test("14: completed trip cannot remain draft/authorized with no settlement", () => {

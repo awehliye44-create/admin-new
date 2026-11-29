@@ -19,6 +19,7 @@ import {
   filterTripIdsWithNoPendingOffers,
   findStuckVehicleTypeSelectedTrips,
   isOfferExpiryWaveEnabled,
+  isCustomerSearchWindowExhausted,
   isStaleTripRebroadcastCandidate,
   DEFAULT_MAX_BROADCAST_SEQUENCES,
   sweepExpiredOffers,
@@ -930,8 +931,43 @@ Deno.serve(async (req) => {
           .limit(1)
           .maybeSingle();
         const maxExistingOfferRound = Number(maxRoundRow?.broadcast_round ?? 0);
+        const searchingExpiresAt =
+          (trip as { searching_expires_at?: string | null }).searching_expires_at ?? null;
+        const searchTtlExhausted = isCustomerSearchWindowExhausted({
+          searching_expires_at: searchingExpiresAt,
+        });
 
-        if (
+        // #CUST-BOOK-1 — authoritative search TTL wins over remaining wave budget.
+        // One zero-offer wave must not expire early; past searching_expires_at must
+        // not leave Searching/broadcasting indefinitely (MK-261129-003).
+        if (searchTtlExhausted && !isScheduledInstantConversionPending(trip)) {
+          const { expired, rpcError: expireErr } =
+            await expireTripWhenSearchExhaustedAndNotifyCustomer(supabase, {
+              tripId,
+              passengerId: (trip as { passenger_id?: string | null }).passenger_id ?? null,
+            });
+          workUnits.stale_trip += 1;
+          if (expireErr) {
+            console.warn(
+              "[expire-offers] expire_trip_when_search_exhausted failed:",
+              tripId,
+              expireErr,
+            );
+          } else if (expired === true) {
+            console.log("[expire-offers] trip_expired_after_search_ttl", {
+              trip_id: tripId,
+              searching_expires_at: searchingExpiresAt,
+              current_broadcast_round: currentRound,
+              max_broadcast_rounds: maxRounds,
+            });
+          } else {
+            searchWindowRecheckTripIds.push(tripId);
+            console.log(
+              "[expire-offers] Search TTL elapsed; expire RPC deferred:",
+              tripId,
+            );
+          }
+        } else if (
           isStaleTripRebroadcastCandidate({
             dispatch_status: (trip.dispatch_status as string | null) ?? null,
             current_broadcast_round: currentRound,
@@ -940,8 +976,7 @@ Deno.serve(async (req) => {
             max_existing_offer_round: Number.isFinite(maxExistingOfferRound)
               ? maxExistingOfferRound
               : 0,
-            searching_expires_at:
-              (trip as { searching_expires_at?: string | null }).searching_expires_at ?? null,
+            searching_expires_at: searchingExpiresAt,
           })
         ) {
           tripsToRebroadcast.push(tripId);

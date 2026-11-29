@@ -37,6 +37,17 @@ export function isRevolutProviderStateRegression(
     return true;
   }
 
+  // #CUST-PAY-1 — hold void/release is not a regression: AUTHORISED → CANCELLED
+  // (and FAILED/DECLINED) must update provider_state so sessions do not stick on
+  // AUTHORISED after Owner/provider release (MK-261129-003). COMPLETED/CAPTURED
+  // still rank higher and remain non-regressible below.
+  if (
+    priorN === "AUTHORISED" &&
+    (incomingN === "CANCELLED" || incomingN === "FAILED" || incomingN === "DECLINED")
+  ) {
+    return false;
+  }
+
   const prior = revolutProviderStateRank(priorN);
   const incoming = revolutProviderStateRank(incomingN);
   return prior > 0 && incoming > 0 && incoming < prior;

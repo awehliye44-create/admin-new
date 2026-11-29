@@ -701,7 +701,9 @@ Deno.serve(async (req) => {
             }
           }
         } else if (["CANCELLED", "FAILED", "DECLINED"].includes(effectiveStateUpper)) {
-          if (priorRank(priorProvider) >= 40) {
+          // #CUST-PAY-1 — AUTHORISED (rank 40) → CANCELLED is hold release, not ignore.
+          // Only suppress terminal-negative after COMPLETED/CAPTURED (rank ≥ 50).
+          if (priorRank(priorProvider) >= 50) {
             ignoredTerminalAfterAuthorised = true;
             console.warn(
               `[revolut-webhook] ignoring ${effectiveStateUpper} after ${priorProvider} for session ${session.id}`,
@@ -850,10 +852,9 @@ Deno.serve(async (req) => {
           }
         }
 
-        // MK-261105-002: definitive cancel of the trip's current auth → stop dispatch.
-        // Never wait on customer ack. Spurious CANCELLED that did not move an still-
-        // AUTHORISED session (rank≥40 ignore) is skipped unless the session was already
-        // released/cancelled by an earlier path (e.g. tripless release race).
+        // MK-261105-002 / #CUST-PAY-1: definitive cancel of the trip's current auth →
+        // stop dispatch. Never wait on customer ack. CANCELLED after COMPLETED/CAPTURED
+        // (rank≥50) is ignored; AUTHORISED→CANCELLED hold release must terminalize.
         {
           const holdState = String(session.hold_release_state ?? "").toLowerCase();
           const sessStatus = String(session.status ?? "").toLowerCase();

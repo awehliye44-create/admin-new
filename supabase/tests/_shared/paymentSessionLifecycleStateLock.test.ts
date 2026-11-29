@@ -151,17 +151,44 @@ Deno.test("7) FAILED cannot regress to processing", () => {
   assertEquals(r.nextStatus, undefined);
 });
 
-Deno.test("8) AUTHORISED cannot regress from later failed observation", () => {
-  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "FAILED"), true);
-  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "PAYMENT_FAILED"), true);
-  const r = resolvePaymentSessionStatusFromProviderWebhook({
+Deno.test("8) AUTHORISED → terminal-negative advances pre-capture (#CUST-PAY-1)", () => {
+  // Hold void/release is not a provider_state regression.
+  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "FAILED"), false);
+  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "PAYMENT_FAILED"), false);
+  assertEquals(isRevolutProviderStateRegression("AUTHORISED", "CANCELLED"), false);
+  const failed = resolvePaymentSessionStatusFromProviderWebhook({
     currentStatus: "payment_authorised",
     providerState: "PAYMENT_FAILED",
     purpose: "RIDE_BOOKING",
     priorProviderState: "AUTHORISED",
   });
-  assertEquals(r.decision, "KEEP_CURRENT");
-  assertEquals(r.reason, "late_terminal_negative_after_authorised_provider_state");
+  assertEquals(failed.decision, "ADVANCE");
+  assertEquals(failed.nextStatus, "failed");
+  assertEquals(failed.reason, "pre_capture_terminal_negative");
+  const cancelled = resolvePaymentSessionStatusFromProviderWebhook({
+    currentStatus: "payment_authorised",
+    providerState: "CANCELLED",
+    purpose: "RIDE_BOOKING",
+    priorProviderState: "AUTHORISED",
+    incomingProviderOrderId: "ord-1",
+    storedProviderOrderId: "ord-1",
+  });
+  assertEquals(cancelled.decision, "ADVANCE");
+  assertEquals(cancelled.nextStatus, "cancelled");
+  assertEquals(cancelled.reason, "pre_capture_authorised_hold_cancelled");
+});
+
+Deno.test("8b) COMPLETED cannot accept late CANCELLED (#CUST-PAY-1)", () => {
+  assertEquals(isRevolutProviderStateRegression("COMPLETED", "CANCELLED"), true);
+  const r = resolvePaymentSessionStatusFromProviderWebhook({
+    currentStatus: "captured",
+    providerState: "CANCELLED",
+    purpose: "RIDE_BOOKING",
+    priorProviderState: "COMPLETED",
+    capturedAmountPence: 1000,
+    storedCapturedAmountPence: 1000,
+  });
+  assertEquals(r.decision, "LIFECYCLE_CONFLICT");
 });
 
 Deno.test("raw PAYMENT_FAILED input to lifecycle → ADVANCE failed from pending_payment", () => {

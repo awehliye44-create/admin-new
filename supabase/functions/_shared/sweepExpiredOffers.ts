@@ -49,6 +49,23 @@ export type StaleTripRebroadcastCandidate = {
 export const DEFAULT_MAX_BROADCAST_SEQUENCES = 9;
 
 /**
+ * #CUST-BOOK-1 — authoritative Customer search TTL exhausted.
+ * When searching_expires_at is in the past, waves must stop and the trip
+ * terminalizes via expire_trip_when_search_exhausted (not indefinite rebroadcast).
+ */
+export function isCustomerSearchWindowExhausted(input: {
+  searching_expires_at?: string | null;
+  nowMs?: number;
+}): boolean {
+  const rawDeadline = input.searching_expires_at;
+  if (rawDeadline == null || String(rawDeadline).trim() === "") return false;
+  const deadline = Date.parse(String(rawDeadline));
+  if (!Number.isFinite(deadline)) return false;
+  const now = typeof input.nowMs === "number" ? input.nowMs : Date.now();
+  return deadline <= now;
+}
+
+/**
  * Predicate mirrored by expire-offers stale trip rebroadcast scan.
  * MK-261106-007: recover stranded round=0 + offer history, and legacy
  * offer_create_blocked, while search TTL remains and sequences remain.
@@ -64,6 +81,16 @@ export function isStaleTripRebroadcastCandidate(
     status === STALE_TRIP_REBROADCAST_DISPATCH_STATUS
     || status === DISPATCH_STATUS_OFFER_CREATE_BLOCKED;
   if (!resumable) return false;
+
+  // #CUST-BOOK-1 — never rebroadcast after search policy TTL.
+  if (
+    isCustomerSearchWindowExhausted({
+      searching_expires_at: trip.searching_expires_at,
+      nowMs: trip.nowMs,
+    })
+  ) {
+    return false;
+  }
 
   const rawDeadline = trip.searching_expires_at;
   if (rawDeadline != null && String(rawDeadline).trim() !== "") {

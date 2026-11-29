@@ -546,15 +546,16 @@ Deno.test("S21 complete/captured payment → AUTHORISED success path", () => {
   });
 });
 
-Deno.test("S22 late FAILED after AUTHORISED → KEEP_CURRENT (no regress)", () => {
+Deno.test("S22 AUTHORISED → FAILED advances pre-capture (#CUST-PAY-1)", () => {
   const r = resolvePaymentSessionStatusFromProviderWebhook({
     currentStatus: "payment_authorised",
     providerState: "FAILED",
     purpose: "RIDE_BOOKING",
     priorProviderState: "AUTHORISED",
   });
-  assertEquals(r.decision, "KEEP_CURRENT");
-  assertEquals(r.reason, "late_terminal_negative_after_authorised_provider_state");
+  assertEquals(r.decision, "ADVANCE");
+  assertEquals(r.nextStatus, "failed");
+  assertEquals(r.reason, "pre_capture_terminal_negative");
   assertEquals(CREATE_ORDER_COUNT, 0);
 });
 

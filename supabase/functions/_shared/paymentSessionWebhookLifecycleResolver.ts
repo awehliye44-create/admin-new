@@ -177,10 +177,14 @@ export function resolvePaymentSessionStatusFromProviderWebhook(
 
   if (PROVIDER_TERMINAL_NEGATIVE.has(provider) || isCanonicalTerminalNegative(provider)) {
     const priorProviderRank = revolutProviderStateRank(input.priorProviderState);
-    if (priorProviderRank >= 40) {
+    // #CUST-PAY-1 — AUTHORISED (rank 40) → CANCELLED/FAILED/DECLINED is legitimate
+    // hold terminalization on the *same* order (identity conflict already gated).
+    // Only treat terminal-negative as "late/stale" after COMPLETED/CAPTURED (50+).
+    // Never blindly apply CANCELLED after capture evidence.
+    if (priorProviderRank >= 50) {
       return {
-        decision: "KEEP_CURRENT",
-        reason: "late_terminal_negative_after_authorised_provider_state",
+        decision: "LIFECYCLE_CONFLICT",
+        reason: "late_terminal_negative_after_captured_provider_state",
       };
     }
     // FAILED / DECLINED / PAYMENT_FAILED → failed; CANCELLED → cancelled.
@@ -204,7 +208,9 @@ export function resolvePaymentSessionStatusFromProviderWebhook(
     return {
       decision: "ADVANCE",
       nextStatus,
-      reason: "pre_capture_terminal_negative",
+      reason: provider === "CANCELLED"
+        ? "pre_capture_authorised_hold_cancelled"
+        : "pre_capture_terminal_negative",
     };
   }
 
