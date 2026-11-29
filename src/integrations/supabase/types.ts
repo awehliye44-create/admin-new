@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -6736,6 +6736,7 @@ export type Database = {
       documents: {
         Row: {
           admin_staff_id: string | null
+          ambiguity_review_required: boolean
           created_at: string
           document_name: string
           document_type: string
@@ -6758,9 +6759,11 @@ export type Database = {
           upload_source: string | null
           uploaded_at: string | null
           uploaded_by: string | null
+          vehicle_id: string | null
         }
         Insert: {
           admin_staff_id?: string | null
+          ambiguity_review_required?: boolean
           created_at?: string
           document_name: string
           document_type: string
@@ -6783,9 +6786,11 @@ export type Database = {
           upload_source?: string | null
           uploaded_at?: string | null
           uploaded_by?: string | null
+          vehicle_id?: string | null
         }
         Update: {
           admin_staff_id?: string | null
+          ambiguity_review_required?: boolean
           created_at?: string
           document_name?: string
           document_type?: string
@@ -6808,6 +6813,7 @@ export type Database = {
           upload_source?: string | null
           uploaded_at?: string | null
           uploaded_by?: string | null
+          vehicle_id?: string | null
         }
         Relationships: [
           {
@@ -6914,6 +6920,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "driver_document_compliance_ssot"
             referencedColumns: ["document_id"]
+          },
+          {
+            foreignKeyName: "documents_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -12301,6 +12314,89 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "platform_collected_driver_financial_summary"
             referencedColumns: ["driver_id"]
+          },
+        ]
+      }
+      driver_tip_notification_deliveries: {
+        Row: {
+          attempts: number
+          created_at: string
+          driver_id: string
+          error_message: string | null
+          event: string
+          id: string
+          ledger_id: string
+          metadata: Json
+          notification_id: string
+          provider_message_id: string | null
+          skipped_reason: string | null
+          status: string
+          tip_pence: number
+          trip_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          driver_id: string
+          error_message?: string | null
+          event?: string
+          id?: string
+          ledger_id: string
+          metadata?: Json
+          notification_id: string
+          provider_message_id?: string | null
+          skipped_reason?: string | null
+          status: string
+          tip_pence: number
+          trip_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          driver_id?: string
+          error_message?: string | null
+          event?: string
+          id?: string
+          ledger_id?: string
+          metadata?: Json
+          notification_id?: string
+          provider_message_id?: string | null
+          skipped_reason?: string | null
+          status?: string
+          tip_pence?: number
+          trip_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "driver_tip_notification_deliveries_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "admin_trip_lifecycle_fees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "driver_tip_notification_deliveries_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "available_scheduled_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "driver_tip_notification_deliveries_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "driver_tip_notification_deliveries_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_lifecycle_audit"
+            referencedColumns: ["trip_id"]
           },
         ]
       }
@@ -27903,6 +27999,7 @@ export type Database = {
         Row: {
           admin_notes: string | null
           cancelled_at: string | null
+          change_kind: string
           confirmed_vehicle_type_ids: string[] | null
           created_at: string
           driver_id: string
@@ -27913,22 +28010,26 @@ export type Database = {
           previous_make: string | null
           previous_model: string | null
           previous_year: number | null
+          reason: string | null
           rejection_reason: string | null
           requested_color: string
           requested_license_plate: string
           requested_make: string
           requested_model: string
+          requested_vehicle_id: string | null
           requested_year: number
           reviewed_at: string | null
           reviewed_by: string | null
           reviewed_document_ids: string[] | null
           status: string
+          suspend_previous: boolean
           updated_at: string
           vehicle_id: string
         }
         Insert: {
           admin_notes?: string | null
           cancelled_at?: string | null
+          change_kind?: string
           confirmed_vehicle_type_ids?: string[] | null
           created_at?: string
           driver_id: string
@@ -27939,22 +28040,26 @@ export type Database = {
           previous_make?: string | null
           previous_model?: string | null
           previous_year?: number | null
+          reason?: string | null
           rejection_reason?: string | null
           requested_color: string
           requested_license_plate: string
           requested_make: string
           requested_model: string
+          requested_vehicle_id?: string | null
           requested_year: number
           reviewed_at?: string | null
           reviewed_by?: string | null
           reviewed_document_ids?: string[] | null
           status?: string
+          suspend_previous?: boolean
           updated_at?: string
           vehicle_id: string
         }
         Update: {
           admin_notes?: string | null
           cancelled_at?: string | null
+          change_kind?: string
           confirmed_vehicle_type_ids?: string[] | null
           created_at?: string
           driver_id?: string
@@ -27965,16 +28070,19 @@ export type Database = {
           previous_make?: string | null
           previous_model?: string | null
           previous_year?: number | null
+          reason?: string | null
           rejection_reason?: string | null
           requested_color?: string
           requested_license_plate?: string
           requested_make?: string
           requested_model?: string
+          requested_vehicle_id?: string | null
           requested_year?: number
           reviewed_at?: string | null
           reviewed_by?: string | null
           reviewed_document_ids?: string[] | null
           status?: string
+          suspend_previous?: boolean
           updated_at?: string
           vehicle_id?: string
         }
@@ -28057,7 +28165,145 @@ export type Database = {
             referencedColumns: ["driver_id"]
           },
           {
+            foreignKeyName: "vehicle_change_requests_requested_vehicle_id_fkey"
+            columns: ["requested_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "vehicle_change_requests_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicle_driver_assignments: {
+        Row: {
+          assignment_kind: string
+          change_request_id: string | null
+          created_at: string
+          driver_id: string
+          ended_at: string | null
+          ended_reason: string | null
+          id: string
+          started_at: string
+          updated_at: string
+          vehicle_id: string
+        }
+        Insert: {
+          assignment_kind?: string
+          change_request_id?: string | null
+          created_at?: string
+          driver_id: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          id?: string
+          started_at?: string
+          updated_at?: string
+          vehicle_id: string
+        }
+        Update: {
+          assignment_kind?: string
+          change_request_id?: string | null
+          created_at?: string
+          driver_id?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          id?: string
+          started_at?: string
+          updated_at?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_driver_assignments_change_request_id_fkey"
+            columns: ["change_request_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_change_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "admin_driver_fleet_status"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "admin_driver_online_snapshot"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "commission_wallet_driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "dispatchable_drivers"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_document_compliance_ssot"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_document_status"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "driver_passenger_profile"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "drivers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "drivers_public_safe"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "platform_collected_driver_financial_summary"
+            referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "vehicle_driver_assignments_vehicle_id_fkey"
             columns: ["vehicle_id"]
             isOneToOne: false
             referencedRelation: "vehicles"
@@ -28118,49 +28364,64 @@ export type Database = {
       }
       vehicles: {
         Row: {
+          ambiguity_review_required: boolean
           approval_status: string
           capacity: number
           color: string
           created_at: string
-          driver_id: string
+          driver_id: string | null
+          fleet_shared: boolean
           id: string
           is_primary: boolean
+          is_trip_active: boolean
           license_plate: string
           make: string
           model: string
+          operational_status: string
           rejection_reason: string | null
+          suspended_reason: string | null
           updated_at: string
           vehicle_type_id: string | null
           year: number
         }
         Insert: {
+          ambiguity_review_required?: boolean
           approval_status?: string
           capacity?: number
           color: string
           created_at?: string
-          driver_id: string
+          driver_id?: string | null
+          fleet_shared?: boolean
           id?: string
           is_primary?: boolean
+          is_trip_active?: boolean
           license_plate: string
           make: string
           model: string
+          operational_status?: string
           rejection_reason?: string | null
+          suspended_reason?: string | null
           updated_at?: string
           vehicle_type_id?: string | null
           year: number
         }
         Update: {
+          ambiguity_review_required?: boolean
           approval_status?: string
           capacity?: number
           color?: string
           created_at?: string
-          driver_id?: string
+          driver_id?: string | null
+          fleet_shared?: boolean
           id?: string
           is_primary?: boolean
+          is_trip_active?: boolean
           license_plate?: string
           make?: string
           model?: string
+          operational_status?: string
           rejection_reason?: string | null
+          suspended_reason?: string | null
           updated_at?: string
           vehicle_type_id?: string | null
           year?: number
@@ -31466,6 +31727,10 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_archive_driver_vehicle: {
+        Args: { p_reason: string; p_vehicle_id: string }
+        Returns: Json
+      }
       admin_assert_staff_any_page: {
         Args: { p_page_slugs: string[] }
         Returns: string
@@ -31476,6 +31741,15 @@ export type Database = {
       }
       admin_assign_scheduled_driver: {
         Args: { p_driver_id: string; p_trip_id: string }
+        Returns: Json
+      }
+      admin_assign_shared_vehicle: {
+        Args: {
+          p_driver_id: string
+          p_reason?: string
+          p_suspend_previous?: boolean
+          p_vehicle_id: string
+        }
         Returns: Json
       }
       admin_assign_staff_role: {
@@ -31752,6 +32026,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      admin_list_open_vehicle_assignments: {
+        Args: { p_driver_id?: string }
+        Returns: Json
+      }
       admin_list_pending_customer_signups: {
         Args: never
         Returns: {
@@ -31779,6 +32057,10 @@ export type Database = {
       }
       admin_list_riders_page: { Args: { p_args?: Json }; Returns: Json }
       admin_list_riders_with_trip_stats: { Args: never; Returns: Json }
+      admin_list_vehicle_change_requests: {
+        Args: { p_limit?: number }
+        Returns: Json
+      }
       admin_live_chat_driver_identity: {
         Args: { p_ids: string[] }
         Returns: {
@@ -31806,6 +32088,10 @@ export type Database = {
         Args: { p_args?: Json; p_page_slug: string; p_table: string }
         Returns: Json
       }
+      admin_reactivate_driver_vehicle: {
+        Args: { p_release_temporary_vehicle_id?: string; p_vehicle_id: string }
+        Returns: Json
+      }
       admin_reenqueue_dead_driver_trip_bonus_progress_outbox: {
         Args: { p_ids?: string[] }
         Returns: Json
@@ -31826,6 +32112,10 @@ export type Database = {
         Args: { _correlation_id?: string; _staff_id: string }
         Returns: string
       }
+      admin_resolve_document_vehicle_link: {
+        Args: { p_document_id: string; p_vehicle_id: string }
+        Returns: Json
+      }
       admin_restore_corporate_account: {
         Args: { p_account_id: string }
         Returns: undefined
@@ -31837,6 +32127,14 @@ export type Database = {
       admin_restore_service_area: {
         Args: { p_service_area_id: string }
         Returns: undefined
+      }
+      admin_retire_document: {
+        Args: { p_document_id: string; p_reason: string }
+        Returns: Json
+      }
+      admin_return_shared_vehicle_assignment: {
+        Args: { p_assignment_id: string; p_ended_reason?: string }
+        Returns: Json
       }
       admin_revoke_user_sessions: {
         Args: { p_user_id: string }
@@ -31922,6 +32220,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_set_trip_active_vehicle: {
+        Args: { p_reason?: string; p_vehicle_id: string }
+        Returns: Json
+      }
       admin_sidebar_badge_counts: { Args: never; Returns: Json }
       admin_submit_driver_document: {
         Args: {
@@ -31936,6 +32238,10 @@ export type Database = {
           p_storage_path: string
           p_vehicle_id?: string
         }
+        Returns: Json
+      }
+      admin_suspend_driver_vehicle: {
+        Args: { p_reason: string; p_vehicle_id: string }
         Returns: Json
       }
       admin_unlock_customer_name_edit: {
@@ -31966,6 +32272,10 @@ export type Database = {
           user_id: string
           user_type: string
         }[]
+      }
+      admin_vehicle_document_compliance_summaries: {
+        Args: { p_vehicle_ids?: string[] }
+        Returns: Json
       }
       advance_trip_change_after_payment: {
         Args: { p_request_id: string }
@@ -32095,6 +32405,10 @@ export type Database = {
       assert_credit_trip_earning_pending_contract: {
         Args: never
         Returns: Json
+      }
+      assert_document_vehicle_ownership: {
+        Args: { p_driver_id: string; p_vehicle_id: string }
+        Returns: undefined
       }
       assert_driver_presence_online_eligible: {
         Args: { p_driver_id: string }
@@ -32439,6 +32753,10 @@ export type Database = {
       clear_phone_change_pending: {
         Args: { _app_type: string; _user_id: string }
         Returns: undefined
+      }
+      cn1_reconcile_missing_live_lifecycle_intents: {
+        Args: { p_limit?: number }
+        Returns: Json
       }
       commit_dispatch_wave: {
         Args: {
@@ -32950,6 +33268,10 @@ export type Database = {
         Returns: boolean
       }
       driver_has_completed_registration_verification: {
+        Args: { p_driver_id: string }
+        Returns: boolean
+      }
+      driver_has_eligible_trip_vehicle: {
         Args: { p_driver_id: string }
         Returns: boolean
       }
@@ -33988,6 +34310,7 @@ export type Database = {
           vehicle_model: string
         }[]
       }
+      get_my_vehicle_change_applicable_documents: { Args: never; Returns: Json }
       get_p95_action_metrics: {
         Args: {
           p_app_name: string
@@ -34353,6 +34676,10 @@ export type Database = {
         Args: { p_user_id: string; p_user_type: string }
         Returns: boolean
       }
+      is_vehicle_scoped_document_slug: {
+        Args: { p_slug: string }
+        Returns: boolean
+      }
       list_driver_own_demand_zones: { Args: never; Returns: Json }
       list_driver_own_lost_property_eligible_trips: {
         Args: { p_limit?: number }
@@ -34375,6 +34702,7 @@ export type Database = {
         }
         Returns: Json
       }
+      list_driver_saved_vehicles: { Args: never; Returns: Json }
       list_driver_signup_countries: { Args: never; Returns: Json }
       list_driver_tip_thanks_actions: {
         Args: { p_ledger_ids: string[] }
@@ -35240,6 +35568,10 @@ export type Database = {
         Args: { p_next_status?: string; p_trip_id: string }
         Returns: undefined
       }
+      remove_driver_saved_vehicle: {
+        Args: { p_vehicle_id: string }
+        Returns: Json
+      }
       repair_stale_completed_payout_item_execution_status: {
         Args: { p_payout_item_id: string }
         Returns: Json
@@ -35424,6 +35756,10 @@ export type Database = {
         }
         Returns: number
       }
+      resolve_trip_active_vehicle_id: {
+        Args: { p_driver_id: string }
+        Returns: string
+      }
       resolve_trip_commissionable_fare_pence: {
         Args: {
           p_airport_pence?: number
@@ -35455,6 +35791,10 @@ export type Database = {
           p_selected_service_area_id?: string
         }
         Returns: Json
+      }
+      resolve_vehicle_document_target: {
+        Args: { p_driver_id: string }
+        Returns: string
       }
       resolve_wave_commission_percent: {
         Args: { p_floor_reduction_percent?: number; p_wave: number }
@@ -35601,9 +35941,31 @@ export type Database = {
         }
         Returns: Json
       }
+      set_driver_primary_vehicle: {
+        Args: { p_vehicle_id: string }
+        Returns: Json
+      }
       shortfall_recovery_response_is_healthy: {
         Args: { p_content: string; p_status_code: number }
         Returns: boolean
+      }
+      sn1_finalize_scheduled_accept_preconfirm: {
+        Args: { p_driver_id: string; p_trip_id: string }
+        Returns: Json
+      }
+      sn1_insert_pending_lifecycle_notify: {
+        Args: {
+          p_event: string
+          p_metadata?: Json
+          p_notification_id: string
+          p_passenger_id: string
+          p_trip_id: string
+        }
+        Returns: string
+      }
+      sn1_reconcile_missing_lifecycle_intents: {
+        Args: { p_limit?: number }
+        Returns: Json
       }
       snapshot_accepted_wave_commission: {
         Args: { p_offer_id: string; p_trip_id: string }
@@ -35726,6 +36088,8 @@ export type Database = {
           p_license_plate: string
           p_make: string
           p_model: string
+          p_reason?: string
+          p_suspend_previous?: boolean
           p_year: number
         }
         Returns: Json
