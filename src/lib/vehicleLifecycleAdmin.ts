@@ -63,6 +63,8 @@ export function adminVehicleLifecycleMessage(code: string): string {
       return 'Clear Primary on another saved vehicle before archiving this one.';
     case 'OPEN_ASSIGNMENT':
       return 'Return the open shared assignment to the fleet first.';
+    case 'FEATURE_REMOVED':
+      return 'Single-vehicle architecture: switching, reinstate, and shared assign are removed.';
     default:
       return 'Could not complete that vehicle action.';
   }

@@ -58,14 +58,8 @@ import {
 } from '@/components/documents/DocumentReviewDialog';
 import { AdminVehicleReasonDialog } from '@/components/vehicles/AdminVehicleReasonDialog';
 import {
-  adminArchiveDriverVehicle,
-  adminListOpenVehicleAssignments,
-  adminReactivateDriverVehicle,
-  adminReturnSharedVehicleAssignment,
   adminResolveDocumentVehicleLink,
-  adminSetTripActiveVehicle,
   adminSuspendDriverVehicle,
-  type OpenVehicleAssignment,
 } from '@/lib/vehicleLifecycleAdmin';
 import {
   buildDriverDetailsDocumentRows,
@@ -214,12 +208,9 @@ export function DriverDetailsDialog({
   const [isAddDocumentsOpen, setIsAddDocumentsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [isUpdating, setIsUpdating] = useState(false);
-  const [openAssignments, setOpenAssignments] = useState<OpenVehicleAssignment[]>([]);
-  const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
   const [vehicleReasonAction, setVehicleReasonAction] = useState<{
-    kind: 'suspend' | 'set_active' | 'archive' | 'return';
+    kind: 'suspend';
     vehicle: Vehicle;
-    assignmentId?: string;
   } | null>(null);
   const [vehicleReasonBusy, setVehicleReasonBusy] = useState(false);
   const [isPetFriendly, setIsPetFriendly] = useState(driver?.is_pet_friendly ?? false);
@@ -237,14 +228,6 @@ export function DriverDetailsDialog({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [commissionOverride] = useState<string>('');
   const [isSavingCommission, setIsSavingCommission] = useState(false);
-
-  useEffect(() => {
-    if (!open || !driver?.id) {
-      setOpenAssignments([]);
-      return;
-    }
-    void adminListOpenVehicleAssignments(driver.id).then(setOpenAssignments);
-  }, [open, driver?.id, vehicles]);
 
   // React Query: vehicle types (cached globally)
   const { data: vehicleTypes = [] } = useQuery({
@@ -1032,7 +1015,10 @@ export function DriverDetailsDialog({
                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                   </div>
                 ) : (() => {
-                  const activeVehicle = currentVehicle?.is_trip_active ? currentVehicle : null;
+                  // Single-vehicle SSOT: bind checklist to the driver's one current
+                  // vehicle (trip-active or primary fallback). Never blank vehicle
+                  // docs for onboarding when is_trip_active is still false.
+                  const activeVehicle = currentVehicle ?? null;
                   const items = getDocComplianceItems(activeVehicle?.id ?? null);
                   const completion = driverDetailsMandatoryCompletion(items);
                   // Removed drivers: view only, same as the Documents page.
@@ -1485,55 +1471,6 @@ export function DriverDetailsDialog({
                               Set Pending
                             </Button>
                           )}
-                          {vehicle.operational_status === 'suspended_under_repair' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={lifecycleBusyId === vehicle.id}
-                              onClick={() => {
-                                const temp = openAssignments[0];
-                                setLifecycleBusyId(vehicle.id);
-                                void adminReactivateDriverVehicle({
-                                  vehicleId: vehicle.id,
-                                  releaseTemporaryVehicleId: temp?.vehicle_id ?? null,
-                                })
-                                  .then((result) => {
-                                    if (result.ok === true) {
-                                      toast.success('Vehicle reactivated; temporary release applied when present');
-                                      onVehicleUpdate({
-                                        ...vehicle,
-                                        operational_status: 'active',
-                                        is_trip_active: true,
-                                        is_primary: true,
-                                        approval_status: 'approved',
-                                      });
-                                      void adminListOpenVehicleAssignments(driver.id).then(setOpenAssignments);
-                                    } else {
-                                      toast.error(result.message);
-                                    }
-                                  })
-                                  .finally(() => setLifecycleBusyId(null));
-                              }}
-                            >
-                              {lifecycleBusyId === vehicle.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                              ) : null}
-                              Reactivate (council clearance)
-                            </Button>
-                          )}
-                          {vehicle.approval_status === 'approved' &&
-                          vehicle.operational_status !== 'suspended_under_repair' &&
-                          !vehicle.is_trip_active ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setVehicleReasonAction({ kind: 'set_active', vehicle })
-                              }
-                            >
-                              Set Active
-                            </Button>
-                          ) : null}
                           {vehicle.operational_status !== 'suspended_under_repair' &&
                           vehicle.operational_status !== 'available_in_fleet' &&
                           vehicle.operational_status !== 'archived' ? (
@@ -1547,36 +1484,8 @@ export function DriverDetailsDialog({
                               Suspend
                             </Button>
                           ) : null}
-                          {!vehicle.is_trip_active &&
-                          (!vehicle.is_primary || anotherVehicleIsActive) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setVehicleReasonAction({ kind: 'archive', vehicle })
-                              }
-                            >
-                              Remove vehicle
-                            </Button>
-                          ) : null}
-                          {openAssignments.some((a) => a.vehicle_id === vehicle.id) ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={lifecycleBusyId === `ret-${vehicle.id}`}
-                              onClick={() => {
-                                const asg = openAssignments.find((a) => a.vehicle_id === vehicle.id);
-                                if (!asg) return;
-                                setVehicleReasonAction({
-                                  kind: 'return',
-                                  vehicle,
-                                  assignmentId: asg.id,
-                                });
-                              }}
-                            >
-                              Return to fleet
-                            </Button>
-                          ) : null}
+                          {/* Single-vehicle: no Set Active / Reactivate / Return-to-fleet /
+                              multi-slot Remove. History stays archived and non-selectable. */}
                         </div>
                       </div>
                     ))}
@@ -1751,36 +1660,10 @@ export function DriverDetailsDialog({
 
       <AdminVehicleReasonDialog
         open={Boolean(vehicleReasonAction)}
-        title={
-          vehicleReasonAction?.kind === 'suspend'
-            ? 'Suspend vehicle?'
-            : vehicleReasonAction?.kind === 'set_active'
-              ? 'Set Active trip vehicle?'
-              : vehicleReasonAction?.kind === 'archive'
-                ? 'Remove vehicle?'
-                : 'Return shared vehicle to fleet?'
-        }
-        description={
-          vehicleReasonAction?.kind === 'suspend'
-            ? 'Marks the vehicle suspended under repair and clears Active. Documents stay on this vehicle.'
-            : vehicleReasonAction?.kind === 'set_active'
-              ? 'Makes this the driver’s Active trip vehicle. Documents are not moved or overwritten.'
-              : vehicleReasonAction?.kind === 'archive'
-                ? 'Removes this vehicle from the current list by archiving it. Documents and audit history stay on the vehicle and can be used if it is reinstated.'
-                : 'Ends the shared assignment. Driver-private documents stay private.'
-        }
-        confirmLabel={
-          vehicleReasonAction?.kind === 'suspend'
-            ? 'Suspend'
-            : vehicleReasonAction?.kind === 'set_active'
-              ? 'Set Active'
-              : vehicleReasonAction?.kind === 'archive'
-                ? 'Remove vehicle'
-                : 'Return to fleet'
-        }
-        destructive={
-          vehicleReasonAction?.kind === 'archive' || vehicleReasonAction?.kind === 'suspend'
-        }
+        title="Suspend vehicle?"
+        description="Marks the current vehicle suspended under repair. Documents stay on this vehicle. Single-vehicle architecture does not switch, reinstate, or return shared fleet vehicles."
+        confirmLabel="Suspend"
+        destructive
         busy={vehicleReasonBusy}
         onClose={() => {
           if (!vehicleReasonBusy) setVehicleReasonAction(null);
@@ -1788,72 +1671,19 @@ export function DriverDetailsDialog({
         onConfirm={(reason) => {
           if (!vehicleReasonAction) return;
           setVehicleReasonBusy(true);
-          const run =
-            vehicleReasonAction.kind === 'suspend'
-              ? adminSuspendDriverVehicle(vehicleReasonAction.vehicle.id, reason)
-              : vehicleReasonAction.kind === 'set_active'
-                ? adminSetTripActiveVehicle(vehicleReasonAction.vehicle.id, reason)
-                : vehicleReasonAction.kind === 'archive'
-                  ? adminArchiveDriverVehicle(vehicleReasonAction.vehicle.id, reason)
-                  : adminReturnSharedVehicleAssignment(
-                      vehicleReasonAction.assignmentId ?? '',
-                      reason,
-                    );
-          void run
+          void adminSuspendDriverVehicle(vehicleReasonAction.vehicle.id, reason)
             .then((result) => {
               if (result.ok === false) {
                 toast.error(result.message);
                 return;
               }
               const v = vehicleReasonAction.vehicle;
-              if (vehicleReasonAction.kind === 'suspend') {
-                onVehicleUpdate({
-                  ...v,
-                  operational_status: 'suspended_under_repair',
-                  is_trip_active: false,
-                });
-                toast.success('Vehicle suspended');
-              } else if (vehicleReasonAction.kind === 'set_active') {
-                vehicles.forEach((other) => {
-                  if (other.id !== v.id && other.is_trip_active) {
-                    onVehicleUpdate({ ...other, is_trip_active: false });
-                  }
-                });
-                onVehicleUpdate({
-                  ...v,
-                  is_trip_active: true,
-                  operational_status: 'active',
-                });
-                toast.success('Active vehicle updated');
-              } else if (vehicleReasonAction.kind === 'archive') {
-                if (v.is_primary) {
-                  vehicles.forEach((other) => {
-                    if (
-                      other.driver_id === v.driver_id &&
-                      other.id !== v.id &&
-                      other.is_trip_active
-                    ) {
-                      onVehicleUpdate({ ...other, is_primary: true });
-                    }
-                  });
-                }
-                onVehicleUpdate({
-                  ...v,
-                  operational_status: 'archived',
-                  is_trip_active: false,
-                  is_primary: false,
-                });
-                toast.success('Vehicle removed from the current list. Documents and history kept.');
-              } else {
-                onVehicleUpdate({
-                  ...v,
-                  operational_status: 'available_in_fleet',
-                  is_trip_active: false,
-                  is_primary: false,
-                });
-                toast.success('Shared vehicle returned to fleet');
-                void adminListOpenVehicleAssignments(driver.id).then(setOpenAssignments);
-              }
+              onVehicleUpdate({
+                ...v,
+                operational_status: 'suspended_under_repair',
+                is_trip_active: false,
+              });
+              toast.success('Vehicle suspended');
               setVehicleReasonAction(null);
             })
             .finally(() => setVehicleReasonBusy(false));

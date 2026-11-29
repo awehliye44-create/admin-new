@@ -10,7 +10,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -143,7 +142,7 @@ export function AdminVehicleEditDialog({
         color: form.color.trim() || 'Unknown',
         license_plate: form.license_plate.trim().toUpperCase(),
         capacity,
-        is_primary: form.is_primary,
+        // Single-vehicle: do not mutate is_primary via edit form (derived on current row).
         approval_status: form.approval_status,
         rejection_reason:
           form.approval_status === 'rejected' ? form.rejection_reason.trim() : null,
@@ -280,18 +279,7 @@ export function AdminVehicleEditDialog({
               />
             </div>
           ) : null}
-          <div className="flex items-center justify-between rounded-md border px-3 py-2 sm:col-span-2">
-            <div>
-              <Label>Primary vehicle</Label>
-              <p className="text-xs text-muted-foreground">
-                Driver&apos;s usual choice — distinct from Active (trip) vehicle
-              </p>
-            </div>
-            <Switch
-              checked={form.is_primary}
-              onCheckedChange={(checked) => setForm((f) => ({ ...f, is_primary: checked }))}
-            />
-          </div>
+          {/* Single-vehicle: Primary toggle removed — current vehicle is the only operational row. */}
         </div>
 
         <DialogFooter>
