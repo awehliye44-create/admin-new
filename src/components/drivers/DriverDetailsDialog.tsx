@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
+import { cn } from '@/lib/utils';
 import { adminPageMutate, adminPageSelect } from '@/lib/adminPageGatedData';
 import { tryGrantWelcomeCredit } from '@/lib/tryGrantWelcomeCredit';
 import { Progress } from '@/components/ui/progress';
@@ -43,7 +44,8 @@ import {
   Car, Star, Phone, Mail, MapPin, CheckCircle, XCircle, 
   Loader2, Pencil, Map, AlertTriangle, PawPrint, Users,
   Truck, Shield, CreditCard, ExternalLink, Send, Crown, Target,
-  FileText, Clock, AlertOctagon, FileWarning, Eye, Ban, Power, Trash2, FileUp
+  FileText, Clock, AlertOctagon, FileWarning, Eye, Ban, Power, Trash2, FileUp,
+  Maximize2, Minimize2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDriverAddressFull, formatCountryWithFlag } from '@/lib/driverAddress';
@@ -290,6 +292,12 @@ export function DriverDetailsDialog({
       fetchDriverCommissionData();
     }
   }, [open, driver?.id]);
+
+  // The sheet always opens at its normal size; maximising is per viewing session.
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    if (!open) setMaximized(false);
+  }, [open]);
 
   const fetchDocumentComplianceData = async (driverId: string) => {
     const { adminServiceAreasLookup } = await import('@/lib/adminPageGatedData');
@@ -780,15 +788,33 @@ export function DriverDetailsDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className={cn(
+            'transition-[max-width,width,max-height,height] duration-200',
+            maximized
+              ? 'flex h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden'
+              : 'max-w-3xl max-h-[90vh] overflow-y-auto',
+          )}
+        >
           <DialogHeader>
             <DialogTitle>Driver Details</DialogTitle>
             <DialogDescription>
               View and manage driver information, vehicles, and categories
             </DialogDescription>
           </DialogHeader>
-          
-          <div className="space-y-6">
+
+          <button
+            type="button"
+            onClick={() => setMaximized((v) => !v)}
+            aria-label={maximized ? 'Restore Driver Details to normal size' : 'Maximise Driver Details'}
+            title={maximized ? 'Restore to normal size' : 'Maximise'}
+            aria-pressed={maximized}
+            className="absolute right-12 top-4 z-10 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          >
+            {maximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
+          <div className={cn('space-y-6', maximized && 'min-h-0 flex-1 overflow-y-auto pr-1')}>
             {/* Profile Header */}
             <div className="flex items-start gap-4">
               <Avatar className="h-20 w-20 border-2 border-border">
