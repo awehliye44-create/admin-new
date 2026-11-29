@@ -3,14 +3,6 @@ import { AdminLayout } from '@/components/layout/AdminLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Label } from '@/components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Table,
   TableBody,
@@ -22,24 +14,16 @@ import {
 import { VehicleChangeReviewDialog } from '@/components/vehicles/VehicleChangeReviewDialog';
 import { AdminVehicleEditDialog } from '@/components/vehicles/AdminVehicleEditDialog';
 import { AdminVehicleReasonDialog } from '@/components/vehicles/AdminVehicleReasonDialog';
-import { DriverSelector, driverOptionLabel, type DriverOption } from '@/components/finance/DriverSelector';
-import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
 import { adminLookupByIds, adminPageSelect } from '@/lib/adminPageGatedData';
 import {
-  adminArchiveDriverVehicle,
-  adminAssignSharedVehicle,
-  adminListOpenVehicleAssignments,
   adminListVehicleChangeRequests,
-  adminReturnSharedVehicleAssignment,
-  adminSetTripActiveVehicle,
   adminSuspendDriverVehicle,
   adminVehicleDocumentComplianceSummaries,
-  type OpenVehicleAssignment,
   type VehicleDocComplianceSummary,
   type VehicleChangeRequestRow,
 } from '@/lib/vehicleLifecycleAdmin';
-import { Plus, CarTaxiFront, Loader2, ArrowRight, AlertTriangle, Clock, Archive } from 'lucide-react';
+import { CarTaxiFront, Loader2, ArrowRight, AlertTriangle, Clock, Archive } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface Vehicle {
@@ -97,21 +81,24 @@ function vehicleStatusBadge(vehicle: Vehicle) {
       </Badge>
     );
   }
-  if (vehicle.is_trip_active && vehicle.approval_status === 'approved') {
+  if (
+    (vehicle.is_trip_active || vehicle.is_primary) &&
+    vehicle.approval_status === 'approved'
+  ) {
     return (
       <Badge className="bg-green-100 text-green-700 border-green-200" variant="outline">
-        Active
+        Current
       </Badge>
     );
   }
-  if (vehicle.is_primary) {
+  if (vehicle.approval_status === 'approved') {
     return (
       <Badge variant="outline" className="bg-primary/10 text-primary">
-        Primary
+        Approved
       </Badge>
     );
   }
-  return <Badge variant="secondary">Saved</Badge>;
+  return <Badge variant="secondary">Inactive</Badge>;
 }
 
 const displayPlate = (plate: string) =>
@@ -152,17 +139,9 @@ export default function Vehicles() {
   const [reviewRequest, setReviewRequest] = useState<VehicleChangeRequest | null>(null);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [openAssignments, setOpenAssignments] = useState<OpenVehicleAssignment[]>([]);
-  const [assignTarget, setAssignTarget] = useState<Vehicle | null>(null);
-  const [assignDriverId, setAssignDriverId] = useState<string | null>(null);
-  const [assignDriver, setAssignDriver] = useState<DriverOption | null>(null);
-  const [assignBusy, setAssignBusy] = useState(false);
-  const [assignReason, setAssignReason] = useState('');
-  const [returnBusyId, setReturnBusyId] = useState<string | null>(null);
   const [reasonAction, setReasonAction] = useState<{
-    kind: 'suspend' | 'set_active' | 'archive' | 'return';
+    kind: 'suspend';
     vehicle: Vehicle;
-    assignmentId?: string;
   } | null>(null);
   const [reasonBusy, setReasonBusy] = useState(false);
 
@@ -246,18 +225,9 @@ export default function Vehicles() {
     }
   };
 
-  const fetchOpenAssignments = async () => {
-    try {
-      setOpenAssignments(await adminListOpenVehicleAssignments());
-    } catch {
-      setOpenAssignments([]);
-    }
-  };
-
   useEffect(() => {
     fetchVehicles();
     fetchChangeRequests();
-    void fetchOpenAssignments();
   }, []);
 
   // Real-time subscription for change requests
@@ -369,75 +339,7 @@ export default function Vehicles() {
           </Card>
         )}
 
-        {openAssignments.length > 0 && (
-          <Card className="border-blue-500/30 bg-blue-500/5">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-blue-700">
-                Open shared assignments
-                <Badge variant="secondary">{openAssignments.length}</Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Driver</TableHead>
-                    <TableHead>Vehicle</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {openAssignments.map((asg) => (
-                    <TableRow key={asg.id}>
-                      <TableCell>
-                        {asg.driver_first_name} {asg.driver_last_name}
-                      </TableCell>
-                      <TableCell>
-                        {[asg.year, asg.make, asg.model].filter(Boolean).join(' ')}
-                        <div className="text-xs text-muted-foreground">{asg.licence_plate}</div>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {new Date(asg.started_at).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={returnBusyId === asg.id}
-                          onClick={() => {
-                            const vehicle =
-                              vehicles.find((v) => v.id === asg.vehicle_id) ??
-                              ({
-                                id: asg.vehicle_id,
-                                make: asg.make ?? '',
-                                model: asg.model ?? '',
-                                year: asg.year ?? 0,
-                                color: '',
-                                license_plate: asg.licence_plate ?? '',
-                                is_primary: false,
-                              } satisfies Vehicle);
-                            setReasonAction({
-                              kind: 'return',
-                              vehicle,
-                              assignmentId: asg.id,
-                            });
-                          }}
-                        >
-                          {returnBusyId === asg.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            'Return to fleet'
-                          )}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        )}
+        {/* Shared-assignment UI removed — single-vehicle architecture. */}
 
         {/* Vehicles */}
         <Card>
@@ -458,15 +360,6 @@ export default function Vehicles() {
                 {showArchived
                   ? `Show active (${activeVehicles.length})`
                   : `Archived (${archivedVehicles.length})`}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  toast.message('Add a vehicle from Drivers → open the driver → Vehicles tab.')
-                }
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Add Vehicle
               </Button>
             </div>
           </CardHeader>
@@ -497,7 +390,7 @@ export default function Vehicles() {
                     <TableHead>Driver</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Documents</TableHead>
-                    <TableHead>Assignment</TableHead>
+                    <TableHead>Ownership</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -520,10 +413,6 @@ export default function Vehicles() {
                         ) : (
                           <div className="flex flex-col gap-1 items-start">
                             {vehicleStatusBadge(vehicle)}
-                            {vehicle.is_primary &&
-                            vehicle.operational_status !== 'suspended_under_repair' ? (
-                              <span className="text-[10px] text-muted-foreground">Primary choice</span>
-                            ) : null}
                             {vehicle.approval_status === 'rejected' ? (
                               <span className="text-[10px] text-destructive">Rejected</span>
                             ) : null}
@@ -538,13 +427,7 @@ export default function Vehicles() {
                           : complianceBadge(complianceByVehicle.get(vehicle.id))}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
-                        {openAssignments.some((a) => a.vehicle_id === vehicle.id)
-                          ? 'Shared assignment open'
-                          : isFleetAvailable(vehicle)
-                            ? 'Fleet pool'
-                            : vehicle.driver_id
-                              ? 'Driver-owned'
-                              : 'Unassigned'}
+                        {vehicle.driver_id ? 'Driver current' : 'Unassigned'}
                       </TableCell>
                       <TableCell className="text-right">
                         {showArchived ? (
@@ -553,49 +436,6 @@ export default function Vehicles() {
                           </span>
                         ) : (
                           <div className="flex justify-end flex-wrap gap-2">
-                            {isFleetAvailable(vehicle) ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setAssignTarget(vehicle);
-                                  setAssignDriverId(null);
-                                  setAssignDriver(null);
-                                  setAssignReason('');
-                                }}
-                              >
-                                Assign to driver
-                              </Button>
-                            ) : null}
-                            {openAssignments.some((a) => a.vehicle_id === vehicle.id) ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  const asg = openAssignments.find((a) => a.vehicle_id === vehicle.id);
-                                  if (!asg) return;
-                                  setReasonAction({
-                                    kind: 'return',
-                                    vehicle,
-                                    assignmentId: asg.id,
-                                  });
-                                }}
-                              >
-                                Return to fleet
-                              </Button>
-                            ) : null}
-                            {vehicle.driver_id &&
-                            vehicle.approval_status === 'approved' &&
-                            vehicle.operational_status !== 'suspended_under_repair' &&
-                            !vehicle.is_trip_active ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setReasonAction({ kind: 'set_active', vehicle })}
-                              >
-                                Set Active
-                              </Button>
-                            ) : null}
                             {vehicle.driver_id &&
                             vehicle.operational_status !== 'suspended_under_repair' &&
                             vehicle.operational_status !== 'available_in_fleet' ? (
@@ -607,18 +447,7 @@ export default function Vehicles() {
                                 Suspend
                               </Button>
                             ) : null}
-                            {vehicle.driver_id &&
-                            !vehicle.is_trip_active &&
-                            !vehicle.is_primary &&
-                            vehicle.operational_status !== 'archived' ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setReasonAction({ kind: 'archive', vehicle })}
-                              >
-                                Remove
-                              </Button>
-                            ) : null}
+                            {/* Single-vehicle: no Set Active / Assign / Return / multi-slot Remove. */}
                             <Button
                               variant="ghost"
                               size="sm"
@@ -726,135 +555,12 @@ export default function Vehicles() {
         }}
       />
 
-      <Dialog
-        open={Boolean(assignTarget)}
-        onOpenChange={(open) => {
-          if (!open) setAssignTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Assign shared vehicle</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {assignTarget
-              ? `${assignTarget.year} ${assignTarget.make} ${assignTarget.model} (${assignTarget.license_plate})`
-              : ''}
-          </p>
-          <div className="space-y-2">
-            <Label>Driver</Label>
-            <DriverSelector
-              pageSlug="vehicles"
-              value={assignDriverId}
-              onChange={(id, driver) => {
-                setAssignDriverId(id);
-                setAssignDriver(driver ?? null);
-              }}
-            />
-            {assignDriver ? (
-              <p className="text-xs text-muted-foreground">
-                Selected: {driverOptionLabel(assignDriver)}
-              </p>
-            ) : null}
-            <div className="space-y-2">
-              <Label htmlFor="assign-reason">Reason</Label>
-              <Textarea
-                id="assign-reason"
-                value={assignReason}
-                onChange={(e) => setAssignReason(e.target.value)}
-                rows={2}
-                placeholder="Required — why this temporary assignment"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Suspends the driver’s current Active vehicle (under repair) and assigns this fleet
-              vehicle as trip-active. Eligibility and assignment conflicts are enforced by the
-              server. Documents stay on their own vehicle ids — driver-private docs are never
-              exposed to the next assignee.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setAssignTarget(null);
-                setAssignDriverId(null);
-                setAssignDriver(null);
-                setAssignReason('');
-              }}
-              disabled={assignBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                assignBusy || !assignTarget || !assignDriverId || !assignReason.trim()
-              }
-              onClick={() => {
-                if (!assignTarget || !assignDriverId || !assignReason.trim()) return;
-                setAssignBusy(true);
-                void adminAssignSharedVehicle({
-                  vehicleId: assignTarget.id,
-                  driverId: assignDriverId,
-                  suspendPrevious: true,
-                  reason: assignReason.trim(),
-                })
-                  .then((result) => {
-                    if (result.ok === true) {
-                      toast.success(
-                        assignDriver
-                          ? `Assigned to ${driverOptionLabel(assignDriver)}`
-                          : 'Shared vehicle assigned',
-                      );
-                      setAssignTarget(null);
-                      setAssignDriverId(null);
-                      setAssignDriver(null);
-                      setAssignReason('');
-                      void fetchVehicles();
-                      void fetchOpenAssignments();
-                    } else {
-                      toast.error(result.message);
-                    }
-                  })
-                  .finally(() => setAssignBusy(false));
-              }}
-            >
-              {assignBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Assign'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <AdminVehicleReasonDialog
         open={Boolean(reasonAction)}
-        title={
-          reasonAction?.kind === 'suspend'
-            ? 'Suspend vehicle?'
-            : reasonAction?.kind === 'set_active'
-              ? 'Set Active trip vehicle?'
-              : reasonAction?.kind === 'archive'
-                ? 'Remove vehicle from active use?'
-                : 'Return shared vehicle to fleet?'
-        }
-        description={
-          reasonAction?.kind === 'suspend'
-            ? 'Marks the vehicle suspended under repair and clears Active. Documents stay on this vehicle.'
-            : reasonAction?.kind === 'set_active'
-              ? 'Makes this the driver’s Active trip vehicle. Other trip-active flags are cleared. Documents are not moved.'
-              : reasonAction?.kind === 'archive'
-                ? 'Archives the vehicle (removed from active use). Historical trips, assignments and documents are preserved — nothing is cascade-deleted.'
-                : 'Ends the shared assignment and returns the asset to the fleet pool. Driver-private documents stay private.'
-        }
-        confirmLabel={
-          reasonAction?.kind === 'suspend'
-            ? 'Suspend'
-            : reasonAction?.kind === 'set_active'
-              ? 'Set Active'
-              : reasonAction?.kind === 'archive'
-                ? 'Archive'
-                : 'Return to fleet'
-        }
-        destructive={reasonAction?.kind === 'archive' || reasonAction?.kind === 'suspend'}
+        title="Suspend vehicle?"
+        description="Marks the current vehicle suspended under repair. Documents stay on this vehicle. Single-vehicle architecture does not switch or reinstate vehicles."
+        confirmLabel="Suspend"
+        destructive
         busy={reasonBusy}
         onClose={() => {
           if (!reasonBusy) setReasonAction(null);
@@ -862,32 +568,13 @@ export default function Vehicles() {
         onConfirm={(reason) => {
           if (!reasonAction) return;
           setReasonBusy(true);
-          const run =
-            reasonAction.kind === 'suspend'
-              ? adminSuspendDriverVehicle(reasonAction.vehicle.id, reason)
-              : reasonAction.kind === 'set_active'
-                ? adminSetTripActiveVehicle(reasonAction.vehicle.id, reason)
-                : reasonAction.kind === 'archive'
-                  ? adminArchiveDriverVehicle(reasonAction.vehicle.id, reason)
-                  : adminReturnSharedVehicleAssignment(
-                      reasonAction.assignmentId ?? '',
-                      reason,
-                    );
+          const run = adminSuspendDriverVehicle(reasonAction.vehicle.id, reason);
           void run
             .then((result) => {
               if (result.ok === true) {
-                const label =
-                  reasonAction.kind === 'suspend'
-                    ? 'Vehicle suspended'
-                    : reasonAction.kind === 'set_active'
-                      ? 'Active vehicle updated'
-                      : reasonAction.kind === 'archive'
-                        ? 'Vehicle archived — history retained'
-                        : 'Vehicle returned to fleet';
-                toast.success(label);
+                toast.success('Vehicle suspended');
                 setReasonAction(null);
                 void fetchVehicles();
-                void fetchOpenAssignments();
               } else {
                 toast.error(result.message);
               }

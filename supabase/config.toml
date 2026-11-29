@@ -287,6 +287,11 @@ verify_jwt = false
 [functions.whatsapp-inbound-retry-sweep]
 verify_jwt = false
 
+# Single-vehicle: durable Storage-API consumer for superseded document binaries (pg_cron every 5 min).
+# Do not deploy until Owner approve with migrations 20270307100000..120000.
+[functions.process-document-storage-cleanup]
+verify_jwt = false
+
 # WhatsApp admin reply — Admin JWT checked inside; never exposes Meta token to browser.
 [functions.whatsapp-reply]
 verify_jwt = false

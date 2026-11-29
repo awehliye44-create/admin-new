@@ -23,6 +23,8 @@ export type DocumentRowSnapshot = {
   updated_at?: string | null;
   /** When false, row is superseded history — must not beat the current logical doc. */
   is_current?: boolean | null;
+  /** Vehicle-scoped docs must match the driver's current vehicle. */
+  vehicle_id?: string | null;
 };
 
 export type RequiredDocumentRule = {
@@ -83,15 +85,29 @@ export function pickBestDocumentForSlug(
   documents: DocumentRowSnapshot[],
   slug: string,
   now: Date = new Date(),
+  currentVehicleId?: string | null,
 ): DocumentRowSnapshot | undefined {
-  const candidates = documents.filter((doc) => doc.document_type === slug);
+  const candidates = documents.filter((doc) => {
+    if (doc.document_type !== slug) return false;
+    if (currentVehicleId == null) return true;
+    // Prefer docs on the current vehicle; allow null vehicle_id only as
+    // transitional onboarding rows (stamped by submit / reconcile).
+    if (doc.vehicle_id == null) return true;
+    return doc.vehicle_id === currentVehicleId;
+  });
   if (candidates.length === 0) return undefined;
 
-  const rank = (doc: DocumentRowSnapshot): [number, number, number, number, number] => {
+  const rank = (doc: DocumentRowSnapshot): [number, number, number, number, number, number] => {
     const status = normalizeDocumentStatus(doc.status);
     // Prefer explicit current rows; unknown is_current (legacy callers) stays mid.
     const currentRank =
       doc.is_current === true ? 0 : doc.is_current === false ? 2 : 1;
+    const vehicleRank =
+      currentVehicleId != null && doc.vehicle_id === currentVehicleId
+        ? 0
+        : doc.vehicle_id == null
+          ? 1
+          : 2;
     const approvedRank = status === "approved" ? 0 : 1;
     const expiredRank = isExpired(doc.expiry_date, now) ? 1 : 0;
     const expiryDay = parseExpiryCalendarDate(doc.expiry_date ?? "") ?? "";
@@ -102,7 +118,7 @@ export function pickBestDocumentForSlug(
       : doc.created_at
         ? new Date(doc.created_at).getTime()
         : 0;
-    return [currentRank, approvedRank, expiredRank, expiryRank, -updatedMs];
+    return [vehicleRank, currentRank, approvedRank, expiredRank, expiryRank, -updatedMs];
   };
 
   return [...candidates].sort((a, b) => {
@@ -123,6 +139,8 @@ export function evaluateDriverDocumentStateFromSnapshot(args: {
   now?: Date;
   serviceAreaId?: string | null;
   serviceAreaName?: string | null;
+  /** Single-vehicle SSOT — vehicle-scoped docs ranked against this id only. */
+  currentVehicleId?: string | null;
 }): DriverDocumentEligibilityResult {
   const now = args.now ?? new Date();
   const requiredRules: RequiredDocumentRule[] = args.requiredRules
@@ -139,7 +157,12 @@ export function evaluateDriverDocumentStateFromSnapshot(args: {
 
   for (const rule of mandatoryRules) {
     const slug = rule.slug;
-    const doc = pickBestDocumentForSlug(args.documents, slug, now);
+    const doc = pickBestDocumentForSlug(
+      args.documents,
+      slug,
+      now,
+      args.currentVehicleId,
+    );
     if (!doc) {
       missing_documents.push(slug);
       continue;
@@ -372,10 +395,19 @@ export async function evaluateDriverDocumentState(
     };
   }
 
+  const { data: currentVehicleRow } = await service.rpc(
+    "resolve_current_vehicle_id",
+    { p_driver_id: driverId },
+  );
+  const currentVehicleId =
+    typeof currentVehicleRow === "string" && currentVehicleRow.length > 0
+      ? currentVehicleRow
+      : null;
+
   const { data: documents } = await service
     .from("documents")
     .select(
-      "document_type, status, expiry_date, rejection_reason, created_at, updated_at, is_current",
+      "document_type, status, expiry_date, rejection_reason, created_at, updated_at, is_current, vehicle_id",
     )
     .eq("driver_id", driverId);
 
@@ -384,5 +416,6 @@ export async function evaluateDriverDocumentState(
     documents: documents ?? [],
     serviceAreaId: assigned.service_area_id,
     serviceAreaName: assigned.service_area_name,
+    currentVehicleId,
   });
 }

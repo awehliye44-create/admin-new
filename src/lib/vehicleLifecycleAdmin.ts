@@ -63,56 +63,11 @@ export function adminVehicleLifecycleMessage(code: string): string {
       return 'Clear Primary on another saved vehicle before archiving this one.';
     case 'OPEN_ASSIGNMENT':
       return 'Return the open shared assignment to the fleet first.';
+    case 'FEATURE_REMOVED':
+      return 'Single-vehicle architecture: switching, reinstate, and shared assign are removed.';
     default:
       return 'Could not complete that vehicle action.';
   }
-}
-
-export async function adminAssignSharedVehicle(input: {
-  vehicleId: string;
-  driverId: string;
-  suspendPrevious?: boolean;
-  reason?: string;
-}) {
-  const reason = (input.reason ?? '').trim();
-  if (!reason) {
-    return { ok: false as const, code: 'REASON_REQUIRED', message: adminVehicleLifecycleMessage('REASON_REQUIRED') };
-  }
-  return callRpc('admin_assign_shared_vehicle', {
-    p_vehicle_id: input.vehicleId,
-    p_driver_id: input.driverId,
-    p_suspend_previous: input.suspendPrevious ?? true,
-    p_reason: reason,
-  });
-}
-
-export async function adminReturnSharedVehicleAssignment(assignmentId: string, reason?: string) {
-  const ended = (reason ?? '').trim() || 'returned_to_fleet';
-  return callRpc('admin_return_shared_vehicle_assignment', {
-    p_assignment_id: assignmentId,
-    p_ended_reason: ended,
-  });
-}
-
-export async function adminReactivateDriverVehicle(input: {
-  vehicleId: string;
-  releaseTemporaryVehicleId?: string | null;
-}) {
-  return callRpc('admin_reactivate_driver_vehicle', {
-    p_vehicle_id: input.vehicleId,
-    p_release_temporary_vehicle_id: input.releaseTemporaryVehicleId ?? null,
-  });
-}
-
-export async function adminSetTripActiveVehicle(vehicleId: string, reason: string) {
-  const trimmed = reason.trim();
-  if (!trimmed) {
-    return { ok: false as const, code: 'REASON_REQUIRED', message: adminVehicleLifecycleMessage('REASON_REQUIRED') };
-  }
-  return callRpc('admin_set_trip_active_vehicle', {
-    p_vehicle_id: vehicleId,
-    p_reason: trimmed,
-  });
 }
 
 export async function adminSuspendDriverVehicle(vehicleId: string, reason: string) {
@@ -153,32 +108,6 @@ export async function adminRetireDocument(documentId: string, reason: string) {
     p_document_id: documentId,
     p_reason: trimmed,
   });
-}
-
-export type OpenVehicleAssignment = {
-  id: string;
-  vehicle_id: string;
-  driver_id: string;
-  assignment_kind: string;
-  started_at: string;
-  licence_plate: string | null;
-  make: string | null;
-  model: string | null;
-  year: number | null;
-  driver_first_name: string | null;
-  driver_last_name: string | null;
-};
-
-export async function adminListOpenVehicleAssignments(
-  driverId?: string | null,
-): Promise<OpenVehicleAssignment[]> {
-  const { data, error } = await supabase.rpc('admin_list_open_vehicle_assignments' as never, {
-    p_driver_id: driverId ?? null,
-  } as never);
-  if (error) return [];
-  const root = (data ?? {}) as { ok?: boolean; assignments?: unknown };
-  if (root.ok !== true || !Array.isArray(root.assignments)) return [];
-  return root.assignments as OpenVehicleAssignment[];
 }
 
 export type VehicleChangeRequestRow = {
