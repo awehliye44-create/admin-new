@@ -48,6 +48,7 @@ function rule(
     doc_type_id: type.id,
     mandatory: true,
     is_active: true,
+    display_in_driver_app: true,
     expiry_required: true,
     sort_order: 1,
     ...patch,
@@ -113,6 +114,25 @@ describe('Driver Details document list', () => {
       blockingMandatory: 0,
       complete: true,
     });
+  });
+
+  it('hides optional UTR when Show in Driver App is off even while its area rule is active', () => {
+    const utr = { id: 'type-utr', slug: 'utr_number', name: 'UTR (Unique Taxpayer Reference)' };
+    const types = configuredDocumentTypesForServiceArea([licence, utr], [
+      rule(licence),
+      rule(utr, { mandatory: false, is_active: true, display_in_driver_app: false }),
+    ]);
+    expect(types.map((type) => type.slug)).toEqual([licence.slug]);
+    const enabled = configuredDocumentTypesForServiceArea([utr], [rule(utr, { mandatory: false })]);
+    expect(enabled.map((type) => type.slug)).toEqual(['utr_number']);
+  });
+
+  it('does not change driver approval requirements when a mandatory document is hidden from display', () => {
+    const rules = [rule(licence, { display_in_driver_app: false })];
+    const approvalTypes = configuredDocumentTypesForServiceArea([licence], rules, 'approval');
+    expect(driverDetailsMandatoryCompletion(buildDriverDetailsDocumentRows(approvalTypes, [], null)))
+      .toMatchObject({ mandatoryCount: 1, blockingMandatory: 1, complete: false });
+    expect(configuredDocumentTypesForServiceArea([licence], rules)).toEqual([]);
   });
 
   it('counts a missing mandatory document as blocking and leaves an approved optional out of the total', () => {

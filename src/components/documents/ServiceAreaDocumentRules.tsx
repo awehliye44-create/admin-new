@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -59,6 +60,7 @@ interface RuleRow {
 }
 
 export function ServiceAreaDocumentRules() {
+  const queryClient = useQueryClient();
   const [serviceAreas, setServiceAreas] = useState<ServiceArea[]>([]);
   const [docTypes, setDocTypes] = useState<DocType[]>([]);
   const [selectedServiceArea, setSelectedServiceArea] = useState<string>('');
@@ -197,6 +199,7 @@ export function ServiceAreaDocumentRules() {
       }
 
       setRules((prev) => prev.map((r) => ({ ...r, changed: false, existsInDb: true })));
+      await queryClient.invalidateQueries({ queryKey: ['driver-doc-compliance'] });
       toast.success(`Saved ${changedRules.length} rule(s) successfully`);
       await loadRules(selectedServiceArea);
     } catch (err: any) {

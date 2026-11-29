@@ -26,6 +26,7 @@ export type AssignedServiceAreaDocumentRule = {
   doc_type_id: string;
   mandatory: boolean;
   is_active: boolean;
+  display_in_driver_app: boolean;
   expiry_required: boolean;
   sort_order?: number | null;
 };
@@ -102,12 +103,14 @@ const BLOCKING_STATUSES = new Set<DriverDetailsDocumentStatus>([
 export function configuredDocumentTypesForServiceArea(
   types: AssignedServiceAreaDocumentType[],
   rules: AssignedServiceAreaDocumentRule[],
+  scope: 'display' | 'approval' = 'display',
 ): ConfiguredDriverDocumentType[] {
   const configured: ConfiguredDriverDocumentType[] = [];
   for (const type of types) {
     if (type.is_active === false) continue;
     const rule = rules.find((candidate) => candidate.doc_type_id === type.id);
     if (!rule || rule.is_active !== true) continue;
+    if (scope === 'display' && rule.display_in_driver_app !== true) continue;
     configured.push({
       slug: type.slug,
       name: type.name,

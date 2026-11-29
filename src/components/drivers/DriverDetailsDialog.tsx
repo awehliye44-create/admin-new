@@ -276,7 +276,7 @@ export function DriverDetailsDialog({
   });
 
   // React Query: document compliance
-  const { data: documentCompliance = { configuredTypes: [], driverDocs: [], documentRecords: [] as DriverDocumentRecord[] }, isLoading: isLoadingDocs } = useQuery({
+  const { data: documentCompliance = { configuredTypes: [], approvalTypes: [], driverDocs: [], documentRecords: [] as DriverDocumentRecord[] }, isLoading: isLoadingDocs } = useQuery({
     queryKey: ['driver-doc-compliance', driver?.id],
     queryFn: () => fetchDocumentComplianceData(driver!.id),
     staleTime: 60_000,
@@ -336,6 +336,7 @@ export function DriverDetailsDialog({
       doc_type_id: string;
       mandatory: boolean;
       is_active: boolean;
+      display_in_driver_app: boolean;
       expiry_required: boolean;
       sort_order: number | null;
     }[] = [];
@@ -345,11 +346,12 @@ export function DriverDetailsDialog({
         doc_type_id: string;
         mandatory: boolean;
         is_active: boolean;
+        display_in_driver_app: boolean;
         expiry_required: boolean;
         sort_order: number | null;
       }>('drivers', 'service_area_document_rules', {
         columns: [
-          'doc_type_id', 'mandatory', 'is_active', 'expiry_required', 'sort_order',
+          'doc_type_id', 'mandatory', 'is_active', 'display_in_driver_app', 'expiry_required', 'sort_order',
         ],
         filters: [{ op: 'eq', col: 'service_area_id', val: assignedServiceAreaId }],
         limit: 500,
@@ -359,6 +361,7 @@ export function DriverDetailsDialog({
 
     // Assigned SA only — active rules, mandatory and optional. No global fallback.
     const configuredTypes = configuredDocumentTypesForServiceArea(allTypes, saRules);
+    const approvalTypes = configuredDocumentTypesForServiceArea(allTypes, saRules, 'approval');
 
     const documentRecords = (docsPage.rows || []) as DriverDocumentRecord[];
     const driverDocs = documentRecords.filter(
@@ -367,6 +370,7 @@ export function DriverDetailsDialog({
 
     return {
       configuredTypes,
+      approvalTypes,
       driverDocs,
       documentRecords,
       assignedServiceAreaId,
@@ -387,7 +391,11 @@ export function DriverDetailsDialog({
     const activeVehicleId = vehicles.find(
       (vehicle) => vehicle.driver_id === driver?.id && vehicle.is_trip_active && vehicle.operational_status !== 'archived',
     )?.id ?? null;
-    return driverDetailsMandatoryCompletion(getDocComplianceItems(activeVehicleId)).complete;
+    return driverDetailsMandatoryCompletion(buildDriverDetailsDocumentRows(
+      documentCompliance.approvalTypes,
+      documentCompliance.driverDocs,
+      activeVehicleId,
+    )).complete;
   };
 
   const fetchTierCategories = async () => {
