@@ -259,8 +259,10 @@ END $$;
 --   scheduled_assigned : scheduled origin, driver D1 confirmed, committed
 --   scheduled_arrived  : same + Arrived, pickup waiting running, one OPEN pickup waiting segment
 --   instant_assigned   : instant origin, driver D1 confirmed
--- payment_session is a synthetic authorised_hold row (no provider call) with the SAME
+-- payment_session is a synthetic authorised_hold row (no real provider call) with the SAME
 -- id kept through rematch — that is the "payment_session_id preserved" assertion.
+-- provider_order_id is a synthetic non-empty token so prevent_authorised_without_provider_order
+-- (20270305320000) allows AUTHORISED inserts in the harness.
 CREATE FUNCTION rmch_iso.mk_trip(p_n bigint, p_variant text) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE
   v_trip uuid := rmch_iso.uid('t', p_n);
@@ -276,9 +278,9 @@ BEGIN
 
   INSERT INTO public.payment_sessions(
     id, user_id, service_area_id, idempotency_key, client_action_id, status,
-    provider_state, authorised_amount_pence)
+    provider_state, authorised_amount_pence, provider_order_id)
   VALUES (v_ps, v_pax, v_sa, 'test-rmch-ps-' || p_n, 'test-rmch-ps-' || p_n,
-          'authorised_hold', 'AUTHORISED', 1500);
+          'authorised_hold', 'AUTHORISED', 1500, 'test-rmch-ord-' || p_n);
 
   INSERT INTO public.trips(
     id, passenger_id, client_action_id, pickup_address, dropoff_address,

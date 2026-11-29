@@ -254,9 +254,11 @@ BEGIN
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
 
+  -- provider_order_id required by prevent_authorised_without_provider_order (20270305320000).
   INSERT INTO public.payment_sessions(id, user_id, service_area_id, idempotency_key, client_action_id, status,
-                                      provider_state, authorised_amount_pence)
-  VALUES (v_ps, v_pax, v_sa, 'test-neg-ps-' || p_n, 'test-neg-ps-' || p_n, 'authorised_hold', 'AUTHORISED', 1500);
+                                      provider_state, authorised_amount_pence, provider_order_id)
+  VALUES (v_ps, v_pax, v_sa, 'test-neg-ps-' || p_n, 'test-neg-ps-' || p_n, 'authorised_hold', 'AUTHORISED', 1500,
+          'test-neg-ord-' || p_n);
 
   INSERT INTO public.trips(
     id, passenger_id, client_action_id, pickup_address, dropoff_address,
