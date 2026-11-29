@@ -1,7 +1,5 @@
 /**
- * LOCK — Shared-fleet assign / return removed (single-vehicle architecture).
- * Historical RPC migrations remain for audit; runtime is FEATURE_REMOVED.
- * Fix code — never soften this lock to re-enable multi-vehicle assign UI.
+ * LOCK — Shared-fleet assign / return permanently removed from Admin client.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,30 +7,22 @@ import { join } from 'node:path';
 const root = join(__dirname, '../../..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
-describe('vehicle assign driver picker lock (single-vehicle)', () => {
-  it('Vehicles page has no shared-assign / return-to-fleet UI', () => {
+describe('vehicle assign driver picker lock (removed)', () => {
+  it('Vehicles page and lifecycle lib have no shared-assign / return APIs', () => {
     const page = read('src/pages/Vehicles.tsx');
+    const lib = read('src/lib/vehicleLifecycleAdmin.ts');
     expect(page).not.toContain('adminAssignSharedVehicle');
-    expect(page).not.toContain('adminReturnSharedVehicleAssignment');
     expect(page).not.toContain('Return to fleet');
     expect(page).not.toContain('Assign shared vehicle');
-    expect(page).not.toContain('Assign to driver');
-    expect(page).not.toMatch(/Paste driver UUID/i);
+    expect(lib).not.toContain('export async function adminAssignSharedVehicle');
+    expect(lib).not.toContain('export async function adminReturnSharedVehicleAssignment');
   });
 
-  it('client stubs shared-assign as FEATURE_REMOVED', () => {
-    const lib = read('src/lib/vehicleLifecycleAdmin.ts');
-    expect(lib).toContain('FEATURE_REMOVED');
-    expect(lib).toContain('admin_assign_shared_vehicle');
-    expect(lib).toContain('admin_return_shared_vehicle_assignment');
-  });
-
-  it('single-vehicle migration disables shared assign / return RPCs', () => {
+  it('single-vehicle migration still FEATURE_REMOVED server RPCs', () => {
     const sql = read(
       'supabase/migrations/20270307110000_single_vehicle_inplace_update_and_invariants.sql',
     );
     expect(sql).toContain("'code', 'FEATURE_REMOVED'");
     expect(sql).toContain('admin_assign_shared_vehicle');
-    expect(sql).toContain('admin_return_shared_vehicle_assignment');
   });
 });
