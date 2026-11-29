@@ -13,3 +13,4 @@
 - [x] Driver Details: Add Documents / Approve / Reject / Re-reject in Documents tab
 - [x] Verify and fix declined completion top-up fallback and payable snapshot parity; 65 focused regressions pass.
 - [ ] Deploy the payment correction — uploads now measure under the limit (stop-workflow has only ~1.8 KB headroom); deploy the seven payment functions and confirm startup, then close the monitoring finding.
+- [x] Driver Details: service-area mandatory/optional checklist only, one current vehicle; focused checks pass. Signed-in screen verification unavailable for external Supabase.

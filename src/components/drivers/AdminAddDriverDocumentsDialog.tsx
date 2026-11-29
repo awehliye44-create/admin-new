@@ -373,7 +373,7 @@ export function AdminAddDriverDocumentsDialog({
                           {vehicle.approval_status === 'rejected' ? ' · Rejected' : ''}
                           {vehicle.operational_status &&
                           vehicle.operational_status !== 'active'
-                            ? ` · ${vehicle.operational_status.replaceAll('_', ' ')}`
+                            ? ` · ${vehicle.operational_status.split('_').join(' ')}`
                             : ''}
                         </SelectItem>
                       ))}

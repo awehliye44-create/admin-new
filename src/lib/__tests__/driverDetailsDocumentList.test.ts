@@ -3,6 +3,7 @@ import {
   buildDriverDetailsDocumentRows,
   configuredDocumentTypesForServiceArea,
   driverDetailsMandatoryCompletion,
+  selectDriverDetailsVehicle,
   type AssignedServiceAreaDocumentRule,
   type AssignedServiceAreaDocumentType,
   type DriverDetailsListedDocument,
@@ -164,5 +165,33 @@ describe('Driver Details document list', () => {
       null,
     );
     expect(rows[0]).toMatchObject({ requirement: 'mandatory', status: 'missing', doc: null });
+  });
+
+  it('lists insurance and MOT once despite duplicate files and files for other vehicles', () => {
+    const mot = { id: 'type-mot', slug: 'mot_certificate', name: 'MOT Test Certificate' };
+    const types = configuredDocumentTypesForServiceArea([insurance, mot], [rule(insurance), rule(mot)]);
+    const rows = buildDriverDetailsDocumentRows(types, [
+      doc({ document_type: insurance.slug, vehicle_id: 'current', file_url: 'latest-insurance' }),
+      doc({ document_type: insurance.slug, vehicle_id: 'current', file_url: 'duplicate-insurance' }),
+      doc({ document_type: insurance.slug, vehicle_id: 'old' }),
+      doc({ document_type: mot.slug, vehicle_id: 'current', file_url: 'latest-mot' }),
+      doc({ document_type: mot.slug, vehicle_id: 'current', file_url: 'duplicate-mot' }),
+      doc({ document_type: 'unconfigured', vehicle_id: null }),
+    ], 'current');
+    expect(rows.map((row) => row.slug)).toEqual([mot.slug, insurance.slug]);
+    expect(rows.find((row) => row.slug === insurance.slug)?.fileUrl).toBe('latest-insurance');
+    expect(rows.find((row) => row.slug === mot.slug)?.fileUrl).toBe('latest-mot');
+  });
+
+  it('shows only the current vehicle belonging to this driver, ahead of the primary or old vehicles', () => {
+    const vehicles = [
+      { id: 'other-driver', driver_id: 'other', is_trip_active: true },
+      { id: 'archived', driver_id: 'driver', is_trip_active: true, operational_status: 'archived' },
+      { id: 'primary', driver_id: 'driver', is_primary: true },
+      { id: 'current', driver_id: 'driver', is_trip_active: true },
+    ];
+    expect(selectDriverDetailsVehicle(vehicles, 'driver')?.id).toBe('current');
+    expect(selectDriverDetailsVehicle(vehicles.filter((v) => v.id !== 'current'), 'driver')?.id).toBe('primary');
+    expect(selectDriverDetailsVehicle(vehicles, 'unassigned')).toBeNull();
   });
 });

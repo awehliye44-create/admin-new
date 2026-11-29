@@ -211,7 +211,7 @@ function vehicleDocCompliance(
     return { ...base, can_upload_replacement: true };
   }
   const approval = (doc.status ?? '').toLowerCase();
-  let expiryStatus = 'pending';
+  let expiryStatus: DriverDocumentComplianceRow['expiry_status'] = 'pending';
   if (approval === 'rejected' || approval === 'declined') expiryStatus = 'rejected';
   else if (approval === 'expired') expiryStatus = 'expired';
   else if (approval === 'approved') {
@@ -226,7 +226,6 @@ function vehicleDocCompliance(
     expiryStatus = 'pending';
   }
   const open =
-    expiryStatus === 'missing' ||
     expiryStatus === 'rejected' ||
     expiryStatus === 'expired' ||
     expiryStatus === 'pending';

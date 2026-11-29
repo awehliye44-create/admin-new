@@ -54,6 +54,22 @@ export type DriverDetailsListedDocument = {
   vehicle_id: string | null;
 };
 
+/** Presentation only: never changes vehicle assignments or eligibility. */
+export function selectDriverDetailsVehicle<T extends {
+  driver_id: string;
+  operational_status?: string | null;
+  is_trip_active?: boolean | null;
+  is_primary?: boolean;
+}>(vehicles: T[], driverId: string): T | null {
+  const assigned = vehicles.filter(
+    (vehicle) => vehicle.driver_id === driverId && vehicle.operational_status !== 'archived',
+  );
+  return assigned.find((vehicle) => vehicle.is_trip_active)
+    ?? assigned.find((vehicle) => vehicle.is_primary)
+    ?? assigned[0]
+    ?? null;
+}
+
 export type DriverDetailsDocumentRow<T extends DriverDetailsListedDocument> = {
   name: string;
   slug: string;

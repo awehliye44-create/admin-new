@@ -68,14 +68,10 @@ import {
   type OpenVehicleAssignment,
 } from '@/lib/vehicleLifecycleAdmin';
 import {
-  groupDocumentsIntoVersionChains,
-  versionLifecycleLabel,
-  type DocumentVersionRow,
-} from '@/lib/documentVersionChains';
-import {
   buildDriverDetailsDocumentRows,
   configuredDocumentTypesForServiceArea,
   driverDetailsMandatoryCompletion,
+  selectDriverDetailsVehicle,
 } from '@/lib/driverDetailsDocumentList';
 
 interface Driver {
@@ -205,7 +201,6 @@ export function DriverDetailsDialog({
     doc: DocumentReviewTarget;
     decision: DocumentReviewDecision;
   } | null>(null);
-  const [showDocHistory, setShowDocHistory] = useState(false);
   const [metaTarget, setMetaTarget] = useState<DriverDocumentRecord | null>(null);
   const [metaExpiry, setMetaExpiry] = useState('');
   const [metaNotes, setMetaNotes] = useState('');
@@ -291,7 +286,6 @@ export function DriverDetailsDialog({
   useEffect(() => {
     if (open && driver) {
       setIsPetFriendly(driver.is_pet_friendly ?? false);
-      setShowDocHistory(false);
       fetchTierCategories();
       fetchDriverCommissionData();
     }
@@ -693,10 +687,11 @@ export function DriverDetailsDialog({
 
   if (!driver) return null;
 
-  const driverVehicles = vehicles.filter(
-    (v) => v.driver_id === driver.id && v.operational_status !== 'archived',
+  const currentVehicle = selectDriverDetailsVehicle(vehicles, driver.id);
+  const driverVehicles = currentVehicle ? [currentVehicle] : [];
+  const anotherVehicleIsActive = vehicles.some(
+    (v) => v.driver_id === driver.id && v.operational_status !== 'archived' && v.is_trip_active,
   );
-  const anotherVehicleIsActive = driverVehicles.some((v) => v.is_trip_active);
 
   const refreshDriverDocuments = () => {
     void queryClient.invalidateQueries({ queryKey: ['driver-doc-compliance', driver.id] });
@@ -773,13 +768,6 @@ export function DriverDetailsDialog({
     }
   };
 
-  const openDocumentFile = async (fileUrl: string | null) => {
-    if (!fileUrl) return;
-    const { getSignedDocumentUrl } = await import('@/hooks/useDriverFileUrl');
-    const url = await getSignedDocumentUrl(fileUrl);
-    if (url) window.open(url, '_blank');
-    else toast.error('Document file could not be loaded');
-  };
 
   return (
     <>
@@ -1036,7 +1024,7 @@ export function DriverDetailsDialog({
                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                   </div>
                 ) : (() => {
-                  const activeVehicle = driverVehicles.find((vehicle) => vehicle.is_trip_active) ?? null;
+                  const activeVehicle = currentVehicle?.is_trip_active ? currentVehicle : null;
                   const items = getDocComplianceItems(activeVehicle?.id ?? null);
                   const completion = driverDetailsMandatoryCompletion(items);
                   // Removed drivers: view only, same as the Documents page.
@@ -1283,172 +1271,7 @@ export function DriverDetailsDialog({
                         </div>
                       )}
 
-                      {(() => {
-                        const records = documentCompliance.documentRecords ?? [];
-                        const versionRows: DocumentVersionRow[] = records.map((doc) => ({
-                          ...doc,
-                          driver_id: driver.id,
-                          is_current: doc.is_current !== false,
-                          reviewed_at: null,
-                        }));
-                        const chains = groupDocumentsIntoVersionChains(versionRows);
-                        const checklistIds = new Set(
-                          items.filter((item) => item.doc).map((item) => item.doc!.id),
-                        );
-                        const visibleChains = chains
-                          .map((chain) => ({
-                            ...chain,
-                            versions: showDocHistory
-                              ? chain.versions
-                              : chain.versions.filter(
-                                  (version) =>
-                                    Boolean(version.ambiguity_review_required) ||
-                                    (version.is_current !== false &&
-                                      !version.superseded_by &&
-                                      !checklistIds.has(version.id)),
-                                ),
-                          }))
-                          .filter((chain) => chain.versions.length > 0);
 
-                        return (
-                          <div className="space-y-3 border rounded-lg p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-medium">Document records</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Files, versions, and vehicle links stay on this driver. Show history for earlier versions.
-                                </p>
-                              </div>
-                              <Button
-                                variant={showDocHistory ? 'default' : 'outline'}
-                                size="sm"
-                                onClick={() => setShowDocHistory((current) => !current)}
-                              >
-                                {showDocHistory ? 'Hide history' : 'Show history'}
-                              </Button>
-                            </div>
-                            {visibleChains.length === 0 ? (
-                              <p className="text-xs text-muted-foreground">
-                                {records.length === 0
-                                  ? 'No document records yet.'
-                                  : 'Required documents are listed above.'}
-                              </p>
-                            ) : (
-                              visibleChains.map((chain) =>
-                                chain.versions.map((version, versionIndex) => {
-                                  const lifecycle = versionLifecycleLabel(version);
-                                  const plate = vehicles.find((vehicle) => vehicle.id === version.vehicle_id)
-                                    ?.license_plate;
-                                  const isCurrent = version.is_current !== false && !version.superseded_by;
-                                  return (
-                                    <div
-                                      key={version.id}
-                                      className={`flex items-start justify-between gap-3 p-3 border rounded-lg ${
-                                        versionIndex > 0 ? 'bg-muted/40' : ''
-                                      }`}
-                                    >
-                                      <div className="min-w-0">
-                                        <p className="text-sm font-medium truncate">{version.document_name}</p>
-                                        <p className="text-xs text-muted-foreground">
-                                          {version.document_type}
-                                          {version.vehicle_id
-                                            ? ` · ${plate || 'registration on file'}`
-                                            : ''}
-                                        </p>
-                                        <div className="mt-1 flex flex-wrap gap-1">
-                                          <Badge variant="outline" className="text-xs">
-                                            {lifecycle}
-                                          </Badge>
-                                          <Badge variant="outline" className="text-xs">
-                                            {version.status}
-                                          </Badge>
-                                          {version.ambiguity_review_required ? (
-                                            <Badge variant="outline" className="bg-amber-100 text-amber-800 text-xs">
-                                              Ambiguous vehicle link
-                                            </Badge>
-                                          ) : null}
-                                        </div>
-                                      </div>
-                                      <div className="flex flex-wrap justify-end gap-1">
-                                        {version.file_url ? (
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 px-2 text-xs"
-                                            onClick={() => void openDocumentFile(version.file_url ?? null)}
-                                          >
-                                            <Eye className="h-3 w-3 mr-1" />
-                                            View
-                                          </Button>
-                                        ) : null}
-                                        {!driverRemoved && isCurrent && !checklistIds.has(version.id) && version.status === 'pending' ? (
-                                          <>
-                                            <Button
-                                              variant="ghost"
-                                              size="sm"
-                                              className="h-7 px-2 text-xs text-green-700"
-                                              onClick={() => setDocReviewTarget({
-                                                doc: { ...version, driver_id: driver.id },
-                                                decision: 'approved',
-                                              })}
-                                            >
-                                              Approve
-                                            </Button>
-                                            <Button
-                                              variant="ghost"
-                                              size="sm"
-                                              className="h-7 px-2 text-xs text-destructive"
-                                              onClick={() => setDocReviewTarget({
-                                                doc: { ...version, driver_id: driver.id },
-                                                decision: 'rejected',
-                                              })}
-                                            >
-                                              Reject
-                                            </Button>
-                                          </>
-                                        ) : null}
-                                        {!driverRemoved && isCurrent && !checklistIds.has(version.id) && version.status === 'approved' ? (
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 px-2 text-xs text-destructive"
-                                            onClick={() => setDocReviewTarget({
-                                              doc: { ...version, driver_id: driver.id },
-                                              decision: 'rejected',
-                                            })}
-                                          >
-                                            Re-reject
-                                          </Button>
-                                        ) : null}
-                                        {!driverRemoved ? (
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 px-2 text-xs"
-                                            onClick={() => openDocumentMetadata(version)}
-                                          >
-                                            Edit metadata
-                                          </Button>
-                                        ) : null}
-                                        {!driverRemoved && version.ambiguity_review_required ? (
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 px-2 text-xs"
-                                            onClick={() => void openAmbiguousVehicleLink(version)}
-                                          >
-                                            Resolve vehicle link
-                                          </Button>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  );
-                                }),
-                              )
-                            )}
-                          </div>
-                        );
-                      })()}
                     </div>
                   );
                 })()}
@@ -1667,7 +1490,7 @@ export function DriverDetailsDialog({
                                   releaseTemporaryVehicleId: temp?.vehicle_id ?? null,
                                 })
                                   .then((result) => {
-                                    if (result.ok) {
+                                    if (result.ok === true) {
                                       toast.success('Vehicle reactivated; temporary release applied when present');
                                       onVehicleUpdate({
                                         ...vehicle,
@@ -1970,7 +1793,7 @@ export function DriverDetailsDialog({
                     );
           void run
             .then((result) => {
-              if (!result.ok) {
+              if (result.ok === false) {
                 toast.error(result.message);
                 return;
               }

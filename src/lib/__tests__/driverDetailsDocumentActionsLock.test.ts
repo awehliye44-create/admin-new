@@ -17,7 +17,6 @@ describe('Driver Details document actions', () => {
     expect(DETAILS).toMatch(/<AdminAddDriverDocumentsDialog/);
     expect(DETAILS).toMatch(/<DocumentReviewDialog/);
     expect(DETAILS).toContain('Edit metadata');
-    expect(DETAILS).toContain('Show history');
     expect(DETAILS).toContain('Resolve vehicle link');
     expect(DETAILS).toContain('Ambiguous vehicle link');
     expect(APP).not.toMatch(/path="documents"/);

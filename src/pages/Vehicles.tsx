@@ -800,7 +800,7 @@ export default function Vehicles() {
                   reason: assignReason.trim(),
                 })
                   .then((result) => {
-                    if (result.ok) {
+                    if (result.ok === true) {
                       toast.success(
                         assignDriver
                           ? `Assigned to ${driverOptionLabel(assignDriver)}`
@@ -875,7 +875,7 @@ export default function Vehicles() {
                     );
           void run
             .then((result) => {
-              if (result.ok) {
+              if (result.ok === true) {
                 const label =
                   reasonAction.kind === 'suspend'
                     ? 'Vehicle suspended'
