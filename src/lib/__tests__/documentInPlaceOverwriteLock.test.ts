@@ -54,6 +54,8 @@ describe('document in-place overwrite lock', () => {
       /DELETE FROM public\.documents d\s+WHERE coalesce\(d\.is_current, true\) = false\s+AND coalesce\(d\.legal_hold, false\) = false/,
     );
     expect(mig).toContain('coalesce(v_doc.legal_hold, false) = false');
+    expect(mig).toContain("onecab.document_operational_purge");
+    expect(mig).toContain('CREATE OR REPLACE FUNCTION public.enforce_document_delete_lock');
   });
 
   it('Admin client no longer exports multi-vehicle switch/assign wrappers', () => {
