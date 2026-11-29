@@ -127,6 +127,32 @@ Deno.serve(async (req) => {
       return jsonResponse(phoneChangeErrorBody(guard.code, guard.message), guard.httpStatus);
     }
 
+    // Signup phone already verified on this Auth/driver — do not SMS; client resumes.
+    if (purpose === "signup" && guard.alreadyVerified === true) {
+      console.info("DRIVER_PHONE_OTP_ALREADY_VERIFIED", JSON.stringify({
+        user_id: user.id,
+        phone_suffix: guard.normalizedPhone.slice(-4),
+      }));
+      await opsLog(service, {
+        level: "info",
+        source: "send-driver-phone-otp",
+        app: "driver_app",
+        message: "DRIVER_PHONE_OTP_ALREADY_VERIFIED",
+        http_status: 200,
+        metadata: {
+          purpose,
+          auth_user_id: user.id,
+          phone_suffix: guard.normalizedPhone.slice(-4),
+          already_verified: true,
+        },
+      });
+      return jsonResponse({
+        ...phoneChangeSuccessBody(guard.normalizedPhone),
+        already_verified: true,
+        code: "PHONE_ALREADY_VERIFIED",
+      });
+    }
+
     if (purpose === "change") {
       await repairStaleAuthBeforeContactChange(service, user.id);
 

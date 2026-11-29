@@ -16,10 +16,12 @@ export const DRIVER_PHONE_OTP_BLOCK = {
   PHONE_INVALID: "PHONE_INVALID",
   PHONE_UNCHANGED: "PHONE_UNCHANGED",
   NO_PROFILE: "NO_PROFILE",
+  /** Signup OTP not needed — Auth/driver phone already verified; client must resume. */
+  PHONE_ALREADY_VERIFIED: "PHONE_ALREADY_VERIFIED",
 } as const;
 
 export type DriverPhoneOtpGuardResult =
-  | { ok: true; normalizedPhone: string }
+  | { ok: true; normalizedPhone: string; alreadyVerified?: boolean }
   | { ok: false; code: string; message: string; httpStatus: number };
 
 const ELIGIBLE_CHANGE_STATUSES = new Set([
@@ -96,6 +98,16 @@ export async function assertDriverPhoneOtpAllowed(
     .maybeSingle();
 
   if (purpose === "signup") {
+    const authPhone = normalizeOnboardingPhone(String(authUser.phone ?? ""));
+    const authPhoneConfirmed = Boolean(authUser.phone_confirmed_at);
+    // Verified Auth phone for this session — never mint another SMS; client resumes.
+    if (authPhoneConfirmed && authPhone === normalizedPhone) {
+      return {
+        ok: true,
+        normalizedPhone,
+        alreadyVerified: true,
+      };
+    }
     if (driver) {
       const driverStatus = String(driver.driver_status ?? "").toLowerCase();
       if (driverStatus === "disabled" || driverStatus === "deleted") {
@@ -107,11 +119,11 @@ export async function assertDriverPhoneOtpAllowed(
         };
       }
       if (driver.phone_verified === true) {
+        // Driver profile already verified — resume registration / documents, do not SMS.
         return {
-          ok: false,
-          code: DRIVER_PHONE_OTP_BLOCK.ACCOUNT_NOT_ELIGIBLE,
-          message: "Phone is already verified for this account.",
-          httpStatus: 403,
+          ok: true,
+          normalizedPhone,
+          alreadyVerified: true,
         };
       }
     }
