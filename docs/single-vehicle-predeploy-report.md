@@ -245,7 +245,8 @@ No conflicting current vehicle-scoped docs already on LT22KTU.
 |---|---|
 | Admin single-vehicle locks | 14 passed |
 | Driver vehicle/document locks | 13 passed |
-| Full GitHub CI | Will run on push (Driver `master` / Admin review branch) — capture run URLs after push |
+| Driver GitHub CI `master` | **success** — https://github.com/awehliye44-create/onecab-driver-native/actions/runs/46276080671 (regression job + Android merged manifest) |
+| Admin GitHub CI on review branch | Not auto-run (CI `push` listens to `main` only); open PR to run CI before merge |
 
 ### 6.2 Commit SHAs
 
@@ -296,9 +297,12 @@ No conflicting current vehicle-scoped docs already on LT22KTU.
 
 ## 7. Git actions (this session)
 
-| Repo | Action |
-|---|---|
-| `admin-new` | Commit on local `main`; push **`single-vehicle-architecture`** review branch only (avoids Pages deploy) |
-| `onecab-driver-native` | Commit + push `master` (CI only) |
+| Repo | Action | Result |
+|---|---|---|
+| `admin-new` | Commit on local `main`; push **`single-vehicle-architecture` only** | `68191235` on review branch; **`origin/main` not updated** (Pages gate) |
+| `onecab-driver-native` | Commit + push `master` | `3f33771e` on `origin/master` |
 
-SHAs / CI URLs: appended after push completes.
+Admin review branch: https://github.com/awehliye44-create/admin-new/tree/single-vehicle-architecture  
+Driver CI run: https://github.com/awehliye44-create/onecab-driver-native/actions/runs/46276080671  
+
+Full report path (also on review branch): `docs/single-vehicle-predeploy-report.md`
