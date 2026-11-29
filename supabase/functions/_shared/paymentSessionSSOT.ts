@@ -147,10 +147,16 @@ export async function markPaymentSessionAuthorised(
     captureDeadlineSource?: string | null;
   },
 ): Promise<void> {
+  const orderId = String(args.providerOrderId ?? "").trim();
+  if (!orderId) {
+    throw new Error(
+      "PAYMENT_GATE_NOT_SATISFIED: AUTHORISED payment_session requires provider_order_id",
+    );
+  }
   const now = args.authorisedAt ?? new Date().toISOString();
   const patch: Record<string, unknown> = {
     status: toDbPaymentSessionStatus("authorised_hold"),
-    provider_order_id: args.providerOrderId,
+    provider_order_id: orderId,
     authorised_at: now,
     // Stamp provider_state so create-trip can trust the session without a
     // second Revolut retrieve when create-preauth just authorised the hold.
@@ -170,12 +176,12 @@ export async function markPaymentSessionAuthorised(
 
   await patchPaymentSession(supabase, {
     clientActionId: args.clientActionId,
-    providerOrderId: args.providerOrderId,
+    providerOrderId: orderId,
   }, patch);
 
   const { emitHoldTelemetry } = await import("./holdTelemetrySSOT.ts");
   await emitHoldTelemetry(supabase, "HOLD_AUTHORISED", {
-    providerOrderId: args.providerOrderId,
+    providerOrderId: orderId,
     clientActionId: args.clientActionId ?? null,
     source: "markPaymentSessionAuthorised",
   });

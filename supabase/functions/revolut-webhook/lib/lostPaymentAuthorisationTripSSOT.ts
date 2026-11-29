@@ -131,22 +131,15 @@ async function flagStartedTripForPaymentRecovery(
   },
 ): Promise<LostAuthCancelResult> {
   const { trip, tripId, nowIso } = args;
-  const existingMeta = trip.metadata && typeof trip.metadata === "object"
-    ? trip.metadata as Record<string, unknown>
-    : {};
 
+  // trips.metadata is not present in production schema — flag via payment_* columns only.
+  void MID_TRIP_AUTH_LOST_FLAG;
   const { data: updated, error: updErr } = await supabase
     .from("trips")
     .update({
       payment_status: "recovery_required",
       payment_hold_status: "payment_shortfall",
       payment_coverage_status: "recovery_required",
-      metadata: {
-        ...existingMeta,
-        [MID_TRIP_AUTH_LOST_FLAG]: true,
-        mid_trip_payment_auth_lost_at: nowIso,
-        mid_trip_payment_auth_lost_source: args.source,
-      },
       updated_at: nowIso,
     })
     .eq("id", tripId)
@@ -231,7 +224,7 @@ export async function cancelTripForLostPaymentAuthorisation(
   const { data: trip, error: tripErr } = await supabase
     .from("trips")
     .select(
-      "id, status, passenger_id, payment_session_id, provider_order_id, payment_status, payment_hold_status, cancelled_at, financial_model, metadata",
+      "id, status, passenger_id, payment_session_id, provider_order_id, payment_status, payment_hold_status, cancelled_at, financial_model",
     )
     .eq("id", tripId)
     .maybeSingle();
@@ -329,6 +322,8 @@ export async function cancelTripForLostPaymentAuthorisation(
       financial_outcome: "CANCELLED_NO_FEE",
       payment_status: "canceled",
       payment_hold_status: "released",
+      dispatch_status: "cancelled",
+      broadcast_enabled: false,
       driver_id: null,
       confirmed_driver_id: null,
       updated_at: nowIso,

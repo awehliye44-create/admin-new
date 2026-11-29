@@ -412,9 +412,13 @@ export async function notifyCustomerTripLifecycle(
 }
 
 /**
- * SSOT search-exhaust expire + Customer trip_cancelled notify.
+ * SSOT search-exhaust expire + durable release intent stamp + Customer notify.
  * Use wherever expire_trip_when_search_exhausted runs so Edge RPC sites
  * cannot mute the Customer cancelled WAV.
+ *
+ * #CUST-BOOK durable release: stamp payment_sessions.metadata before notify;
+ * kick dispose asynchronously (never block Customer outcome on Revolut).
+ * sweep-revolut-stale-holds remains recovery for crash / timeout / concurrency.
  */
 export async function expireTripWhenSearchExhaustedAndNotifyCustomer(
   supabase: ExpireNotifyClient,
@@ -431,6 +435,36 @@ export async function expireTripWhenSearchExhaustedAndNotifyCustomer(
   }
   if (data !== true) {
     return { expired: false };
+  }
+
+  // Durable release intent — must survive crash before dispose kick.
+  let releaseHasOrder = false;
+  try {
+    const {
+      stampSearchExhaustedReleaseIntent,
+      kickSearchExhaustedReleaseDispose,
+    } = await import("./searchExhaustedPaymentReleaseSSOT.ts");
+    const stamp = await stampSearchExhaustedReleaseIntent(
+      supabase as unknown as Parameters<typeof stampSearchExhaustedReleaseIntent>[0],
+      { tripId },
+    );
+    releaseHasOrder = Boolean(stamp.providerOrderId) && !stamp.nullOrder;
+    if (stamp.nullOrder) {
+      console.warn("[expireTrip] authorised_without_provider_order after expire", {
+        trip_id: tripId,
+        session_id: stamp.sessionId,
+      });
+    }
+    // Async kick — Customer notify must not await Revolut.
+    kickSearchExhaustedReleaseDispose(
+      supabase as unknown as Parameters<typeof kickSearchExhaustedReleaseDispose>[0],
+      { tripId, hasProviderOrderId: releaseHasOrder },
+    );
+  } catch (stampErr) {
+    console.warn("[expireTrip] release stamp/kick failed (sweep recovers)", {
+      trip_id: tripId,
+      error: stampErr instanceof Error ? stampErr.message : String(stampErr),
+    });
   }
 
   let passengerId =

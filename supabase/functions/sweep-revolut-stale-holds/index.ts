@@ -1153,6 +1153,54 @@ serve(async (req) => {
     console.error("[sweep-revolut-stale-holds] auth projection reconcile failed", e);
   }
 
+  // Visibility: AUTHORISED on terminal trips with NULL provider_order_id cannot be
+  // disposed — never silently drop from monitoring (Aug-2026 smoke class + future gaps).
+  let authorisedWithoutOrder: Array<Record<string, unknown>> = [];
+  try {
+    const { data: nullOrderRows } = await supabase
+      .from("payment_sessions")
+      .select(
+        `id, trip_id, provider_state, status, authorised_amount_pence, currency, client_action_id, metadata, ${TRIP_EMBED_INNER}`,
+      )
+      .eq("purpose", "RIDE_BOOKING")
+      .in("provider_state", ["AUTHORISED", "AUTHORIZED"])
+      .is("provider_order_id", null)
+      .in("trips.status", TERMINAL_TRIP_STATUSES)
+      .limit(Math.min(25, limit));
+    authorisedWithoutOrder = (nullOrderRows ?? []).map((row) => {
+      const trip = row.trips as { id?: string; status?: string } | { id?: string; status?: string }[] | null;
+      const one = Array.isArray(trip) ? trip[0] : trip;
+      return {
+        session_id: row.id,
+        trip_id: row.trip_id,
+        trip_status: one?.status ?? null,
+        client_action_id: row.client_action_id ?? null,
+        authorised_amount_pence: row.authorised_amount_pence,
+        null_order_flag: Boolean(
+          (row.metadata as Record<string, unknown> | null)
+            ?.authorised_without_provider_order,
+        ),
+        action: "monitor_only_no_provider_order",
+      };
+    });
+    for (const row of authorisedWithoutOrder) {
+      watchdog.push({
+        provider: "revolut",
+        currency: "GBP",
+        amount_pence: row.authorised_amount_pence,
+        trip_status: row.trip_status,
+        failure_reason: "authorised_without_provider_order",
+        trip_mask: String(row.trip_id ?? "").slice(0, 8) + "…",
+        order_mask: "null",
+      });
+    }
+  } catch (nullOrderErr) {
+    console.error(
+      "[sweep-revolut-stale-holds] authorised_without_provider_order scan failed",
+      nullOrderErr,
+    );
+  }
+
   return new Response(JSON.stringify({
     success: true,
     dry_run: dryRun,
@@ -1172,6 +1220,7 @@ serve(async (req) => {
     pending_increment_reconcile: pendingIncrementReconcile,
     pc_integrity_recovery: pcIntegrityRecovery,
     auth_projection_reconcile_103: authProjectionReconcile,
+    authorised_without_provider_order: authorisedWithoutOrder,
     watchdog: {
       unresolved_count: watchdog.length,
       by_currency: byCurrency,
