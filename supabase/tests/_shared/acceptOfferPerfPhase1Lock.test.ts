@@ -200,6 +200,11 @@ Deno.test("ingest-telemetry allows Accept waterfall flat metadata keys", async (
   assertStringIncludes(src, '"accept_edge_rtt_ms"');
   assertStringIncludes(src, '"edge_accept_rpc_ms"');
   assertStringIncludes(src, '"edge_response_build_ms"');
+  assertStringIncludes(src, '"edge_pre_rpc_parallel_ms"');
+  assertStringIncludes(src, '"edge_commitment_gate_ms"');
+  assertStringIncludes(src, '"edge_pre_rpc_gap_ms"');
+  assertStringIncludes(src, '"accept_apply_snapshot_ms"');
+  assertStringIncludes(src, '"accept_unaccounted_ms"');
   assertStringIncludes(src, '"perf_id"');
   assertStringIncludes(src, '"edge_rtt_ms"');
   assertStringIncludes(src, '"tap_to_gate_ms"');

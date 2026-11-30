@@ -178,6 +178,9 @@ const ALLOWED_METADATA_KEYS = new Set([
   "edge_offer_lookup_ms",
   "edge_validation_ms",
   "edge_lock_ms",
+  "edge_pre_rpc_parallel_ms",
+  "edge_commitment_gate_ms",
+  "edge_pre_rpc_gap_ms",
   "edge_accept_rpc_ms",
   "edge_canonical_assignment_ms",
   "edge_post_trip_fetch_ms",
@@ -190,6 +193,10 @@ const ALLOWED_METADATA_KEYS = new Set([
   "eligibility_driver_load_ms",
   "eligibility_docs_rpc_ms",
   "eligibility_local_checks_ms",
+  // Accept correlated residual + client snapshot attribution
+  "accept_apply_snapshot_ms",
+  "accept_accounted_ms",
+  "accept_unaccounted_ms",
   // Arrive waiting SSOT sub-stages (Phase 3)
   "waiting_ssot_total_ms",
   "waiting_trip_context_ms",
