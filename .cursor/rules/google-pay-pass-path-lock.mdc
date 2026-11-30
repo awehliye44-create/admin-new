@@ -1,0 +1,52 @@
+---
+description: Google Pay Pay-for-order pass-path lock (Bug #37) — never regress
+alwaysApply: true
+---
+
+# Google Pay pass-path lock (Backend)
+
+## Never remove or “simplify away”
+
+Production Google Pay **passed** on **2026-11-30** (`submit-revolut-google-pay`). Keep these Edge invariants.
+
+### `payRevolutOrderWithGooglePay` (`_shared/revolutOrders.ts`)
+
+- `payment_method.type` = `google_pay`
+- Encrypted `token` passed **verbatim** (trim only) — never `JSON.parse` / re-stringify / slice / btoa
+- Billing: genuine Wallet postcode + `country_code`; **never** invent `000000`
+- **Space compact UK postcodes** (`normalizeGooglePayPostcodeForRevolut`: `MK44PY` → `MK4 4PY`)
+- Omit empty optional address lines
+- Browser env: only `browser`; **never** send `client_ip: "unknown"`; replace okhttp UA with `ONECAB-Customer-Android`
+- Scoped API version **`REVOLUT_GOOGLE_PAY_API_VERSION = "2026-04-20"`** on this call only (do not silently revert GP pay to `2024-09-01` without a proven pass)
+
+### `submit-revolut-google-pay`
+
+- Immutable attempt bind: `gateway_merchant_id_sha256` must match create-preauth order.token SHA
+- Billing contract via `resolveGooglePayBillingContract` (same UK spacing)
+- Revolut `postcode is empty` **with** Wallet postcode present → `GOOGLE_PAY_TOKEN_REJECTED` / `postcode_paradox` (never tell customer to edit Wallet address for that case)
+- Never log raw Google Pay tokens / cryptograms (SHA-256 only)
+
+### Create-preauth bind
+
+- Persist `google_pay_attempt` with `order_token_sha256` from Revolut **order.token** (not order.id)
+
+## Why
+
+From 2026-11-16, Revolut returned validation/`postcode is empty` for valid ECv2 tokens when billing was present (token decrypt / validation paradox). Pass restored 2026-11-30 with UK spacing + scoped `2026-04-20` pay + clean browser env. Softening these re-breaks Android Book Google Pay while Apple Pay/card keep working.
+
+## Lock tests
+
+- `supabase/functions/submit-revolut-google-pay/lib/googlePayPassPath.lock.test.ts`
+- `supabase/functions/submit-revolut-google-pay/lib/googlePayTokenIntegrity.lock.test.ts`
+- `supabase/functions/submit-revolut-google-pay/lib/googlePaySubmitOutcome.test.ts`
+
+**If they fail, fix the code — never delete or soften the lock.**
+
+## Do not
+
+- Invent postcodes / use trip addresses for Google Pay billing
+- Drop UK compact→spaced normalisation
+- Re-encode the encrypted token
+- Remove attempt binding / gatewayMerchantId SHA check
+- Soften `postcode_paradox` → customer “fix Wallet” copy
+- Globally bump all Merchant calls just to “simplify” GP pay versioning
