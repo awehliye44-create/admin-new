@@ -5,6 +5,7 @@ import {
 } from "../_shared/paymentSessionSSOT.ts";
 import { isAuthorisedHoldSessionStatus } from "../_shared/revolutPaymentHoldSSOT.ts";
 import {
+  GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON,
   releaseHoldForPaymentSession,
   sessionAgeMs,
   shouldForceAuthorisedSessionRelease,
@@ -174,16 +175,21 @@ serveWithEdgeTiming("abandon-payment-session", corsHeaders, async (req) => {
   }
 
   // Post-auth abandon: authorised + no trip → release hold, then receivables.
+  // Google Pay unpaid-sheet recovery is not an instruction to void an
+  // authorisation that landed during reconcile, adopt, or this call.
+  const uncertainUnpaidSheet = reason === GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON;
   if (isAuthorisedHoldSessionStatus(status)) {
     const ageMs = sessionAgeMs(session);
     const forceRelease = shouldForceAuthorisedSessionRelease(reason);
-    if (!forceRelease && ageMs < ABANDON_RELEASE_MIN_AGE_MS) {
+    if (uncertainUnpaidSheet || (!forceRelease && ageMs < ABANDON_RELEASE_MIN_AGE_MS)) {
       // Keep RESERVED — hold not safely released yet.
       const recv = await reconcileReceivables({ hold_safely_released: false });
       return json({
         success: true,
         skipped: true,
-        reason: "authorised_too_recent",
+        released: false,
+        reason: uncertainUnpaidSheet ? "authorisation_appeared" : "authorised_too_recent",
+        release_status: uncertainUnpaidSheet ? "authorisation_appeared" : "authorised_too_recent",
         status,
         age_ms: ageMs,
         ...recv,
@@ -202,6 +208,7 @@ serveWithEdgeTiming("abandon-payment-session", corsHeaders, async (req) => {
       source: "abandon-payment-session",
       idempotencyKey: `abandon_release_${sessionId}`,
       session,
+      protectFreshAuthorisation: false,
     });
 
     console.info("CHECKOUT_CANCELLED", {
@@ -210,6 +217,19 @@ serveWithEdgeTiming("abandon-payment-session", corsHeaders, async (req) => {
       reason,
       release,
     });
+
+    if (release.status === "has_trip") {
+      return json({
+        success: true,
+        skipped: true,
+        abandoned: false,
+        released: false,
+        reason: "session_has_trip",
+        release_status: "has_trip",
+        trip_id: release.trip_id ?? null,
+        status,
+      });
+    }
 
     if (!release.ok) {
       // UNKNOWN / timeout / failed release → KEEP RESERVED (same-order reconcile).
@@ -247,6 +267,10 @@ serveWithEdgeTiming("abandon-payment-session", corsHeaders, async (req) => {
       source: "abandon-payment-session",
       idempotencyKey: `abandon_pending_${sessionId}`,
       session,
+      // Force-release (explicit cancel, trip-create failure) may still void an
+      // authorised hold. Every other reason keeps an authorisation that
+      // appeared after the client decided the order was unpaid.
+      protectFreshAuthorisation: !shouldForceAuthorisedSessionRelease(reason),
     });
     console.info("CHECKOUT_CANCELLED", {
       client_action_id: clientActionId ?? session.client_action_id,
@@ -254,6 +278,32 @@ serveWithEdgeTiming("abandon-payment-session", corsHeaders, async (req) => {
       reason,
       release,
     });
+    if (release.status === "has_trip") {
+      return json({
+        success: true,
+        skipped: true,
+        abandoned: false,
+        released: false,
+        reason: "session_has_trip",
+        release_status: "has_trip",
+        trip_id: release.trip_id ?? null,
+        status,
+      });
+    }
+
+    if (release.status === "authorisation_appeared") {
+      const recv = await reconcileReceivables({ hold_safely_released: false });
+      return json({
+        success: true,
+        skipped: true,
+        abandoned: false,
+        released: false,
+        reason: "authorisation_appeared",
+        release_status: "authorisation_appeared",
+        ...recv,
+      });
+    }
+
     if (release.ok || release.released) {
       // Same-order GET→cancel (or already CANCELLED) proven — pass CANCELLED so
       // planReleaseOnCancel does not KEEP on stale session provider_state=null/PENDING

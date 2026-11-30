@@ -8,6 +8,8 @@ import {
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  freshAuthorisationBlocksUncertainAbandon,
+  GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON,
   sessionAgeMs,
   shouldForceAuthorisedSessionRelease,
   TRIPLESS_AUTHORISED_HOLD_SWEEP_MIN_AGE_MS,
@@ -44,6 +46,53 @@ Deno.test("force-release reasons skip the 30s abandon grace", () => {
   assertEquals(shouldForceAuthorisedSessionRelease("edge_boot_failure"), true);
   assertEquals(shouldForceAuthorisedSessionRelease("customer_cancelled_authorised_hold"), true);
   assertEquals(shouldForceAuthorisedSessionRelease("checkout_abandoned"), false);
+  assertEquals(
+    shouldForceAuthorisedSessionRelease(GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON),
+    false,
+  );
+});
+
+Deno.test("uncertain abandon keeps a provider authorisation and still allows force release", () => {
+  assertEquals(
+    freshAuthorisationBlocksUncertainAbandon({
+      protectFreshAuthorisation: true,
+      providerState: "AUTHORISED",
+      authorisedTotalPence: 0,
+    }),
+    true,
+  );
+  assertEquals(
+    freshAuthorisationBlocksUncertainAbandon({
+      protectFreshAuthorisation: true,
+      providerState: "PROCESSING",
+      authorisedTotalPence: 595,
+    }),
+    true,
+  );
+  assertEquals(
+    freshAuthorisationBlocksUncertainAbandon({
+      protectFreshAuthorisation: true,
+      providerState: "AUTHENTICATION_CHALLENGE",
+      authorisedTotalPence: 0,
+    }),
+    true,
+  );
+  assertEquals(
+    freshAuthorisationBlocksUncertainAbandon({
+      protectFreshAuthorisation: true,
+      providerState: "PROCESSING",
+      authorisedTotalPence: 0,
+    }),
+    false,
+  );
+  assertEquals(
+    freshAuthorisationBlocksUncertainAbandon({
+      protectFreshAuthorisation: false,
+      providerState: "AUTHORISED",
+      authorisedTotalPence: 1200,
+    }),
+    false,
+  );
 });
 
 Deno.test("sessionAgeMs uses authorised_at then created_at", () => {
@@ -60,6 +109,13 @@ Deno.test("abandon force-releases CTAP boot failures immediately", async () => {
   assertStringIncludes(src, "shouldForceAuthorisedSessionRelease");
   assertStringIncludes(src, "releaseHoldForPaymentSession");
   assertStringIncludes(src, "authorised_too_recent");
+  assertStringIncludes(src, "authorisation_appeared");
+  assertStringIncludes(src, "GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON");
+  assertStringIncludes(
+    src,
+    "protectFreshAuthorisation: !shouldForceAuthorisedSessionRelease(reason)",
+  );
+  assertStringIncludes(src, "protectFreshAuthorisation: false");
   assert(src.includes("forceRelease"));
   assertStringIncludes(src, "abandon_pending_");
   assertStringIncludes(src, "success: false");

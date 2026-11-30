@@ -14,6 +14,30 @@ export function shouldForceAuthorisedSessionRelease(reason: string): boolean {
   return FORCE_SESSION_RELEASE_REASONS.has(String(reason ?? "").trim());
 }
 
+/**
+ * Google Pay sheet recovery thought the order was still unpaid.
+ * Not a customer cancellation and not a trip-create failure.
+ * An authorisation that appears before cancel must be kept.
+ */
+export const GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON = "google_pay_sheet_unpaid_timeout";
+
+/**
+ * Uncertain abandon must not void a provider-confirmed authorisation or an
+ * issuer challenge. Explicit force-release reasons still may.
+ */
+export function freshAuthorisationBlocksUncertainAbandon(args: {
+  protectFreshAuthorisation: boolean;
+  providerState: string;
+  authorisedTotalPence: number;
+}): boolean {
+  if (!args.protectFreshAuthorisation) return false;
+  const state = String(args.providerState ?? "").trim().toUpperCase();
+  if (state === "AUTHORISED" || state === "AUTHORIZED") return true;
+  if (state.includes("AUTHENTICATION")) return true;
+  if (Math.round(Number(args.authorisedTotalPence) || 0) > 0) return true;
+  return false;
+}
+
 export function sessionAgeMs(session: Record<string, unknown> | null | undefined): number {
   if (!session) return Number.POSITIVE_INFINITY;
   const raw = session.authorised_at ?? session.created_at;

@@ -21,11 +21,14 @@ import { transitionPaymentSession } from "./paymentSessionTransitionFacade.ts";
 import {
   cancelRevolutOrder,
   retrieveRevolutOrder,
+  revolutProviderAuthorisedTotalPence,
 } from "./revolutOrders.ts";
+import { freshAuthorisationBlocksUncertainAbandon } from "./holdReleasePure.ts";
 import { resolveRevolutMerchantContext } from "./revolutMerchantContext.ts";
 import { shouldBlockPrematureScheduledSearchHoldRelease } from "./scheduledHandoverHoldLock.ts";
 export {
   FORCE_SESSION_RELEASE_REASONS,
+  GOOGLE_PAY_UNPAID_SHEET_RELEASE_REASON,
   sessionAgeMs,
   shouldForceAuthorisedSessionRelease,
   TRIPLESS_AUTHORISED_HOLD_SWEEP_MIN_AGE_MS,
@@ -276,6 +279,12 @@ export async function releaseHoldForPaymentSession(
     source: string;
     idempotencyKey: string;
     session?: Record<string, unknown> | null;
+    /**
+     * Uncertain recovery (sheet timeout, checkout abandon before payment).
+     * Re-read the provider order and do not cancel if an authorisation or
+     * issuer challenge is now present. Force-release callers omit this.
+     */
+    protectFreshAuthorisation?: boolean;
   },
 ): Promise<HoldReleaseResult> {
   const session = args.session
@@ -322,6 +331,47 @@ export async function releaseHoldForPaymentSession(
   }
 
   const sessionId = session?.id ? String(session.id) : null;
+  const protectFreshAuthorisation = args.protectFreshAuthorisation === true;
+
+  // Uncertain recovery: read the provider before taking the release claim.
+  // An authorisation or issuer challenge that landed after the client's last
+  // reconcile must not be claimed, cancelled, or left in release_pending.
+  if (protectFreshAuthorisation) {
+    try {
+      const previewMerchant = await resolveRevolutMerchantContext(supabase, "live");
+      const preview = await retrieveRevolutOrder(
+        previewMerchant.environment,
+        previewMerchant.secretKey,
+        providerOrderId,
+      );
+      if (
+        freshAuthorisationBlocksUncertainAbandon({
+          protectFreshAuthorisation: true,
+          providerState: String(preview.state ?? ""),
+          authorisedTotalPence: revolutProviderAuthorisedTotalPence(preview),
+        })
+      ) {
+        return {
+          ok: true,
+          released: false,
+          skipped: true,
+          status: "authorisation_appeared",
+          reason: "authorisation_appeared",
+        };
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        released: false,
+        skipped: false,
+        status: "failed",
+        error: message || "provider_retrieve_failed",
+      };
+    }
+  }
+
+  let claimedByThisCall = false;
 
   // MK-261105-002: FOR UPDATE claim before Revolut cancel — never void after finalize.
   if (sessionId) {
@@ -369,6 +419,7 @@ export async function releaseHoldForPaymentSession(
         error: String(claim.code ?? "claim_failed"),
       };
     }
+    claimedByThisCall = claim.code === "claimed";
   }
 
   try {
@@ -448,6 +499,31 @@ export async function releaseHoldForPaymentSession(
         return { ok: false, released: false, skipped: false, status: "local_persist_failed", error: persist.error };
       }
       return { ok: true, released: false, skipped: true, status: "released", idempotent: true };
+    }
+
+    if (
+      freshAuthorisationBlocksUncertainAbandon({
+        protectFreshAuthorisation,
+        providerState: state,
+        authorisedTotalPence: revolutProviderAuthorisedTotalPence(order),
+      })
+    ) {
+      // Drop only the claim this call took. A concurrent force-release keeps its own.
+      if (claimedByThisCall && sessionId) {
+        await supabase
+          .from("payment_sessions")
+          .update({ hold_release_state: null })
+          .eq("id", sessionId)
+          .eq("hold_release_state", "release_pending")
+          .is("trip_id", null);
+      }
+      return {
+        ok: true,
+        released: false,
+        skipped: true,
+        status: "authorisation_appeared",
+        reason: "authorisation_appeared",
+      };
     }
 
     if (!CANCELABLE_HOLD_STATES.has(state)) {
