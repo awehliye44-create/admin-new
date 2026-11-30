@@ -24,7 +24,7 @@ import {
   WAITING_EVIDENCE_UNAVAILABLE,
 } from "../_shared/waitingSegmentClock.ts";
 import {
-  persistAndDeliverCustomerTripCancelled,
+  persistCustomerTripCancelledForAsyncDeliver,
   type CustomerTripCancelNotifyActor,
 } from "../_shared/customerLifecycleNotifyDurable.ts";
 import { notifyDriverTripStopped } from "../_shared/notifyDriverTripStopped.ts";
@@ -891,16 +891,23 @@ serve(async (req) => {
       const rematchSearching =
         String(tripStatus ?? "").toLowerCase() === "searching_new_driver" ||
         String(trip.dispatch_status ?? "").toLowerCase() === "searching_new_driver";
-      scheduleEdgeBackground(async () => {
-        await persistAndDeliverCustomerTripCancelled(supabase, {
+      // Persist durable intent on commit path; provider deliver stays async.
+      const { intent, deliver } = await persistCustomerTripCancelledForAsyncDeliver(
+        supabase,
+        {
           tripId: trip_id,
           passengerId:
             typeof trip.passenger_id === "string" ? trip.passenger_id : null,
           actor,
           rematchSearching,
           source: `cancel-trip:${actor}`,
-        });
-      }, "cancel_trip_customer_cn1");
+        },
+      );
+      if (intent.ok) {
+        scheduleEdgeBackground(async () => {
+          await deliver();
+        }, "cancel_trip_customer_cn1_deliver");
+      }
     }
 
     // Response messages for apps

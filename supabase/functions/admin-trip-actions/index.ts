@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { requireAuthenticatedUser } from "../_shared/edgeAuth.ts";
-import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
+import { persistCustomerTripCancelledForAsyncDeliver } from "../_shared/customerLifecycleNotifyDurable.ts";
 import { notifyDriverTripStopped } from "../_shared/notifyDriverTripStopped.ts";
 import { scheduleEdgeBackground } from "../_shared/scheduleEdgeBackground.ts";
 import {
@@ -211,19 +211,27 @@ Deno.serve(async (req) => {
       );
     }
     if (passengerIdBefore) {
-      // CN1 durable — never void legacy notifyCustomerTripLifecycle for cancel.
-      scheduleEdgeBackground(async () => {
-        const result = await persistAndDeliverCustomerTripCancelled(supabase, {
+      // CN1 durable — persist intent on commit path; deliver async (provider).
+      const { intent, deliver } = await persistCustomerTripCancelledForAsyncDeliver(
+        supabase,
+        {
           tripId: trip_id,
           passengerId: passengerIdBefore,
           actor: "admin",
           source: "admin-trip-actions:cancel",
           rematchSearching: false,
-        });
-        if (!result.ok && result.reason !== "customer_initiated") {
-          console.warn("[admin-trip-actions] customer trip_cancelled CN1 failed", result);
-        }
-      }, "admin_trip_cancel_customer_cn1");
+        },
+      );
+      if (!intent.ok && intent.reason !== "customer_initiated") {
+        console.warn("[admin-trip-actions] customer trip_cancelled CN1 persist failed", intent);
+      } else if (intent.ok) {
+        scheduleEdgeBackground(async () => {
+          const result = await deliver();
+          if (result.status !== "sent" && result.status !== "skipped") {
+            console.warn("[admin-trip-actions] customer trip_cancelled CN1 deliver", result);
+          }
+        }, "admin_trip_cancel_customer_cn1_deliver");
+      }
     }
 
     // 4) SAME dispose path as cancel-trip — void/release current Revolut order.

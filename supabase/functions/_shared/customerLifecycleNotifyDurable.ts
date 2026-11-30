@@ -563,53 +563,77 @@ const CANCEL_COPY: Record<
   },
 };
 
+export type CustomerTripCancelNotifyInput = {
+  tripId: string;
+  passengerId: string | null | undefined;
+  actor: CustomerTripCancelNotifyActor;
+  source: string;
+  rematchSearching?: boolean | null;
+  title?: string | null;
+  body?: string | null;
+  assignmentKey?: string | null;
+  confirmedDriverId?: string | null;
+};
+
 /**
- * CN1 durable Customer trip_cancelled — replace legacy void notifyCustomerTripLifecycle.
- * Persist on the caller’s commit path; await deliver or schedule via waitUntil.
+ * CN1 cancel — persist durable intent on the authoritative commit path.
+ * Schedule `deliver` via waitUntil / scheduleEdgeBackground (provider async).
  */
-export async function persistAndDeliverCustomerTripCancelled(
+export async function persistCustomerTripCancelledForAsyncDeliver(
   supabase: SupabaseClient,
-  input: {
-    tripId: string;
-    passengerId: string | null | undefined;
-    actor: CustomerTripCancelNotifyActor;
-    source: string;
-    rematchSearching?: boolean | null;
-    title?: string | null;
-    body?: string | null;
-    assignmentKey?: string | null;
-    confirmedDriverId?: string | null;
-  },
-): Promise<
-  | { ok: true; notificationId: string; delivered: boolean }
-  | { ok: false; reason: string; notificationId?: string }
-> {
+  input: CustomerTripCancelNotifyInput,
+): Promise<{
+  intent:
+    | { ok: true; notificationId: string; mode: "new" | "existing" }
+    | { ok: false; reason: string; notificationId?: string };
+  deliver: () => Promise<DeliverLifecycleResult | { status: "skipped"; reason: string }>;
+}> {
   const tripId = String(input.tripId ?? "").trim();
   const passengerId = String(input.passengerId ?? "").trim();
   if (!tripId || !passengerId) {
-    return { ok: false, reason: "missing_ids" };
+    return {
+      intent: { ok: false, reason: "missing_ids" },
+      deliver: async () => ({ status: "skipped" as const, reason: "missing_ids" }),
+    };
   }
   const policy = shouldNotifyCustomerOfTripCancel({
     actor: input.actor,
     rematchSearching: input.rematchSearching,
   });
   if (!policy.notify) {
-    return { ok: false, reason: policy.reason };
+    return {
+      intent: { ok: false, reason: policy.reason },
+      deliver: async () => ({ status: "skipped" as const, reason: policy.reason }),
+    };
   }
   const copy = CANCEL_COPY[input.actor];
-  const { intent, deliver } = await persistCustomerLifecycleNotifyForAsyncDeliver(
+  return persistCustomerLifecycleNotifyForAsyncDeliver(supabase, {
+    kind: "trip_cancelled",
+    tripId,
+    passengerId,
+    assignmentKey: input.assignmentKey ?? input.confirmedDriverId,
+    confirmedDriverId: input.confirmedDriverId,
+    title: input.title ?? copy.title,
+    body: input.body ?? copy.body,
+    path: "/",
+    source: input.source,
+  });
+}
+
+/**
+ * CN1 durable Customer trip_cancelled — replace legacy void notifyCustomerTripLifecycle.
+ * Persist on the caller’s commit path; await deliver or schedule via waitUntil.
+ */
+export async function persistAndDeliverCustomerTripCancelled(
+  supabase: SupabaseClient,
+  input: CustomerTripCancelNotifyInput,
+): Promise<
+  | { ok: true; notificationId: string; delivered: boolean }
+  | { ok: false; reason: string; notificationId?: string }
+> {
+  const { intent, deliver } = await persistCustomerTripCancelledForAsyncDeliver(
     supabase,
-    {
-      kind: "trip_cancelled",
-      tripId,
-      passengerId,
-      assignmentKey: input.assignmentKey ?? input.confirmedDriverId,
-      confirmedDriverId: input.confirmedDriverId,
-      title: input.title ?? copy.title,
-      body: input.body ?? copy.body,
-      path: "/",
-      source: input.source,
-    },
+    input,
   );
   if (!intent.ok) {
     return { ok: false, reason: intent.reason, notificationId: intent.notificationId };

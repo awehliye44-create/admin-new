@@ -29,7 +29,7 @@ Deno.test("shouldNotifyCustomerOfTripCancel policy", async () => {
   );
 });
 
-Deno.test("cancel producers use persistAndDeliverCustomerTripCancelled", async () => {
+Deno.test("cancel producers use CN1 cancel persist helpers", async () => {
   const files = [
     "../../functions/admin-trip-actions/index.ts",
     "../../functions/admin-cancel-trip-negotiation/index.ts",
@@ -45,16 +45,32 @@ Deno.test("cancel producers use persistAndDeliverCustomerTripCancelled", async (
   ];
   for (const rel of files) {
     const src = await read(rel);
-    assertStringIncludes(
-      src,
-      "persistAndDeliverCustomerTripCancelled",
-      `${rel} must use CN1 cancel helper`,
-    );
+    const usesCn1 =
+      src.includes("persistAndDeliverCustomerTripCancelled") ||
+      src.includes("persistCustomerTripCancelledForAsyncDeliver");
+    assert(usesCn1, `${rel} must use CN1 cancel helper`);
     // No legacy void cancel notify remaining in these files.
     const legacyCancel = /notifyCustomerTripLifecycle\([\s\S]{0,180}trip_cancelled/;
     assert(
       !legacyCancel.test(src),
       `${rel} still has legacy trip_cancelled notifyCustomerTripLifecycle`,
     );
+  }
+});
+
+Deno.test("admin + cancel-trip persist cancel intent on commit path", async () => {
+  for (const rel of [
+    "../../functions/admin-trip-actions/index.ts",
+    "../../functions/cancel-trip/index.ts",
+  ]) {
+    const src = await read(rel);
+    assertStringIncludes(src, "persistCustomerTripCancelledForAsyncDeliver");
+    // Must not wrap the whole persist+deliver in background (intent lost if worker dies).
+    assert(
+      !/scheduleEdgeBackground\(\s*async\s*\(\)\s*=>\s*\{[\s\S]{0,120}persistAndDeliverCustomerTripCancelled/
+        .test(src),
+      `${rel} must not background the whole CN1 persist`,
+    );
+    assertStringIncludes(src, "cn1_deliver");
   }
 });
