@@ -21,7 +21,12 @@ import {
 export async function runCustomerApproachingNotifyPass(
   supabase: SupabaseClient,
   input: { nowMs: number; limit?: number },
-): Promise<{ scanned: number; claimed: number; delivered: number }> {
+): Promise<{
+  scanned: number;
+  claimed: number;
+  delivered: number;
+  skipReasons: Record<string, number>;
+}> {
   const limit = Math.max(1, Math.min(40, input.limit ?? 20));
   const { data: rows } = await supabase
     .from("trips")
@@ -38,12 +43,19 @@ export async function runCustomerApproachingNotifyPass(
   let scanned = 0;
   let claimed = 0;
   let delivered = 0;
+  const skipReasons: Record<string, number> = {};
+  const bumpSkip = (reason: string) => {
+    skipReasons[reason] = (skipReasons[reason] ?? 0) + 1;
+  };
   for (const trip of rows ?? []) {
     scanned += 1;
     const tripId = String(trip.id ?? "").trim();
     const passengerId = String(trip.passenger_id ?? "").trim();
     const driverId = String(trip.driver_id ?? trip.confirmed_driver_id ?? "").trim();
-    if (!tripId || !passengerId || !driverId) continue;
+    if (!tripId || !passengerId || !driverId) {
+      bumpSkip("missing_ids");
+      continue;
+    }
 
     const { data: live } = await supabase
       .from("trip_driver_live_location")
@@ -81,7 +93,10 @@ export async function runCustomerApproachingNotifyPass(
       etaFresh: eta.fresh,
       nowMs: input.nowMs,
     });
-    if (!gate.eligible) continue;
+    if (!gate.eligible) {
+      bumpSkip(gate.reason);
+      continue;
+    }
 
     const copy = driverApproachingCopy();
     const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
@@ -96,7 +111,10 @@ export async function runCustomerApproachingNotifyPass(
       source: "scheduled-dispatch:cn2_approaching",
       nowMs: input.nowMs,
     });
-    if (!intent.ok) continue;
+    if (!intent.ok) {
+      bumpSkip(`persist_${intent.reason}`);
+      continue;
+    }
     claimed += 1;
     if (intent.mode === "existing") {
       // Already claimed — reclaim will deliver if pending; do not double-send here
@@ -111,13 +129,18 @@ export async function runCustomerApproachingNotifyPass(
     });
     if (result.status === "sent") delivered += 1;
   }
-  return { scanned, claimed, delivered };
+  return { scanned, claimed, delivered, skipReasons };
 }
 
 export async function runCustomerScheduledReminder15mPass(
   supabase: SupabaseClient,
   input: { nowMs: number; limit?: number },
-): Promise<{ scanned: number; claimed: number; delivered: number }> {
+): Promise<{
+  scanned: number;
+  claimed: number;
+  delivered: number;
+  skipReasons: Record<string, number>;
+}> {
   const limit = Math.max(1, Math.min(40, input.limit ?? 20));
   const minAt = new Date(input.nowMs + 14 * 60_000).toISOString();
   const maxAt = new Date(input.nowMs + 16 * 60_000).toISOString();
@@ -137,6 +160,10 @@ export async function runCustomerScheduledReminder15mPass(
   let scanned = 0;
   let claimed = 0;
   let delivered = 0;
+  const skipReasons: Record<string, number> = {};
+  const bumpSkip = (reason: string) => {
+    skipReasons[reason] = (skipReasons[reason] ?? 0) + 1;
+  };
   const copy = scheduledReminder15mCopy();
 
   for (const trip of rows ?? []) {
@@ -148,11 +175,17 @@ export async function runCustomerScheduledReminder15mPass(
       isScheduled: trip.is_scheduled,
       nowMs: input.nowMs,
     });
-    if (!gate.eligible) continue;
+    if (!gate.eligible) {
+      bumpSkip(gate.reason);
+      continue;
+    }
 
     const tripId = String(trip.id ?? "").trim();
     const passengerId = String(trip.passenger_id ?? "").trim();
-    if (!tripId || !passengerId) continue;
+    if (!tripId || !passengerId) {
+      bumpSkip("missing_ids");
+      continue;
+    }
 
     const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
       kind: "scheduled_reminder_15m",
@@ -165,7 +198,10 @@ export async function runCustomerScheduledReminder15mPass(
       source: "scheduled-dispatch:cn3_reminder_15m",
       nowMs: input.nowMs,
     });
-    if (!intent.ok) continue;
+    if (!intent.ok) {
+      bumpSkip(`persist_${intent.reason}`);
+      continue;
+    }
     claimed += 1;
     const result = await deliverCustomerLifecycleNotify(supabase, {
       notificationId: intent.notificationId,
@@ -176,5 +212,5 @@ export async function runCustomerScheduledReminder15mPass(
     });
     if (result.status === "sent") delivered += 1;
   }
-  return { scanned, claimed, delivered };
+  return { scanned, claimed, delivered, skipReasons };
 }

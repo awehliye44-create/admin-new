@@ -251,16 +251,19 @@ async function cancelDefinitivePaymentGateBlocked(
 
   // Customer / driver notices — best-effort, idempotent keys.
   try {
-    const { notifyCustomerTripLifecycle } = await import("./customerTripLifecycleNotify.ts");
+    const { persistAndDeliverCustomerTripCancelled } = await import(
+      "./customerLifecycleNotifyDurable.ts"
+    );
     if (trip.passenger_id) {
-      await notifyCustomerTripLifecycle(supabase, {
-        passengerId: String(trip.passenger_id),
+      await persistAndDeliverCustomerTripCancelled(supabase, {
         tripId: trip.id,
-        event: "trip_cancelled",
+        passengerId: String(trip.passenger_id),
+        actor: "payment",
+        source: "paymentGateBlockedResolution",
+        rematchSearching: false,
         title: "Booking cancelled",
-        body: "Your scheduled ride was cancelled because card authorisation could not cover the journey.",
-        notificationId: `payment_gate_blocked_cancel-${trip.id}`,
-        path: "/account/rides",
+        body:
+          "Your scheduled ride was cancelled because card authorisation could not cover the journey.",
       });
     }
   } catch {

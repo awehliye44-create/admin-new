@@ -1,7 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { requireAuthenticatedUser } from "../_shared/edgeAuth.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 import { notifyDriverTripStopped } from "../_shared/notifyDriverTripStopped.ts";
+import { scheduleEdgeBackground } from "../_shared/scheduleEdgeBackground.ts";
 import {
   isDriverEligibleForCancelTripNotify,
   resolveCancelNotifyAssignedDriverId,
@@ -210,17 +211,19 @@ Deno.serve(async (req) => {
       );
     }
     if (passengerIdBefore) {
-      void notifyCustomerTripLifecycle(supabase, {
-        passengerId: passengerIdBefore,
-        tripId: trip_id,
-        event: "trip_cancelled",
-        body: "Your trip has been cancelled by ONECAB.",
-      }).catch((notifyErr) =>
-        console.warn(
-          "[admin-trip-actions] customer trip_cancelled push failed (non-fatal):",
-          notifyErr,
-        )
-      );
+      // CN1 durable — never void legacy notifyCustomerTripLifecycle for cancel.
+      scheduleEdgeBackground(async () => {
+        const result = await persistAndDeliverCustomerTripCancelled(supabase, {
+          tripId: trip_id,
+          passengerId: passengerIdBefore,
+          actor: "admin",
+          source: "admin-trip-actions:cancel",
+          rematchSearching: false,
+        });
+        if (!result.ok && result.reason !== "customer_initiated") {
+          console.warn("[admin-trip-actions] customer trip_cancelled CN1 failed", result);
+        }
+      }, "admin_trip_cancel_customer_cn1");
     }
 
     // 4) SAME dispose path as cancel-trip — void/release current Revolut order.

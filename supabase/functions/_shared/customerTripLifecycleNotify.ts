@@ -487,12 +487,15 @@ export async function expireTripWhenSearchExhaustedAndNotifyCustomer(
   }
 
   if (passengerId) {
-    await notifyCustomerTripLifecycle(supabase, {
-      passengerId,
+    const { persistAndDeliverCustomerTripCancelled } = await import(
+      "./customerLifecycleNotifyDurable.ts"
+    );
+    await persistAndDeliverCustomerTripCancelled(supabase, {
       tripId,
-      event: "trip_cancelled",
-      title: "ONECAB TRIP CANCELLED",
-      body: "No drivers were available. Your trip has ended.",
+      passengerId,
+      actor: "search_exhausted",
+      source: "expireTripWhenSearchExhaustedAndNotifyCustomer",
+      rematchSearching: false,
     });
   }
 

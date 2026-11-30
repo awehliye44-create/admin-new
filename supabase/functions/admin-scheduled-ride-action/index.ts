@@ -18,7 +18,7 @@ import { broadcastScheduledMarketplaceChanged } from "../_shared/scheduledMarket
 import { resolveScheduledDispatchConfig } from "../_shared/scheduledDispatchConfig.ts";
 import { maxBroadcastSequences } from "../_shared/dispatch-settings.ts";
 import { disposeTerminalTripPayment } from "../_shared/terminalTripPaymentDisposition.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 import { driverMayTakeAdditionalScheduledBooking } from "../_shared/scheduledCommitmentOfferGateSSOT.ts";
 import {
   checkScheduledCommissionWalletGate,
@@ -446,11 +446,12 @@ Deno.serve(async (req) => {
         const passengerId =
           typeof trip.passenger_id === "string" ? trip.passenger_id : null;
         if (passengerId) {
-          await notifyCustomerTripLifecycle(gate.supabase, {
-            passengerId,
+          await persistAndDeliverCustomerTripCancelled(gate.supabase, {
             tripId,
-            event: "trip_cancelled",
-            body: "Your trip has been cancelled by ONECAB.",
+            passengerId,
+            actor: "admin",
+            source: "admin-scheduled-ride-action:cancel",
+            rematchSearching: false,
           });
         }
       } catch (notifyErr) {

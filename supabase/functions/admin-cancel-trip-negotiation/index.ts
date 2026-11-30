@@ -3,7 +3,7 @@
  * Requires service role (invoke from trusted admin tools only).
  */
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,16 +71,15 @@ Deno.serve(async (req) => {
       status === "cancelled" ||
       status === "canceled";
     if (didCancel && passengerId) {
-      void notifyCustomerTripLifecycle(supabase, {
-        passengerId,
+      // CN1 durable — never void legacy notifyCustomerTripLifecycle for cancel.
+      void persistAndDeliverCustomerTripCancelled(supabase, {
         tripId: body.trip_id,
-        event: "trip_cancelled",
-        title: "ONECAB TRIP CANCELLED",
-        body: "Your trip has been cancelled.",
-        notificationId: `trip_cancelled-${body.trip_id}-admin_negotiation_cancel`,
+        passengerId,
+        actor: "admin",
+        source: "admin-cancel-trip-negotiation",
       }).catch((e) =>
         console.warn(
-          "[admin-cancel-trip-negotiation] customer trip_cancelled push failed:",
+          "[admin-cancel-trip-negotiation] customer trip_cancelled CN1 failed:",
           e,
         )
       );

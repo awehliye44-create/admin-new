@@ -23,7 +23,10 @@ import {
   resolveCanonicalWaitingSeconds,
   WAITING_EVIDENCE_UNAVAILABLE,
 } from "../_shared/waitingSegmentClock.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import {
+  persistAndDeliverCustomerTripCancelled,
+  type CustomerTripCancelNotifyActor,
+} from "../_shared/customerLifecycleNotifyDurable.ts";
 import { notifyDriverTripStopped } from "../_shared/notifyDriverTripStopped.ts";
 import {
   isDriverEligibleForCancelTripNotify,
@@ -871,11 +874,34 @@ serve(async (req) => {
       `[cancel-trip] Trip ${trip_id}: status=${tripStatus}, fee=${appliedFee}p, type=${feeType}, outcome=${financialOutcome}`
     );
 
-    await notifyCustomerTripLifecycle(supabase, {
-      passengerId: typeof trip.passenger_id === "string" ? trip.passenger_id : null,
-      tripId: trip_id,
-      event: "trip_cancelled",
-    });
+    {
+      const by = String(cancelled_by ?? "").toLowerCase();
+      const actor: CustomerTripCancelNotifyActor =
+        by === "rider" || by === "customer"
+          ? "customer"
+          : by === "driver"
+          ? "driver"
+          : by === "admin"
+          ? "admin"
+          : by === "system" || by === "payment"
+          ? by === "payment"
+            ? "payment"
+            : "system"
+          : "system";
+      const rematchSearching =
+        String(tripStatus ?? "").toLowerCase() === "searching_new_driver" ||
+        String(trip.dispatch_status ?? "").toLowerCase() === "searching_new_driver";
+      scheduleEdgeBackground(async () => {
+        await persistAndDeliverCustomerTripCancelled(supabase, {
+          tripId: trip_id,
+          passengerId:
+            typeof trip.passenger_id === "string" ? trip.passenger_id : null,
+          actor,
+          rematchSearching,
+          source: `cancel-trip:${actor}`,
+        });
+      }, "cancel_trip_customer_cn1");
+    }
 
     // Response messages for apps
     let riderMessage = "Trip cancelled";

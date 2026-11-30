@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { assertGlobalRebroadcastAllowed } from "../_shared/rebroadcastPolicy.ts";
 import { recordDispatchWaveSnapshot } from "../_shared/recordDispatchWaveSnapshot.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 import {
   handleCORSPreflight,
   checkRateLimit,
@@ -273,14 +273,15 @@ Deno.serve(async (req) => {
 
       // Terminal Scan & Go cancel — same Customer lifecycle WAV path (not a parallel producer).
       if (tripRow?.passenger_id) {
-        void notifyCustomerTripLifecycle(supabase, {
-          passengerId: tripRow.passenger_id,
+        void persistAndDeliverCustomerTripCancelled(supabase, {
           tripId,
-          event: "trip_cancelled",
-          title: "ONECAB TRIP CANCELLED",
+          passengerId: tripRow.passenger_id,
+          actor: "system",
+          source: "decline-offer:scan_and_go_cancel",
+          rematchSearching: false,
           body: "Your Scan & Go booking has been cancelled.",
         }).catch((e) =>
-          console.warn("[decline-offer] customer trip_cancelled push failed:", e)
+          console.warn("[decline-offer] customer trip_cancelled CN1 failed:", e)
         );
       }
 

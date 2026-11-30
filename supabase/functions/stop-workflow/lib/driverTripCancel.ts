@@ -10,7 +10,7 @@ import {
 } from "../../_shared/driverCancelRematch.ts";
 import { isTripAtPickupStatus } from "../../_shared/pickupWaiting.ts";
 import { sanitizeString } from "../../_shared/security.ts";
-import { notifyCustomerTripLifecycle } from "../../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../../_shared/customerLifecycleNotifyDurable.ts";
 import { scheduleEdgeBackground } from "../../_shared/scheduleEdgeBackground.ts";
 import {
   handleQueuedTripAfterCurrentTripFailure,
@@ -237,12 +237,14 @@ export async function executeDriverTerminalCancel(
         e,
       );
     }
-    await notifyCustomerTripLifecycle(supabase, {
-      passengerId,
+    await persistAndDeliverCustomerTripCancelled(supabase, {
       tripId,
-      event: "trip_cancelled",
+      passengerId,
+      actor: "driver",
+      source: "stop-workflow:driver_cancel",
+      rematchSearching: false,
     }).catch((e) =>
-      console.warn("[driverTripCancel] customer trip_cancelled push failed:", e)
+      console.warn("[driverTripCancel] customer trip_cancelled CN1 failed:", e)
     );
   }, "driver-terminal-cancel-post-commit");
 

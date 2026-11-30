@@ -5,7 +5,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { loadDispatchSettings } from "./dispatch-settings.ts";
-import { notifyCustomerTripLifecycle } from "./customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "./customerLifecycleNotifyDurable.ts";
 
 export type AutoDispatchInvokeBody = {
   trip_id: string;
@@ -70,12 +70,12 @@ async function notifyIfSqlDispatchExpiredTrip(
     const passengerId =
       typeof trip?.passenger_id === "string" ? trip.passenger_id : null;
     if (!passengerId) return;
-    await notifyCustomerTripLifecycle(supabase, {
-      passengerId,
+    await persistAndDeliverCustomerTripCancelled(supabase, {
       tripId,
-      event: "trip_cancelled",
-      title: "ONECAB TRIP CANCELLED",
-      body: "No drivers were available. Your trip has ended.",
+      passengerId,
+      actor: "search_exhausted",
+      source: "dispatchOrchestrator:postSqlExpire",
+      rematchSearching: false,
     });
   } catch (e) {
     console.warn(

@@ -1997,10 +1997,18 @@ Deno.serve(async (req) => {
     }
 
     // CN2 / CN3: approaching + 15-min scheduled reminder (durable, bounded).
-    let cn2Approaching: { scanned: number; claimed: number; delivered: number } | null =
-      null;
-    let cn3Reminder: { scanned: number; claimed: number; delivered: number } | null =
-      null;
+    let cn2Approaching: {
+      scanned: number;
+      claimed: number;
+      delivered: number;
+      skipReasons?: Record<string, number>;
+    } | null = null;
+    let cn3Reminder: {
+      scanned: number;
+      claimed: number;
+      delivered: number;
+      skipReasons?: Record<string, number>;
+    } | null = null;
     try {
       const {
         runCustomerApproachingNotifyPass,
@@ -2014,12 +2022,11 @@ Deno.serve(async (req) => {
         nowMs,
         limit: 20,
       });
-      if ((cn2Approaching?.claimed ?? 0) > 0 || (cn3Reminder?.claimed ?? 0) > 0) {
-        console.log("[scheduled-dispatch] CN2/CN3 notify", {
-          approaching: cn2Approaching,
-          reminder_15m: cn3Reminder,
-        });
-      }
+      // Always log scanned/claimed/delivered — zero claimed is evidence, not silence.
+      console.log("[scheduled-dispatch] CN2/CN3 notify", {
+        approaching: cn2Approaching,
+        reminder_15m: cn3Reminder,
+      });
     } catch (cnErr) {
       console.warn(
         "[scheduled-dispatch] CN2/CN3 notify pass failed:",

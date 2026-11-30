@@ -18,7 +18,7 @@ import {
 } from "./lib/tripNoShowRules.ts";
 import { isCashPayment, settleNoShowFee } from "./lib/noShowSettlement.ts";
 import { handleQueuedTripAfterCurrentTripFailure } from "../_shared/stackedRideLifecycle.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 import {
   finalizeWaitingSegmentsAtTerminal,
   resolveCanonicalWaitingSeconds,
@@ -352,15 +352,16 @@ Deno.serve(async (req) => {
         .eq("id", trip.passenger_id)
         .eq("active_trip_id", trip_id);
 
-      // Terminal no_show aliases to trip_cancelled lifecycle WAV.
-      void notifyCustomerTripLifecycle(supabase, {
-        passengerId: trip.passenger_id,
+      // Terminal no_show → CN1 durable trip_cancelled (same WAV / channel).
+      void persistAndDeliverCustomerTripCancelled(supabase, {
         tripId: trip_id,
-        event: "no_show",
+        passengerId: trip.passenger_id,
+        actor: "no_show",
+        source: "pickup-no-show",
         title: "ONECAB TRIP CANCELLED",
         body: "Your trip ended — the driver reported a no-show.",
       }).catch((e) =>
-        console.warn("[pickup-no-show] customer trip_cancelled push failed:", e)
+        console.warn("[pickup-no-show] customer trip_cancelled CN1 failed:", e)
       );
     }
 

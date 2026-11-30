@@ -270,14 +270,17 @@ async function cancelQueuedStackedTrip(
 
   const cancelled = cancelledRows?.[0];
   if (cancelled && typeof cancelled.passenger_id === "string" && cancelled.passenger_id) {
-    void notifyCustomerTripLifecycle(supabase, {
-      passengerId: cancelled.passenger_id,
+    const { persistAndDeliverCustomerTripCancelled } = await import(
+      "./customerLifecycleNotifyDurable.ts"
+    );
+    void persistAndDeliverCustomerTripCancelled(supabase, {
       tripId: queuedTripId,
-      event: "trip_cancelled",
-      title: "ONECAB TRIP CANCELLED",
-      body: "Your trip has been cancelled.",
+      passengerId: cancelled.passenger_id,
+      actor: "system",
+      source: "stackedRideLifecycle:queued_cancel",
+      rematchSearching: false,
     }).catch((e) =>
-      console.warn("[stackedRideLifecycle] queued trip_cancelled push failed:", e)
+      console.warn("[stackedRideLifecycle] queued trip_cancelled CN1 failed:", e)
     );
   }
 

@@ -6551,6 +6551,7 @@
         "npm:lucide-react@0.462",
         "npm:mapbox-gl@^3.33.0",
         "npm:next-themes@0.3",
+        "npm:pdfjs-dist@4.10.38",
         "npm:postcss@^8.5.30",
         "npm:qrcode.react@^4.2.0",
         "npm:react-day-picker@^8.10.2",

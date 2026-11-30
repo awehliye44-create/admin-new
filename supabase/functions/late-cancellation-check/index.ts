@@ -14,7 +14,7 @@ import {
   isDriverEligibleForCancelTripNotify,
   resolveCancelNotifyAssignedDriverId,
 } from "../_shared/driverCancelNotifyRecipientSSOT.ts";
-import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
+import { persistAndDeliverCustomerTripCancelled } from "../_shared/customerLifecycleNotifyDurable.ts";
 import { maybeResumeTerminalFeeSettlementAfterProviderFee } from "../_shared/terminalFeeSettlementResumptionSSOT.ts";
 import { assertServiceRole } from "../_shared/internalAuth.ts";
 import { requireAuthenticatedUser } from "../_shared/edgeAuth.ts";
@@ -164,12 +164,14 @@ Deno.serve(async (req) => {
       const passengerId =
         typeof trip.passenger_id === "string" ? trip.passenger_id : null;
       if (!passengerId) return;
-      void notifyCustomerTripLifecycle(supabase, {
-        passengerId,
+      void persistAndDeliverCustomerTripCancelled(supabase, {
         tripId: trip_id,
-        event: "trip_cancelled",
+        passengerId,
+        actor: "customer",
+        source: "late-cancellation-check",
+        rematchSearching: false,
       }).catch((e) =>
-        console.warn("[late-cancellation-check] customer trip_cancelled push failed:", e)
+        console.warn("[late-cancellation-check] customer trip_cancelled CN1 failed:", e)
       );
     };
 

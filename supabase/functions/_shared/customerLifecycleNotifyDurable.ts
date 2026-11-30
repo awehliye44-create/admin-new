@@ -497,6 +497,131 @@ export async function persistCustomerLifecycleNotifyForAsyncDeliver(
   };
 }
 
+/** Who initiated the Customer-facing cancel notify. */
+export type CustomerTripCancelNotifyActor =
+  | "admin"
+  | "driver"
+  | "customer"
+  | "system"
+  | "payment"
+  | "scheduled"
+  | "search_exhausted"
+  | "no_show";
+
+/**
+ * Policy: notify Customer of terminal cancel except when they initiated it
+ * or the trip is still rematching (searching_new_driver).
+ */
+export function shouldNotifyCustomerOfTripCancel(input: {
+  actor: CustomerTripCancelNotifyActor;
+  rematchSearching?: boolean | null;
+}): { notify: true } | { notify: false; reason: string } {
+  if (input.rematchSearching === true) {
+    return { notify: false, reason: "rematch_searching" };
+  }
+  if (input.actor === "customer") {
+    return { notify: false, reason: "customer_initiated" };
+  }
+  return { notify: true };
+}
+
+const CANCEL_COPY: Record<
+  CustomerTripCancelNotifyActor,
+  { title: string; body: string }
+> = {
+  admin: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your trip has been cancelled by ONECAB.",
+  },
+  driver: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your driver cancelled the trip. We can help you book again.",
+  },
+  customer: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your trip has been cancelled.",
+  },
+  system: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your trip has been cancelled.",
+  },
+  payment: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your trip could not continue due to a payment issue.",
+  },
+  scheduled: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your scheduled trip has been cancelled.",
+  },
+  search_exhausted: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "No drivers were available. Your trip has ended.",
+  },
+  no_show: {
+    title: "ONECAB TRIP CANCELLED",
+    body: "Your trip was ended as a no-show.",
+  },
+};
+
+/**
+ * CN1 durable Customer trip_cancelled — replace legacy void notifyCustomerTripLifecycle.
+ * Persist on the caller’s commit path; await deliver or schedule via waitUntil.
+ */
+export async function persistAndDeliverCustomerTripCancelled(
+  supabase: SupabaseClient,
+  input: {
+    tripId: string;
+    passengerId: string | null | undefined;
+    actor: CustomerTripCancelNotifyActor;
+    source: string;
+    rematchSearching?: boolean | null;
+    title?: string | null;
+    body?: string | null;
+    assignmentKey?: string | null;
+    confirmedDriverId?: string | null;
+  },
+): Promise<
+  | { ok: true; notificationId: string; delivered: boolean }
+  | { ok: false; reason: string; notificationId?: string }
+> {
+  const tripId = String(input.tripId ?? "").trim();
+  const passengerId = String(input.passengerId ?? "").trim();
+  if (!tripId || !passengerId) {
+    return { ok: false, reason: "missing_ids" };
+  }
+  const policy = shouldNotifyCustomerOfTripCancel({
+    actor: input.actor,
+    rematchSearching: input.rematchSearching,
+  });
+  if (!policy.notify) {
+    return { ok: false, reason: policy.reason };
+  }
+  const copy = CANCEL_COPY[input.actor];
+  const { intent, deliver } = await persistCustomerLifecycleNotifyForAsyncDeliver(
+    supabase,
+    {
+      kind: "trip_cancelled",
+      tripId,
+      passengerId,
+      assignmentKey: input.assignmentKey ?? input.confirmedDriverId,
+      confirmedDriverId: input.confirmedDriverId,
+      title: input.title ?? copy.title,
+      body: input.body ?? copy.body,
+      path: "/",
+      source: input.source,
+    },
+  );
+  if (!intent.ok) {
+    return { ok: false, reason: intent.reason, notificationId: intent.notificationId };
+  }
+  const result = await deliver();
+  return {
+    ok: true,
+    notificationId: intent.notificationId,
+    delivered: result.status === "sent",
+  };
+}
+
 /**
  * Durable recovery: insert missing pending intents from trip state, then
  * reclaim pending / stale sending / failed SN1 rows. Ambiguous stays terminal
