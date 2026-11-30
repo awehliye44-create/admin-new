@@ -85,6 +85,25 @@ function firstString(raw: Record<string, unknown>, keys: string[]): string | nul
 }
 
 /**
+ * UK outward+inward spacing — Wallet often returns compact "MK44PY".
+ * Non-GB left unchanged. Never invents a value.
+ */
+export function normalizeGooglePayPostcodeForRevolut(
+  postcode: string,
+  countryCode?: string | null,
+): string {
+  const trimmed = String(postcode ?? "").trim();
+  if (!trimmed) return trimmed;
+  const country = String(countryCode ?? "GB").trim().toUpperCase() || "GB";
+  if (country !== "GB" && country !== "UK") return trimmed;
+  const compact = trimmed.toUpperCase().replace(/\s+/g, "");
+  if (/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(compact)) {
+    return `${compact.slice(0, -3)} ${compact.slice(-3)}`;
+  }
+  return trimmed;
+}
+
+/**
  * Map client billing (Google Pay keys or Revolut keys) → Revolut Address.
  * Requires a genuine Wallet postcode (Revolut requirement). Country defaults to
  * GB only when Wallet omits it (ONECAB UK market); never invents postcode/street/city.
@@ -97,9 +116,12 @@ export function resolveGooglePayBillingContract(
   const street2 = firstString(b, ["street_line_2", "address2"]);
   const city = firstString(b, ["city", "locality"]);
   const region = firstString(b, ["region", "administrativeArea"]);
-  const postcode = firstString(b, ["postcode", "postalCode", "zip", "postal_code"]);
+  const postcodeRaw = firstString(b, ["postcode", "postalCode", "zip", "postal_code"]);
   const countryRaw = firstString(b, ["country_code", "countryCode", "country"]);
   const country = (countryRaw ?? "GB").toUpperCase();
+  const postcode = postcodeRaw
+    ? normalizeGooglePayPostcodeForRevolut(postcodeRaw, country)
+    : null;
 
   const field_presence = {
     street: Boolean(street),

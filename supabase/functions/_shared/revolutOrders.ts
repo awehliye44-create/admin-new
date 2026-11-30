@@ -358,17 +358,71 @@ export function inspectGooglePayPostcodeShape(postcode: string): {
 }
 
 /**
+ * UK outward+inward spacing for Revolut Address.postcode.
+ * Wallet often returns compact "MK44PY"; success-era accepts used "MK4 4PY".
+ * Non-GB codes are left unchanged. Never invents a postcode.
+ */
+export function normalizeGooglePayPostcodeForRevolut(
+  postcode: string,
+  countryCode?: string | null,
+): string {
+  const trimmed = String(postcode ?? "").trim();
+  if (!trimmed) return trimmed;
+  const country = String(countryCode ?? "GB").trim().toUpperCase() || "GB";
+  if (country !== "GB" && country !== "UK") return trimmed;
+  const compact = trimmed.toUpperCase().replace(/\s+/g, "");
+  // Standard UK domestic: 2–4 char outward + 3 char inward (e.g. M11AE, EC1A1BB, MK44PY).
+  if (/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(compact)) {
+    return `${compact.slice(0, -3)} ${compact.slice(-3)}`;
+  }
+  return trimmed;
+}
+
+/** Only forward real client IPs to Revolut — never "unknown" / garbage. */
+export function isPlausibleGooglePayClientIp(ip: string | null | undefined): boolean {
+  const value = String(ip ?? "").trim();
+  if (!value || value.toLowerCase() === "unknown") return false;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return true;
+  // Compressed IPv6 (enough to accept Edge/CDN forwarded values).
+  if (value.includes(":") && /^[0-9a-f:]+$/i.test(value)) return true;
+  return false;
+}
+
+/**
+ * RN/Supabase invokes often advertise okhttp — omit that as Revolut browser UA.
+ * Prefer a stable app identifier when the transport UA is not browser-like.
+ */
+export function resolveGooglePayBrowserUserAgent(
+  raw: string | null | undefined,
+): string | undefined {
+  const value = String(raw ?? "").trim();
+  if (!value) return "ONECAB-Customer-Android";
+  if (/^okhttp\b/i.test(value)) return "ONECAB-Customer-Android";
+  return value;
+}
+
+/**
+ * Google Pay Pay-for-order API version.
+ * Scoped to this call only — create-order / Apple Pay / card stay on
+ * REVOLUT_MERCHANT_API_VERSION. 2026-04-20 is already used for increment +
+ * payment retrieve; aligns GP pay with current Merchant payment ops without a
+ * global version bump.
+ */
+export const REVOLUT_GOOGLE_PAY_API_VERSION = "2026-04-20";
+
+/**
  * Submit encrypted Google Pay token to Revolut Pay-for-order.
  * Official: gateway=revolut, gatewayMerchantId=order token (client-side).
  * Body: payment_method.type=google_pay + token (+ cardholder_name / billing_address).
- * Never logs the token.
+ * Never logs the token. Never re-parse / re-stringify the encrypted token.
  */
 export async function payRevolutOrderWithGooglePay(
   p: PayGooglePayParams,
 ): Promise<RevolutOrderPayment> {
   const billing = p.billingAddress ?? {};
   const country = (billing.country_code ?? "GB").trim().toUpperCase() || "GB";
-  const postcode = (billing.postcode ?? "").trim();
+  const postcodeRaw = (billing.postcode ?? "").trim();
+  const postcode = normalizeGooglePayPostcodeForRevolut(postcodeRaw, country);
   // Revolut Merchant Pay-for-order requires a real postcode. Never invent
   // "000000". Do not blacklist genuine UK postcodes (e.g. SW1A 1AA).
   const postcodeCompact = postcode.toUpperCase().replace(/\s+/g, "");
@@ -403,8 +457,11 @@ export async function payRevolutOrderWithGooglePay(
   const street2 = (billing.street_line_2 ?? "").trim();
   const region = (billing.region ?? "").trim();
   const city = (billing.city ?? "").trim();
-  const clientIp = String(p.browserEnvironment?.client_ip ?? "").trim();
-  const userAgent = String(p.browserEnvironment?.user_agent ?? "").trim();
+  const clientIpRaw = String(p.browserEnvironment?.client_ip ?? "").trim();
+  const clientIp = isPlausibleGooglePayClientIp(clientIpRaw) ? clientIpRaw : "";
+  const userAgent = resolveGooglePayBrowserUserAgent(
+    p.browserEnvironment?.user_agent,
+  );
 
   // Match Revolut Android server-to-server example shape (required postcode +
   // country_code; optional lines only when Wallet supplied them).
@@ -445,6 +502,7 @@ export async function payRevolutOrderWithGooglePay(
         },
       }),
     },
+    REVOLUT_GOOGLE_PAY_API_VERSION,
   );
 }
 

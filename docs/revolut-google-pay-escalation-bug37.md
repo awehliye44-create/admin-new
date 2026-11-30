@@ -51,7 +51,27 @@ Chronology on device under test:
 
 ---
 
-## 3. Latest real failed attempt (structured evidence)
+## 3. Latest real failed attempts (structured evidence)
+
+### 2026-11-30 (Play vc64 — sheet opens; submit still rejected)
+
+| Field | Value |
+|---|---|
+| Session | `bcc234db-5489-4c73-a825-46affe5ce66f` |
+| Created (UTC) | **2026-11-30 17:57:01** |
+| Revolut order id | `6b0db8ed-7e88-a23d-9924-4e982fc90bba` |
+| ONECAB correlation id | `50f73c97-cf71-41d2-abbe-083168420bf6` |
+| Amount | 680p GBP |
+| Revolut HTTP | **400** |
+| Revolut body (sanitised) | `code=validation`, `message=postcode is empty` |
+| Classification | `GOOGLE_PAY_TOKEN_REJECTED` / `postcode_paradox=true` |
+| Our `billing_address` field_presence | `street=true`, `city=true`, `postcode=true` (len 6, digit+letter), `country=true` |
+| Token shape | ECv2 (`intermediateSigningKey`, `protocolVersion`, `signature`, `signedMessage`), `token_len=1419`, not truncated |
+| Attempt binding | `order_token_suffix=5e037ad2`, gatewayMerchantId SHA matched create-preauth snapshot |
+
+Prior same-day reject: session `3e8bf154-…` / correlation `51e512ec-…` / token_len 1424 — same paradox.
+
+### 2026-11-16 (first structured reject)
 
 | Field | Value |
 |---|---|
@@ -79,7 +99,8 @@ Chronology on device under test:
 | Auth methods | `PAN_ONLY` + `CRYPTOGRAM_3DS` |
 | Billing collection | `billingAddressRequired=true`, format `FULL` |
 | Pay-for-order | `POST /api/orders/{order_id}/payments` |
-| Merchant API version (pay / orders) | **`2024-09-01`** (`Revolut-Api-Version`) |
+| Merchant API version (orders create) | **`2024-09-01`** (`Revolut-Api-Version`) |
+| Merchant API version (Google Pay pay) | **`2026-04-20`** (scoped; same as increment / payment retrieve) |
 | `payment_method.type` | `google_pay` |
 | `environment.type` | `browser` (only documented value) |
 | Billing | Wallet FULL mapped to Revolut `billing_address`; **no** invented postcodes |

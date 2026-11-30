@@ -23,6 +23,11 @@ Deno.test("payRevolutOrderWithGooglePay passes token verbatim under payment_meth
   assert(!/googlePayToken\.slice\(/.test(src));
   assert(!/btoa\(\s*p\.googlePayToken/.test(src));
   assert(!/encodeURIComponent\(\s*p\.googlePayToken/.test(src));
+  // Scoped Merchant API version for GP pay — never re-tokenise / never invent postcodes.
+  assert(src.includes("REVOLUT_GOOGLE_PAY_API_VERSION"));
+  assert(src.includes("normalizeGooglePayPostcodeForRevolut"));
+  assert(src.includes("isPlausibleGooglePayClientIp"));
+  assert(!/postcode\s*=\s*[^;\n]*\|\|\s*"000000"/.test(src));
 });
 
 Deno.test("submit-revolut-google-pay never logs raw token or cryptogram", async () => {

@@ -150,6 +150,12 @@ Deno.test("billing contract accepts SW1A 1AA; rejects only empty/all-zero fabric
   });
   assertEquals(sw1a.ok, true);
   if (sw1a.ok) assertEquals(sw1a.billing.postcode, "SW1A 1AA");
+  const compactUk = resolveGooglePayBillingContract({
+    postcode: "MK44PY",
+    country_code: "GB",
+  });
+  assertEquals(compactUk.ok, true);
+  if (compactUk.ok) assertEquals(compactUk.billing.postcode, "MK4 4PY");
   assertEquals(isPlaceholderGooglePayPostcode("000000"), true);
   assertEquals(isPlaceholderGooglePayPostcode("SW1A 1AA"), false);
   assertEquals(isPlaceholderGooglePayPostcode("MK4 4PY"), false);
