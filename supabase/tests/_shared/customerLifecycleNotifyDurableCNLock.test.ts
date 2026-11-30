@@ -288,6 +288,20 @@ Deno.test("CN1/CN2/CN3 wiring locks", async () => {
   );
   assertStringIncludes(dispatch, "runCustomerApproachingNotifyPass");
   assertStringIncludes(dispatch, "runCustomerScheduledReminder15mPass");
+  // Always log scanned/claimed/delivered — zero claimed is evidence, not silence.
+  assertStringIncludes(dispatch, "[scheduled-dispatch] CN2/CN3 notify");
+
+  const pass = await Deno.readTextFile(
+    new URL(
+      "../../functions/scheduled-dispatch/lib/customerApproachingAndReminderPass.ts",
+      import.meta.url,
+    ),
+  );
+  assertStringIncludes(pass, "skipReasons");
+  assertStringIncludes(pass, 'kind: "driver_approaching"');
+  assertStringIncludes(pass, 'kind: "scheduled_reminder_15m"');
+  assertStringIncludes(pass, "persistCustomerLifecycleNotifyIntent");
+  assertStringIncludes(pass, "deliverCustomerLifecycleNotify");
 
   const durable = await Deno.readTextFile(
     new URL(
@@ -296,6 +310,54 @@ Deno.test("CN1/CN2/CN3 wiring locks", async () => {
     ),
   );
   assertStringIncludes(durable, "cn1_reconcile_missing_live_lifecycle_intents");
+});
+
+Deno.test("CN3 fixture: qualifying booking yields durable reminder id", () => {
+  const now = Date.parse("2026-11-30T18:00:00Z");
+  const scheduledAt = new Date(now + 15 * 60_000).toISOString();
+  const gate = decideScheduledReminder15mEligibility({
+    status: "scheduled",
+    scheduledStatus: "confirmed",
+    scheduledAt,
+    isScheduled: true,
+    nowMs: now,
+  });
+  assertEquals(gate.eligible, true);
+  const notificationId = buildSn1NotificationId(
+    "scheduled_reminder_15m",
+    TRIP,
+  );
+  assertEquals(notificationId, `cn1:scheduled_reminder_15m:${TRIP}`);
+  assertEquals(
+    decideLifecycleIntentPersist({ existing: null }).action,
+    "insert_pending",
+  );
+});
+
+Deno.test("CN2 fixture: qualifying en_route yields approaching id once", () => {
+  const gate = decideDriverApproachingEligibility({
+    tripStatus: "en_route_to_pickup",
+    driverLat: 51.5,
+    driverLng: -0.12,
+    pickupLat: 51.502,
+    pickupLng: -0.12,
+    gpsAgeMs: 5_000,
+    etaMinutes: 1,
+    etaFresh: true,
+  });
+  assertEquals(gate.eligible, true);
+  const notificationId = buildSn1NotificationId("driver_approaching", TRIP, {
+    assignmentKey: DRIVER,
+  });
+  assertEquals(
+    notificationId,
+    `cn1:driver_approaching:${TRIP}:${DRIVER}`,
+  );
+  assertEquals(approachingEventAlreadyClaimed(true), true);
+  assertEquals(
+    decideLifecycleIntentPersist({ existing: { status: "sent" } }).action,
+    "already_durable",
+  );
 });
 
 Deno.test("CN1 complete tip-window PENDING runs in parallel with settlement stamp", async () => {
