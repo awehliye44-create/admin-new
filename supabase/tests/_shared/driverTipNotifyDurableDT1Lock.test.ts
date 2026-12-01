@@ -144,6 +144,17 @@ Deno.test("DT1 wiring: send-driver-notification + settlement kick + reclaim", as
   assertStringIncludes(send, "isDriverTipReceived");
   assertStringIncludes(send, '"interruption-level": "time-sensitive"');
   assertStringIncludes(send, 'priority: "HIGH"');
+  // Tip must not share trip_updates (trip_cancelled.wav) — dedicated tips channel.
+  assertStringIncludes(send, 'channel_id: "onecab_driver_tips_v1"');
+  const tipBlockStart = send.indexOf("} else if (isDriverTipReceived) {");
+  const tipBlockEnd = send.indexOf(
+    "} else if (isRideStop || isJitLocationReadiness) {",
+    tipBlockStart,
+  );
+  assertEquals(tipBlockStart > 0 && tipBlockEnd > tipBlockStart, true);
+  const tipAndroid = send.slice(tipBlockStart, tipBlockEnd);
+  assertStringIncludes(tipAndroid, "onecab_driver_tips_v1");
+  assertEquals(tipAndroid.includes("onecab_driver_trip_updates_v1"), false);
 
   const settle = await Deno.readTextFile(
     new URL(

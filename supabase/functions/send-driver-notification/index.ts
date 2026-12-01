@@ -679,6 +679,7 @@ Deno.serve(async (req) => {
             };
           } else if (isDriverTipReceived) {
             // DT1 — tip heads-up: HIGH priority tray → Wallet tip entry.
+            // Dedicated tips channel — never share trip-updates (cancel WAV).
             message.notification = {
               title: sanitizedTitle,
               body: sanitizedBody,
@@ -688,14 +689,14 @@ Deno.serve(async (req) => {
               type: "driver_tip_received",
               title: sanitizedTitle,
               body: sanitizedBody,
-              channel_id: "onecab_driver_trip_updates_v1",
+              channel_id: "onecab_driver_tips_v1",
             };
             message.android = {
               priority: "HIGH",
               ttl: "120s",
               direct_boot_ok: true,
               notification: {
-                channel_id: "onecab_driver_trip_updates_v1",
+                channel_id: "onecab_driver_tips_v1",
                 sound: "default",
                 default_vibrate_timings: true,
               },
