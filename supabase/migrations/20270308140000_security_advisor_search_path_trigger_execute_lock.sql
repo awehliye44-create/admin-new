@@ -27,15 +27,27 @@ ALTER FUNCTION public._admin_page_table_allowed(text, text)
 ALTER FUNCTION public.payment_financial_events_sanitize_detail()
   SET search_path TO pg_catalog;
 
-ALTER FUNCTION public.resolve_pickup_no_show_eligibility(
-  timestamp with time zone,
-  timestamp with time zone,
-  boolean,
-  integer,
-  integer,
-  boolean,
-  timestamp with time zone
-) SET search_path TO pg_catalog;
+-- CI pg_harness baseline (through 20270222140000) omits this helper even though
+-- 20261120214810 created it before the cut — guard so ALTER does not abort bootstrap.
+DO $pin_no_show$
+BEGIN
+  IF to_regprocedure(
+    'public.resolve_pickup_no_show_eligibility(timestamp with time zone, timestamp with time zone, boolean, integer, integer, boolean, timestamp with time zone)'
+  ) IS NOT NULL THEN
+    EXECUTE $q$
+      ALTER FUNCTION public.resolve_pickup_no_show_eligibility(
+        timestamp with time zone,
+        timestamp with time zone,
+        boolean,
+        integer,
+        integer,
+        boolean,
+        timestamp with time zone
+      ) SET search_path TO pg_catalog
+    $q$;
+  END IF;
+END
+$pin_no_show$;
 
 ALTER FUNCTION public.resolve_stacked_active_remaining_minutes(
   timestamp with time zone,
