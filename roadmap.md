@@ -1,5 +1,7 @@
 # Roadmap — Roles & Permissions
 
+- [x] Add Driver List and Vehicle List sidebar badges for pending document and vehicle submissions using existing page-authorized reads; tests and live query filters verified. Signed-in screen check unavailable for user-managed Supabase.
+
 - [x] Stage 1 verification and publish
 - [ ] Stage 1 live check by Owner (manual, by user)
 - [x] Stage 2 read-only audit (docs/stage2-permissions-audit.md)

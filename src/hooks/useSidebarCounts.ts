@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { adminSidebarBadgeCountsRpc } from '@/lib/adminPageGatedData';
-import { isAdminPageLiveActive, subscribeAdminPageLiveActive } from '@/lib/adminPageVisibility';
+import { isAdminPageLiveActive } from '@/lib/adminPageVisibility';
+import { fetchFleetSidebarSubmissionCounts } from '@/lib/fleetSidebarSubmissionCounts';
+import { useStaffProfile } from '@/hooks/useStaffProfile';
+import { toast } from 'sonner';
 
 
 export interface SidebarCounts {
@@ -12,6 +15,8 @@ export interface SidebarCounts {
   pendingAccountRequests: number;
   pendingDrivers: number;
   pendingVehicleChanges: number;
+  pendingDriverDocuments: number;
+  pendingVehicles: number;
 }
 
 const CACHE_KEY = 'sidebar-counts-cache';
@@ -33,6 +38,8 @@ const defaultCounts: SidebarCounts = {
   pendingAccountRequests: 0,
   pendingDrivers: 0,
   pendingVehicleChanges: 0,
+  pendingDriverDocuments: 0,
+  pendingVehicles: 0,
 };
 
 /** One in-flight fetch shared by all hook instances. Realtime removed — polling only. */
@@ -53,31 +60,36 @@ function notifyLoading(loading: boolean) {
   loadingListeners.forEach((listener) => listener(loading));
 }
 
-async function fetchSidebarCountsOnce(skipCache = false): Promise<SidebarCounts> {
+async function fetchSidebarCountsOnce(canAccessPage: (page: string) => boolean, skipCache = false): Promise<SidebarCounts> {
   if (fetchInFlight) return fetchInFlight;
 
-  fetchInFlight = (async () => {
-    if (!skipCache) {
-      try {
-        const cached = localStorage.getItem(CACHE_KEY);
-        if (cached) {
-          const parsed: CachedCounts = JSON.parse(cached);
-          if (Date.now() - parsed.timestamp < CACHE_TTL_MS) {
-            notifyCounts(parsed.data);
-            notifyLoading(false);
-            return parsed.data;
-          }
+  if (!skipCache) {
+    try {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const parsed: CachedCounts = JSON.parse(cached);
+        if (Date.now() - parsed.timestamp < CACHE_TTL_MS) {
+          const cachedCounts = { ...defaultCounts, ...parsed.data };
+          notifyCounts(cachedCounts);
+          notifyLoading(false);
+          return cachedCounts;
         }
-      } catch {
-        // Ignore cache errors
       }
+    } catch {
+      // Ignore cache errors
     }
+  }
 
+  fetchInFlight = (async () => {
     notifyLoading(true);
 
     try {
       // Page-gated RPC: each badge is zero unless the caller has that page grant.
-      const newCounts: SidebarCounts = await adminSidebarBadgeCountsRpc();
+      const [baseCounts, fleetCounts] = await Promise.all([
+        adminSidebarBadgeCountsRpc(),
+        fetchFleetSidebarSubmissionCounts(canAccessPage),
+      ]);
+      const newCounts: SidebarCounts = { ...baseCounts, ...fleetCounts };
 
       localStorage.setItem(CACHE_KEY, JSON.stringify({
         data: newCounts,
@@ -87,6 +99,7 @@ async function fetchSidebarCountsOnce(skipCache = false): Promise<SidebarCounts>
       return newCounts;
     } catch (error) {
       console.error('Error fetching sidebar counts:', error);
+      toast.error('Sidebar review counts could not be refreshed. Please refresh the page to retry.', { id: 'sidebar-counts-error' });
       return sharedCounts;
     } finally {
       notifyLoading(false);
@@ -102,6 +115,7 @@ async function fetchSidebarCountsOnce(skipCache = false): Promise<SidebarCounts>
 // approximate operational hints, refreshed via polling + focus/visibility events.
 
 export function useSidebarCounts() {
+  const { canAccessPage } = useStaffProfile();
   const [counts, setCounts] = useState<SidebarCounts>(sharedCounts);
   const [isLoading, setIsLoading] = useState(sharedLoading);
 
@@ -114,21 +128,21 @@ export function useSidebarCounts() {
     };
   }, []);
 
-  const refresh = useCallback(() => fetchSidebarCountsOnce(true), []);
+  const refresh = useCallback(() => fetchSidebarCountsOnce(canAccessPage, true), [canAccessPage]);
 
   useEffect(() => {
-    void fetchSidebarCountsOnce();
+    void fetchSidebarCountsOnce(canAccessPage);
 
     const refreshIfLive = () => {
       if (!isAdminPageLiveActive()) return;
-      void fetchSidebarCountsOnce(true);
+      void fetchSidebarCountsOnce(canAccessPage, true);
     };
 
     const interval = window.setInterval(refreshIfLive, POLL_INTERVAL_MS);
 
     const onVisible = () => {
       if (isAdminPageLiveActive()) {
-        void fetchSidebarCountsOnce(true);
+        void fetchSidebarCountsOnce(canAccessPage, true);
       }
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -137,16 +151,16 @@ export function useSidebarCounts() {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [canAccessPage]);
 
   useEffect(() => {
     const handleFocus = () => {
       if (!isAdminPageLiveActive()) return;
-      void fetchSidebarCountsOnce(true);
+      void fetchSidebarCountsOnce(canAccessPage, true);
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
-  }, []);
+  }, [canAccessPage]);
 
 
   return { counts, isLoading, refresh };
