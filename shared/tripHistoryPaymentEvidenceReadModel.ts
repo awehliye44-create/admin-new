@@ -6,6 +6,8 @@
  */
 
 import type { AdminTripPaymentDispositionRead } from "./adminTripPaymentDispositionSSOT.ts";
+import { resolveDiscountPence, type TripFareRow } from "../supabase/functions/_shared/tripFareSSOT.ts";
+import { buildCanonicalTripEconomicsRead, type TripEconomicsStampInput } from "./paymentSessionsCanonicalReadAdapterSSOT.ts";
 import {
   buildCustomerShortfallEvidence,
   CUSTOMER_PAYABLE_SOURCE,
@@ -22,7 +24,7 @@ import {
   type TripHistoryPaymentLayerTrip,
 } from "../supabase/functions/admin-get-trip-payment-state/lib/tripHistoryPaymentLayersSSOT.ts";
 
-export type TripHistoryPaymentEvidenceTrip = TripHistoryPaymentLayerTrip & {
+export type TripHistoryPaymentEvidenceTrip = TripHistoryPaymentLayerTrip & TripFareRow & TripEconomicsStampInput & {
   financial_model?: string | null;
   payment_method?: string | null;
   offer_discount_pence?: number | null;
@@ -58,6 +60,7 @@ export type BuildTripHistoryPaymentEvidenceArgs = {
 export type TripHistoryPaymentEvidenceReadModel = {
   customer_discounted_payable_pence: number;
   promotion_discount_pence: number;
+  waiting_charge_pence: number;
   verified_captured_pence: number;
   net_verified_captured_pence: number;
   refunded_pence: number;
@@ -107,20 +110,9 @@ export function sessionsFromTripPaymentDisposition(
 export function resolveTripHistoryPromotionDiscountPence(
   trip: TripHistoryPaymentEvidenceTrip,
 ): number {
-  const explicit = Math.max(
-    positivePence(trip.offer_discount_pence),
-    positivePence(trip.voucher_discount_pence),
-    positivePence(trip.discount_pence),
-  );
-  if (explicit > 0) return explicit;
-
-  const gross = Math.max(
-    positivePence(trip.gross_fare_pence),
-    positivePence(trip.final_fare_pence),
-  );
-  const discounted = positivePence(trip.final_customer_fare_pence);
-  if (gross > discounted && discounted > 0) return gross - discounted;
-  return 0;
+  // A difference between fare totals can be waiting or another charge, not a discount.
+  // Only the persisted discount components establish that a promotion was applied.
+  return resolveDiscountPence(trip);
 }
 
 export function buildTripHistoryPaymentEvidenceReadModel(
@@ -208,6 +200,7 @@ export function buildTripHistoryPaymentEvidenceReadModel(
   return {
     customer_discounted_payable_pence,
     promotion_discount_pence,
+    waiting_charge_pence: buildCanonicalTripEconomicsRead(args.trip).waiting_total_pence ?? 0,
     verified_captured_pence,
     net_verified_captured_pence,
     refunded_pence,

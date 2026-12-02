@@ -3,6 +3,43 @@ import { buildTripHistoryPaymentEvidenceReadModel } from '../../../shared/tripHi
 import { TRIP_SHORTFALL_RECAPTURE_UI_STATE } from '../../../shared/tripHistoryShortfallRecaptureSSOT';
 
 describe('tripHistoryPaymentEvidenceReadModel', () => {
+  it('MK-261128-003: the 8p waiting charge is not a promotion', () => {
+    const model = buildTripHistoryPaymentEvidenceReadModel({
+      trip: {
+        status: 'completed',
+        gross_fare_pence: 3095,
+        final_fare_pence: 3095,
+        final_customer_fare_pence: 3087,
+        waiting_charge_pence: 8,
+        pickup_waiting_charge_pence: 8,
+        total_waiting_charge_pence: 8,
+        stop_waiting_charge_pence: 0,
+        discount_pence: 0,
+        offer_discount_pence: 0,
+        voucher_discount_pence: 0,
+        capture_amount_pence: 3095,
+      },
+    });
+    expect(model.promotion_discount_pence).toBe(0);
+    expect(model.waiting_charge_pence).toBe(8);
+    expect(model.verified_captured_pence).toBe(3095);
+  });
+
+  it('keeps actual promotions separate from pickup and stop waiting', () => {
+    const model = buildTripHistoryPaymentEvidenceReadModel({
+      trip: {
+        final_customer_fare_pence: 595,
+        final_fare_pence: 627,
+        offer_discount_pence: 24,
+        pickup_waiting_charge_pence: 8,
+        stop_waiting_charge_pence: 24,
+        total_waiting_charge_pence: 32,
+      },
+    });
+    expect(model.promotion_discount_pence).toBe(24);
+    expect(model.waiting_charge_pence).toBe(32);
+  });
+
   it('promoted trip: captured £5.95 vs gross £6.19 — no shortfall, no recapture', () => {
     const model = buildTripHistoryPaymentEvidenceReadModel({
       trip: {

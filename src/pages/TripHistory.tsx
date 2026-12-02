@@ -1621,6 +1621,7 @@ export default function TripHistory() {
                            const captured = evidence.net_verified_captured_pence;
                            const payable = evidence.customer_discounted_payable_pence;
                            const discount = evidence.promotion_discount_pence;
+                           const waiting = evidence.waiting_charge_pence;
                            const shown = captured > 0 ? captured : payable;
                            const refunded = getTripProviderRefundedPence(trip);
                            const chips = buildTipAirportChips({
@@ -1628,7 +1629,7 @@ export default function TripHistory() {
                              airportPence: resolveTripAirportPence(trip),
                              currency: ccy,
                            });
-                           if (shown <= 0 && chips.length === 0) {
+                           if (shown <= 0 && chips.length === 0 && waiting <= 0 && discount <= 0) {
                              return <span className="text-muted-foreground">—</span>;
                            }
                            return (
@@ -1652,6 +1653,11 @@ export default function TripHistory() {
                                    ))}
                                  </div>
                                ) : null}
+                               {waiting > 0 && (
+                                 <span className="text-[10px] text-muted-foreground font-normal">
+                                   Waiting +{sym}{(waiting / 100).toFixed(2)}
+                                 </span>
+                               )}
                                {discount > 0 && (
                                  <span className="text-[10px] text-emerald-600 font-normal">
                                    Promotion −{sym}{(discount / 100).toFixed(2)}
