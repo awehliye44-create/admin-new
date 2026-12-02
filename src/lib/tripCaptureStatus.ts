@@ -6,6 +6,7 @@
  */
 
 import { resolveDiscountPenceFromTrip, resolveTripDisplayFare } from '@/lib/fareDisplaySSOT';
+import { isAdminNoShowTrip } from '../../shared/adminTripNoShowClassification';
 import {
   resolveTripHistoryTerminalOutcomeKind,
 } from '../../shared/tripHistoryTerminalOutcomeDisplaySSOT';
@@ -190,6 +191,16 @@ export function getTripDriverNetPence(trip: TripCaptureFields): number | null {
 
 export function getTripSettlementBreakdown(trip: TripCaptureFields): TripSettlementBreakdown {
   const totalSettlementPence = getTripSettlementFarePence(trip);
+  if (isAdminNoShowTrip(trip)) {
+    return {
+      baseFarePence: trip.no_show_charge_pence ?? totalSettlementPence,
+      waitingPence: 0,
+      extrasPence: 0,
+      tipPence: 0,
+      totalSettlementPence,
+      showBreakdown: false,
+    };
+  }
   const tipPence = getTripTipPence(trip);
   const fb = trip.fare_breakdown as Record<string, number> | null;
   const waitingPence =

@@ -166,6 +166,21 @@ describe('tripCaptureStatus — mismatch gating', () => {
 });
 
 describe('tripCaptureStatus — Trip History finance SSOT', () => {
+  it('no-show payment breakdown excludes residual waiting charges and keeps recorded settlement', () => {
+    const breakdown = getTripSettlementBreakdown({
+      status: 'no_show',
+      no_show_charge_pence: 500,
+      payment_captured_pence: 500,
+      final_fare_pence: 580,
+      total_waiting_charge_pence: 80,
+      pickup_waiting_charge_pence: 80,
+    });
+    expect(breakdown.baseFarePence).toBe(500);
+    expect(breakdown.waitingPence).toBe(0);
+    expect(breakdown.extrasPence).toBe(0);
+    expect(breakdown.totalSettlementPence).toBe(580);
+  });
+
   it('card captured: uses captured_amount_pence not legacy final_customer_fare_pence (MK-260615-006 class)', () => {
     const trip: TripCaptureFields = {
       payment_method: 'card',

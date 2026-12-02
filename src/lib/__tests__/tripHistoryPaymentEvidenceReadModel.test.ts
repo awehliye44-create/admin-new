@@ -3,6 +3,29 @@ import { buildTripHistoryPaymentEvidenceReadModel } from '../../../shared/tripHi
 import { TRIP_SHORTFALL_RECAPTURE_UI_STATE } from '../../../shared/tripHistoryShortfallRecaptureSSOT';
 
 describe('tripHistoryPaymentEvidenceReadModel', () => {
+  it.each([
+    { status: 'no_show' },
+    { status: 'cancelled', financial_outcome: 'NO_SHOW' },
+    { status: 'cancelled', payment_status: 'no_show_captured' },
+  ])('no-show displays only its fixed fare without waiting charges: %j', (outcome) => {
+    const model = buildTripHistoryPaymentEvidenceReadModel({
+      trip: {
+        ...outcome,
+        no_show_charge_pence: 500,
+        final_customer_fare_pence: 500,
+        final_fare_pence: 500,
+        capture_amount_pence: 500,
+        waiting_charge_pence: 80,
+        pickup_waiting_charge_pence: 80,
+        stop_waiting_charge_pence: 0,
+        total_waiting_charge_pence: 80,
+      },
+    });
+    expect(model.waiting_charge_pence).toBe(0);
+    expect(model.customer_discounted_payable_pence).toBe(500);
+    expect(model.verified_captured_pence).toBe(500);
+  });
+
   it('MK-261128-003: the 8p waiting charge is not a promotion', () => {
     const model = buildTripHistoryPaymentEvidenceReadModel({
       trip: {

@@ -4,6 +4,7 @@ import {
   resolveRevolutOrderIdFromTrip,
 } from "../_shared/revolutPreauthReleaseSSOT.ts";
 import { assertCronOrServiceRoleAuth } from "../_shared/cronEdgeAuth.ts";
+import { rejectsNoShowWaitingCharge } from "./lib/noShowWaitingChargePolicy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,7 +97,7 @@ Deno.serve(async (req) => {
     const { data: trip, error: tripErr } = await supabase
       .from("trips")
       .select(
-        "id, passenger_id, service_area_id, vehicle_type_id, currency_code, arrived_at, created_at, scheduled_at, payment_method, payment_provider, provider_order_id, status, financial_model",
+        "id, passenger_id, service_area_id, vehicle_type_id, currency_code, arrived_at, created_at, scheduled_at, payment_method, payment_provider, provider_order_id, status, financial_model, financial_outcome, no_show_charge_pence",
       )
       .eq("id", trip_id)
       .single();
@@ -104,6 +105,18 @@ Deno.serve(async (req) => {
     if (tripErr || !trip) {
       return new Response(JSON.stringify({ error: "Trip not found" }), {
         status: 404,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (rejectsNoShowWaitingCharge(fee_type, trip)) {
+      return new Response(JSON.stringify({
+        success: false,
+        error: "No-show trips use only the fixed no-show fee; waiting charges do not apply.",
+        error_code: "NO_SHOW_WAITING_CHARGE_NOT_APPLICABLE",
+        retry_allowed: false,
+      }), {
+        status: 409,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

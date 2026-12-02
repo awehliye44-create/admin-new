@@ -1,5 +1,7 @@
 # Roadmap — Roles & Permissions
 
+- [x] Exclude waiting-charge labels from no-show Trip History list/details, payment details and reconciliation; deploy lifecycle-fee guard; 43 focused tests pass. Recorded payments unchanged; signed-in screen verification unavailable for user-managed Supabase.
+
 - [x] Correct MK-261128-003 waiting charge mislabelled as a promotion using shared display evidence; preserve recorded fares and payments.
 
 - [x] Add Driver List and Vehicle List sidebar badges for pending document and vehicle submissions using existing page-authorized reads; tests and live query filters verified. Signed-in screen check unavailable for user-managed Supabase.

@@ -35,6 +35,7 @@ import { Download, FileSpreadsheet, Printer, Search } from 'lucide-react';
 import { reconciliationBadgeVariant } from '@/lib/financeTripReconciliationBadge';
 import { isDriverCreditExceptionHealth } from '../../../shared/driverCreditMonitoringSSOT';
 import { resolveTripReconciliationDisplayStatus } from '../../../shared/frIssuesSSOT';
+import { isAdminNoShowTrip } from '../../../shared/adminTripNoShowClassification';
 
 function tripStatusVariant(status: ReturnType<typeof resolveTripReconciliationDisplayStatus>): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'Reconciled') return 'default';
@@ -438,7 +439,7 @@ export function FinancialReconciliationTripsTab({
                           {row.capture_classification ? (
                             <p className="text-[10px] text-muted-foreground">{row.capture_classification}</p>
                           ) : null}
-                          {(row.capture_breakdown?.pickup_waiting_charge_pence
+                          {!isAdminNoShowTrip({ ...row, status: row.trip_status }) && (row.capture_breakdown?.pickup_waiting_charge_pence
                             ?? row.pickup_waiting_charge_pence
                             ?? 0) > 0 ? (
                             <p className="text-[10px] text-muted-foreground mt-0.5 max-w-[160px]">

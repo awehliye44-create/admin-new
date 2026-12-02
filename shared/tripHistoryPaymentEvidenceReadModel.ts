@@ -6,6 +6,7 @@
  */
 
 import type { AdminTripPaymentDispositionRead } from "./adminTripPaymentDispositionSSOT.ts";
+import { isAdminNoShowTrip } from "./adminTripNoShowClassification.ts";
 import { resolveDiscountPence, type TripFareRow } from "../supabase/functions/_shared/tripFareSSOT.ts";
 import { buildCanonicalTripEconomicsRead, type TripEconomicsStampInput } from "./paymentSessionsCanonicalReadAdapterSSOT.ts";
 import {
@@ -200,7 +201,9 @@ export function buildTripHistoryPaymentEvidenceReadModel(
   return {
     customer_discounted_payable_pence,
     promotion_discount_pence,
-    waiting_charge_pence: buildCanonicalTripEconomicsRead(args.trip).waiting_total_pence ?? 0,
+    waiting_charge_pence: isAdminNoShowTrip({ ...args.trip, status: args.tripStatus ?? args.trip.status })
+      ? 0
+      : buildCanonicalTripEconomicsRead(args.trip).waiting_total_pence ?? 0,
     verified_captured_pence,
     net_verified_captured_pence,
     refunded_pence,

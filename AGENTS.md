@@ -1,6 +1,8 @@
 # Architecture rules
 
-- Trip History promotion labels use persisted discount components through `resolveDiscountPence`; waiting labels use canonical trip economics. Why: fare-total differences can be waiting charges, not promotions, and presentation must not invent discounts.
+- Trip History promotion labels use persisted discount components through `resolveDiscountPence`; waiting labels use canonical trip economics only for trips not classified by `isAdminNoShowTrip`. Why: fare-total differences must not invent discounts, and residual waiting fields must not imply an applied no-show charge.
+
+- Lifecycle fee capture checks `charge-lifecycle-fee/lib/noShowWaitingChargePolicy.ts` before provider calls, while admin fare breakdowns use `isAdminNoShowTrip` to suppress residual waiting fields. Why: alternate charging and display paths must enforce terminal no-show semantics without rewriting settled evidence.
 
 - Fleet sidebar submission badges use the existing page-gated admin reads and shared sidebar polling, counting current pending uploads and non-archived pending vehicles only for non-deleted drivers. Why: new submissions must appear without widening access or subscribing to every fleet row change.
 

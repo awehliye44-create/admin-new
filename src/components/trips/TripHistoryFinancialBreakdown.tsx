@@ -15,8 +15,9 @@ import {
   sumKnownEntitlementComponentsPence,
 } from '@/lib/adminFareComponentDisplay';
 import { buildCanonicalTripEconomicsRead } from '../../../shared/paymentSessionsCanonicalReadAdapterSSOT';
+import { isAdminNoShowTrip, type AdminTripClassificationRow } from '../../../shared/adminTripNoShowClassification';
 
-export type TripHistoryFinancialBreakdownTrip = {
+export type TripHistoryFinancialBreakdownTrip = AdminTripClassificationRow & {
   tip_pence?: number | null;
   tip_amount_pence?: number | null;
   airport_charge_pence?: number | null;
@@ -102,9 +103,11 @@ export function TripHistoryFinancialBreakdown({
   currencyCode?: string;
 }) {
   const eco = buildCanonicalTripEconomicsRead(trip);
+  const isNoShow = isAdminNoShowTrip(trip);
   const tipPence = resolveTripTipPence(trip);
   const airportPence = resolveTripAirportPence(trip);
-  const farePence = nullableStoredPence(eco.final_customer_payable_pence)
+  const farePence = (isNoShow ? nullableStoredPence(trip.no_show_charge_pence) : null)
+    ?? nullableStoredPence(eco.final_customer_payable_pence)
     ?? nullableStoredPence(eco.final_fare_pence);
   const model = String(trip.financial_model ?? '').toUpperCase();
   const isDriverCollected = model.includes('DRIVER_COLLECTED');
@@ -142,13 +145,13 @@ export function TripHistoryFinancialBreakdown({
           ) : (
             <Field label="Airport charge" value="Unknown" />
           )}
-          {showPositiveRow(eco.pickup_waiting_pence) ? (
+          {!isNoShow && showPositiveRow(eco.pickup_waiting_pence) ? (
             <Field
               label="Pickup waiting"
               value={formatStoredPenceOrUnknown(eco.pickup_waiting_pence, currencyCode)}
             />
           ) : null}
-          {showPositiveRow(eco.stop_waiting_pence) ? (
+          {!isNoShow && showPositiveRow(eco.stop_waiting_pence) ? (
             <Field
               label="Stop waiting"
               value={formatStoredPenceOrUnknown(eco.stop_waiting_pence, currencyCode)}
