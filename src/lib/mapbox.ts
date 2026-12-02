@@ -53,7 +53,7 @@ async function fetchMapboxTokenFromEdge(): Promise<string> {
           apikey: anonKey,
           Authorization: `Bearer ${anonKey}`,
         },
-        body: JSON.stringify({ platform: 'web' }),
+        body: JSON.stringify({ platform: 'web', workflow: 'admin_web_map' }),
       });
       const payload = (await response.json().catch(() => null)) as {
         token?: string;
@@ -77,7 +77,7 @@ async function fetchMapboxTokenFromEdge(): Promise<string> {
   }
 
   const { data, error } = await supabase.functions.invoke('get-mapbox-token', {
-    body: { platform: 'web' },
+    body: { platform: 'web', workflow: 'admin_web_map' },
   });
   if (error) {
     throw new Error(error.message || 'Failed to fetch Mapbox token');
