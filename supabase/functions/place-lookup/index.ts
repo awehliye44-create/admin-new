@@ -156,23 +156,6 @@ interface ServiceAreaBias {
 const SERVICE_AREA_BIAS_CACHE_TTL_MS = 5 * 60_000;
 const serviceAreaBiasCache = new Map<string, { bias: ServiceAreaBias | null; expiresAt: number }>();
 
-/** Short-TTL reverse fan-out cache — collapses duplicate nearby/category/v6 calls. */
-const REVERSE_FANOUT_CACHE_TTL_MS = 60_000;
-type ReverseFanoutSnapshot = {
-  nearbyPlaces: Awaited<ReturnType<typeof fetchNearbyBookablePlaces>>;
-  categoryPlaces: Awaited<ReturnType<typeof fetchNearbyCategoryPois>>;
-  v6Snapshot: Awaited<ReturnType<typeof fetchV6ReverseSnapshot>>;
-};
-const reverseFanoutCache = new Map<
-  string,
-  { snapshot: ReverseFanoutSnapshot; expiresAt: number }
->();
-
-function reverseFanoutCacheKey(lat: number, lng: number, country: string): string {
-  // ~110 m grid — enough to absorb GPS jitter without stale street labels.
-  return `${lat.toFixed(3)}:${lng.toFixed(3)}:${country || ""}`;
-}
-
 async function fetchServiceAreaBias(
   serviceAreaId: string,
   // Supabase's edge-client fluent query type is hard to express across esm.sh/Deno versions.
@@ -865,44 +848,20 @@ serve(async (req) => {
     });
 
     // ---------- Reverse geocode ----------
+    // No result cache: Mapbox temporary geocoding/Search results must not be
+    // stored (ToS). Use permanent=true only if product explicitly bills for it.
     if (reverseGeocode && isFiniteCoord(lat) && isFiniteCoord(lng)) {
-      const fanoutKey = reverseFanoutCacheKey(lat!, lng!, country);
-      const fanoutHit = reverseFanoutCache.get(fanoutKey);
-      let nearbyPlaces: ReverseFanoutSnapshot["nearbyPlaces"];
-      let categoryPlaces: ReverseFanoutSnapshot["categoryPlaces"];
-      let v6Snapshot: ReverseFanoutSnapshot["v6Snapshot"];
-      if (fanoutHit && Date.now() < fanoutHit.expiresAt) {
-        nearbyPlaces = fanoutHit.snapshot.nearbyPlaces;
-        categoryPlaces = fanoutHit.snapshot.categoryPlaces;
-        v6Snapshot = fanoutHit.snapshot.v6Snapshot;
-        recordMapboxUsage({
-          application: "edge",
-          api: "geocoding",
-          workflow: "place-lookup-reverse-cache-hit",
-          units: 0,
-          meta: { fanoutKey },
-        });
-      } else {
-        const fetched = await Promise.all([
-          fetchNearbyBookablePlaces(lat, lng, token, session, country),
-          fetchNearbyCategoryPois(lat, lng, token, country),
-          fetchV6ReverseSnapshot(lat, lng, token, country),
-        ]);
-        nearbyPlaces = fetched[0];
-        categoryPlaces = fetched[1];
-        v6Snapshot = fetched[2];
-        reverseFanoutCache.set(fanoutKey, {
-          snapshot: { nearbyPlaces, categoryPlaces, v6Snapshot },
-          expiresAt: Date.now() + REVERSE_FANOUT_CACHE_TTL_MS,
-        });
-        recordMapboxUsage({
-          application: "edge",
-          api: "geocoding",
-          workflow: "place-lookup-reverse-fanout",
-          units: 3,
-          meta: { fanoutKey },
-        });
-      }
+      const [nearbyPlaces, categoryPlaces, v6Snapshot] = await Promise.all([
+        fetchNearbyBookablePlaces(lat, lng, token, session, country),
+        fetchNearbyCategoryPois(lat, lng, token, country),
+        fetchV6ReverseSnapshot(lat, lng, token, country),
+      ]);
+      recordMapboxUsage({
+        application: "edge",
+        api: "geocoding",
+        workflow: "place-lookup-reverse-fanout",
+        units: 3,
+      });
       const pinnedPoi = choosePinnedPoi(
         nearbyPlaces,
         categoryPlaces,
