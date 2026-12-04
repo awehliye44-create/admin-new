@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Admin alert visibility is derived from dismissal state and the existing trigger-maintained `notifications.updated_at`; filter closed rows before the query limit and expire rendered rows on a timer, without deleting audit records or adding cleanup jobs. Why: closed alerts must disappear even on an already-open page while open alerts remain available.
+
 - Trip History promotion labels use persisted discount components through `resolveDiscountPence`; waiting labels use canonical trip economics only for trips not classified by `isAdminNoShowTrip`. Why: fare-total differences must not invent discounts, and residual waiting fields must not imply an applied no-show charge.
 
 - Lifecycle fee capture checks `charge-lifecycle-fee/lib/noShowWaitingChargePolicy.ts` before provider calls, while admin fare breakdowns use `isAdminNoShowTrip` to suppress residual waiting fields. Why: alternate charging and display paths must enforce terminal no-show semantics without rewriting settled evidence.

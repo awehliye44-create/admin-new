@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -7,6 +8,8 @@ import {
   notificationStateLabel,
   recoveryJobExplanation,
   sortActiveNotifications,
+  isNotificationVisible,
+  CLOSED_ALERT_VISIBILITY_MS,
   type AdminNotificationRow,
 } from "@/lib/adminNotificationList";
 
@@ -66,13 +69,23 @@ export function AdminNotificationList({
   active: AdminNotificationRow[];
   resolved: AdminNotificationRow[];
 }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const expiresAt = resolved
+      .map((row) => Date.parse(row.updated_at) + CLOSED_ALERT_VISIBILITY_MS)
+      .filter((value) => Number.isFinite(value) && value > Date.now());
+    if (expiresAt.length === 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(...expiresAt) - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [resolved, now]);
   const visibleActive = sortActiveNotifications(active);
+  const activeIds = new Set(visibleActive.map((row) => row.id));
   const visibleResolved = [...resolved]
+    .filter((row) => isNotificationVisible(row, Math.max(now, Date.now())) && !activeIds.has(row.id))
     .filter((row, index, all) => all.findIndex((item) => item.id === row.id) === index)
     .sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
   );
-  const activeIds = new Set(visibleActive.map((row) => row.id));
 
   return (
     <section className="mb-6 space-y-4" aria-label="Administrator alerts">
@@ -95,7 +108,7 @@ export function AdminNotificationList({
         <div className="space-y-3">
           <h2 className="text-lg font-semibold">Resolved and dismissed</h2>
           <p className="text-sm text-muted-foreground">
-            These notices stay on record. Closing one does not delete it.
+            Resolved and dismissed alerts disappear 24 hours after closure.
           </p>
           {visibleResolved
             .filter((row) => !activeIds.has(row.id))

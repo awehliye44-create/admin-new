@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { CampaignHeadsUpSection } from '@/components/notifications/CampaignHeadsUpSection';
 import { AdminNotificationList } from '@/components/notifications/AdminNotificationList';
+import { CLOSED_ALERT_VISIBILITY_MS } from '@/lib/adminNotificationList';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -75,6 +76,7 @@ interface Notification {
   metadata: Record<string, unknown>;
   expires_at: string | null;
   created_at: string;
+  updated_at: string;
   created_by: string | null;
 }
 
@@ -230,7 +232,8 @@ export default function Notifications() {
       const [notifRes, templatesRes, settingsRes] = await Promise.all([
         supabase
           .from('notifications')
-          .select('id, type, category, title, message, priority, target_audience, target_region_id, target_service_area_id, target_user_id, is_read, is_dismissed, action_url, action_label, metadata, expires_at, created_at, created_by')
+          .select('id, type, category, title, message, priority, target_audience, target_region_id, target_service_area_id, target_user_id, is_read, is_dismissed, action_url, action_label, metadata, expires_at, created_at, updated_at, created_by')
+          .or(`is_dismissed.eq.false,updated_at.gt.${new Date(Date.now() - CLOSED_ALERT_VISIBILITY_MS).toISOString()}`)
           // Automatic ride-offer and scheduled-ride messages are delivery records, not admin alerts.
           .neq('category', 'trip')
           .not('title', 'ilike', 'Scheduled ride%')
@@ -271,6 +274,7 @@ export default function Notifications() {
       return { notifications: notifRes.data, templates: templatesRes.data, settings: settingsRes.data };
     },
     staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
   const fetchData = useCallback(() => {
@@ -557,7 +561,7 @@ export default function Notifications() {
     return matchesSearch && matchesType && matchesCategory;
   };
 
-  // Open alerts. Dismissed rows stay in resolvedNotifications so a cleared alert is not dropped.
+  // Open alerts are retained; closed alerts are fetched only during their visibility window.
   const filteredNotifications = notifications.filter(
     (notification) => !notification.is_dismissed && matchesNotificationFilters(notification),
   );

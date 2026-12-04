@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AdminNotificationList } from "@/components/notifications/AdminNotificationList";
 import {
   isRecoveryJobAlert,
   notificationDisplayState,
   sortActiveNotifications,
+  isNotificationVisible,
   type AdminNotificationRow,
 } from "@/lib/adminNotificationList";
 
@@ -27,6 +28,7 @@ function row(overrides: Partial<AdminNotificationRow> = {}): AdminNotificationRo
     action_label: "Open notifications",
     metadata: { alert_type: "SHORTFALL_RECOVERY_JOB_UNHEALTHY" },
     created_at: "2026-10-14T14:50:00.000Z",
+    updated_at: new Date().toISOString(),
     ...overrides,
   };
 }
@@ -40,6 +42,33 @@ function renderList(active: AdminNotificationRow[], resolved: AdminNotificationR
 }
 
 describe("admin notification list", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["verified_healthy_run", "manual"])("hides %s closed alerts at exactly 24 hours from closure", (clearedBy) => {
+    const closed = row({
+      is_dismissed: true,
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at: "2026-12-03T21:45:00Z",
+      metadata: { cleared_by: clearedBy },
+    });
+    expect(isNotificationVisible(closed, Date.parse("2026-12-04T21:44:59Z"))).toBe(true);
+    expect(isNotificationVisible(closed, Date.parse("2026-12-04T21:45:00Z"))).toBe(false);
+    expect(isNotificationVisible(closed, Date.parse("2026-12-05T21:45:00Z"))).toBe(false);
+  });
+
+  it("never expires an open alert after 24 hours", () => {
+    expect(isNotificationVisible(row({ updated_at: "2026-11-01T00:00:00Z" }), Date.parse("2026-12-04T21:45:00Z"))).toBe(true);
+  });
+
+  it("removes a closed alert at the deadline while the page stays open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-04T21:44:59Z"));
+    renderList([], [row({ is_dismissed: true, updated_at: "2026-12-03T21:45:00Z" })]);
+    expect(screen.getByText(RECOVERY_REASON)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByText(RECOVERY_REASON)).not.toBeInTheDocument();
+  });
+
   it("shows the recovery-job reason, severity, time and unread state once", () => {
     renderList([row(), row()]);
     expect(screen.getAllByRole("heading", { name: "Waiting shortfall recovery has stopped" })).toHaveLength(1);

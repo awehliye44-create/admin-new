@@ -2,6 +2,7 @@
 
 export const RECOVERY_JOB_ALERT_TYPE = "SHORTFALL_RECOVERY_JOB_UNHEALTHY";
 export const RECOVERY_JOB_CLEARED_BY = "verified_healthy_run";
+export const CLOSED_ALERT_VISIBILITY_MS = 24 * 60 * 60 * 1000;
 
 export type AdminNotificationRow = {
   id: string;
@@ -17,7 +18,15 @@ export type AdminNotificationRow = {
   action_label: string | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+  updated_at: string;
 };
+
+/** The existing update trigger timestamps dismissal, including automatic clearance. */
+export function isNotificationVisible(row: AdminNotificationRow, now = Date.now()): boolean {
+  if (!row.is_dismissed) return true;
+  const closedAt = Date.parse(row.updated_at);
+  return Number.isFinite(closedAt) && closedAt + CLOSED_ALERT_VISIBILITY_MS > now;
+}
 
 const PRIORITY_RANK: Record<string, number> = {
   urgent: 0,
@@ -78,7 +87,7 @@ export function notificationStateLabel(state: NotificationDisplayState): string 
 export function recoveryJobExplanation(row: AdminNotificationRow): string | null {
   if (!isRecoveryJobAlert(row)) return null;
   if (notificationDisplayState(row) === "cleared") {
-    return "Cleared after a verified healthy recovery run. The original notice is kept here and was not deleted.";
+    return "Cleared after a verified healthy recovery run.";
   }
   return "The five-minute recovery check has not stored a successful run for 12 minutes. No new customer charge, capture, refund, or driver credit was created. This notice stays open until a later check records a successful run.";
 }
