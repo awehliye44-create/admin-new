@@ -240,8 +240,9 @@ export function CampaignHeadsUpSection() {
     },
   });
 
-  const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery({
+  const { data: campaigns = [], isLoading: loadingCampaigns, error: campaignsError } = useQuery({
     queryKey: ["campaign-heads-up-campaigns"],
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("campaign_heads_up_campaigns")
@@ -476,6 +477,79 @@ export function CampaignHeadsUpSection() {
           Refresh
         </Button>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <BarChart3 className="h-5 w-5" />
+            Saved Campaigns
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {campaignsError ? (
+            <div role="alert" className="space-y-3">
+              <p className="text-sm text-destructive">Saved campaigns could not be loaded. Please try again.</p>
+              <Button variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ["campaign-heads-up-campaigns"] })}>
+                <RefreshCw className="mr-2 h-4 w-4" /> Retry
+              </Button>
+            </div>
+          ) : loadingCampaigns ? (
+            <Loader2 className="h-6 w-6 animate-spin" />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Campaign</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Scheduled for</TableHead>
+                  <TableHead>Sent</TableHead>
+                  <TableHead>Opened</TableHead>
+                  <TableHead>Tapped</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {campaigns.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>
+                      <p className="font-medium">{scrubCampaignTaxiBranding(c.title)}</p>
+                      <p className="text-xs text-muted-foreground">{c.category}</p>
+                      <p className="mt-1 text-sm text-muted-foreground max-w-sm">{scrubCampaignTaxiBranding(c.subtitle)}</p>
+                    </TableCell>
+                    <TableCell>{c.target_app} · {c.target_scope}</TableCell>
+                    <TableCell><Badge variant="outline">{c.status}</Badge></TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {c.scheduled_at ? format(new Date(c.scheduled_at), "dd MMM yyyy, HH:mm") : "—"}
+                    </TableCell>
+                    <TableCell>{c.delivered_count}/{c.sent_count}</TableCell>
+                    <TableCell>{c.opened_count}</TableCell>
+                    <TableCell>{c.tapped_count}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {format(new Date(c.created_at), "MMM d, HH:mm")}
+                    </TableCell>
+                    <TableCell>
+                      {(c.status === "draft" || c.status === "scheduled" || c.status === "sending") && (
+                        <Button size="sm" variant="outline" disabled={isSaving} onClick={() => sendExisting(c.id)}>
+                          {c.status === "sending" ? "Retry" : "Send"}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {campaigns.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                      No campaigns yet
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-5">
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Sent</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold">{analytics.sent}</p></CardContent></Card>
@@ -841,66 +915,7 @@ export function CampaignHeadsUpSection() {
         )}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5" />
-            History & Analytics
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loadingCampaigns ? (
-            <Loader2 className="h-6 w-6 animate-spin" />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Campaign</TableHead>
-                  <TableHead>Target</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Sent</TableHead>
-                  <TableHead>Opened</TableHead>
-                  <TableHead>Tapped</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {campaigns.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <p className="font-medium">{scrubCampaignTaxiBranding(c.title)}</p>
-                      <p className="text-xs text-muted-foreground">{c.category}</p>
-                    </TableCell>
-                    <TableCell>{c.target_app} · {c.target_scope}</TableCell>
-                    <TableCell><Badge variant="outline">{c.status}</Badge></TableCell>
-                    <TableCell>{c.delivered_count}/{c.sent_count}</TableCell>
-                    <TableCell>{c.opened_count}</TableCell>
-                    <TableCell>{c.tapped_count}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {format(new Date(c.created_at), "MMM d, HH:mm")}
-                    </TableCell>
-                    <TableCell>
-                      {(c.status === "draft" || c.status === "scheduled" || c.status === "sending") && (
-                        <Button size="sm" variant="outline" disabled={isSaving} onClick={() => sendExisting(c.id)}>
-                          {c.status === "sending" ? "Retry" : "Send"}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {campaigns.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                      No campaigns yet
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+
     </div>
   );
 }
