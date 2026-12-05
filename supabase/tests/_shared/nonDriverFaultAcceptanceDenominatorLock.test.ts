@@ -22,6 +22,8 @@ Deno.test("get_driver_standards migration excludes non_driver_fault from denom",
     standards,
     "COALESCE(ro.delivery_trace->>'non_driver_fault', 'false') IS DISTINCT FROM 'true'",
   );
+  // psql requires statement terminator before COMMENT (CI migration apply).
+  assertStringIncludes(standards, "$function$;\n\nCOMMENT ON FUNCTION");
 
   const expire = await Deno.readTextFile(
     new URL(
@@ -35,6 +37,7 @@ Deno.test("get_driver_standards migration excludes non_driver_fault from denom",
   assert(
     expire.includes("WHEN ro.ack_at IS NULL AND ro.delivered_at IS NULL THEN NULL"),
   );
+  assertStringIncludes(expire, "$function$;\n\nCOMMENT ON FUNCTION");
 });
 
 Deno.test("auto-dispatch ranking skips non_driver_fault offer history", async () => {
@@ -84,4 +87,5 @@ Deno.test("historical unacked expiry backfill + trend filters are locked", async
       "AND COALESCE(ro.delivery_trace->>'non_driver_fault', 'false') IS DISTINCT FROM 'true'",
     ),
   );
+  assertStringIncludes(trends, "$function$;\n\nCOMMENT ON FUNCTION");
 });

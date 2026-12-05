@@ -612,7 +612,7 @@ BEGIN
     'min_accepted_trips_for_rates', v_min_accepted_trips
   );
 END;
-$function$
+$function$;
 
 COMMENT ON FUNCTION public.get_driver_standards(uuid, integer) IS
   'Driver standards. Acceptance rate excludes non_driver_fault offer rows (technical presentation/delivery misses).';

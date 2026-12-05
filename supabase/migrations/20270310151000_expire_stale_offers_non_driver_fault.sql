@@ -127,7 +127,7 @@ BEGIN
     'trips_needing_rebroadcast', to_jsonb(COALESCE(v_ready_trip_ids, ARRAY[]::uuid[]))
   );
 END;
-$function$
+$function$;
 
 COMMENT ON FUNCTION public.expire_stale_offers() IS
   'Expire pending offers past expires_at. Skips exclusive scheduled activation. Unacked expiry is non_driver_fault without responded_at.';
