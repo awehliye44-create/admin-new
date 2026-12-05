@@ -21,7 +21,12 @@ import {
   SCHEDULED_JIT_ACTIVATION_DEFAULTS,
 } from "../../functions/_shared/scheduledJitActivationSSOT.ts";
 import { PHASE5_ACK_BOUNDARY } from "../../functions/scheduled-dispatch/lib/scheduledConfirmedActivationSSOT.ts";
-import { SCHEDULED_ACTIVATION_EXCLUSIVE_REASON } from "../../functions/_shared/scheduledActivationExclusiveSSOT.ts";
+import {
+  SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
+  resolveExclusiveActivationTimeoutDisposition,
+  shouldHardExcludeOnExclusiveRescue,
+  wasExclusiveActivationPresented,
+} from "../../functions/_shared/scheduledActivationExclusiveSSOT.ts";
 
 Deno.test("Phase 5 defaults fail-closed: departure_ack disabled until OTA rollout", () => {
   assertEquals(SCHEDULED_JIT_ACTIVATION_DEFAULTS.departureAckEnabled, false);
@@ -162,6 +167,57 @@ Deno.test("countdown constant and exclusive timeout reason", () => {
   assertEquals(
     computeDepartureAckDeadlineMs({ nowMs: now, countdownSeconds: 45 }),
     now + 45_000,
+  );
+});
+
+Deno.test("MK-261205-003: presentation miss does not hard-exclude", () => {
+  assertEquals(wasExclusiveActivationPresented(null), false);
+  assertEquals(wasExclusiveActivationPresented({ ack_at: null }), false);
+  assertEquals(
+    wasExclusiveActivationPresented({ ack_at: "2026-12-05T19:39:10.000Z" }),
+    true,
+  );
+
+  const miss = resolveExclusiveActivationTimeoutDisposition({
+    offerPresented: false,
+  });
+  assertEquals(miss.reason, SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss);
+  assertEquals(miss.excludeDriver, false);
+  assertEquals(
+    shouldHardExcludeOnExclusiveRescue({
+      reason: miss.reason,
+      offerPresented: false,
+    }),
+    false,
+  );
+
+  const genuine = resolveExclusiveActivationTimeoutDisposition({
+    offerPresented: true,
+  });
+  assertEquals(genuine.reason, SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout);
+  assertEquals(genuine.excludeDriver, true);
+  assertEquals(
+    shouldHardExcludeOnExclusiveRescue({
+      reason: genuine.reason,
+      offerPresented: true,
+    }),
+    true,
+  );
+
+  // Technical arm failures never exclude.
+  assertEquals(
+    shouldHardExcludeOnExclusiveRescue({
+      reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass,
+      offerPresented: false,
+    }),
+    false,
+  );
+  assertEquals(
+    shouldHardExcludeOnExclusiveRescue({
+      reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
+      offerPresented: false,
+    }),
+    false,
   );
 });
 

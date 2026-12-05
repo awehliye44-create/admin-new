@@ -206,7 +206,8 @@ export async function runConfirmedJitActivationPass(input: {
     supabaseServiceKey: string;
     urgent: boolean;
     maxFindDriverMinutes: number;
-    excludeDriverId: string;
+    excludeDriverId: string | null;
+    offerPresented?: boolean;
   }) => Promise<void>;
   logSnapshot: (args: {
     tripId: string;
@@ -920,6 +921,8 @@ export async function runConfirmedJitActivationPass(input: {
         computedPreviewPence: computedPreview,
       });
       if (netPence == null || netPence <= 0) {
+        // Technical fare/net failure — convert for the customer but do NOT
+        // hard-exclude the pre-confirmed driver (MK-261205-003 class).
         await input.releaseAndRebroadcast({
           trip,
           reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass,
@@ -929,7 +932,8 @@ export async function runConfirmedJitActivationPass(input: {
           supabaseServiceKey,
           urgent: true,
           maxFindDriverMinutes,
-          excludeDriverId: confirmedDriverId,
+          excludeDriverId: null,
+          offerPresented: false,
         });
         rescued++;
         continue;
@@ -961,6 +965,7 @@ export async function runConfirmedJitActivationPass(input: {
         .select("id");
 
       if (offerErr || !offerRows?.length) {
+        // Offer insert blocked is infrastructure — never permanently exclude.
         await input.releaseAndRebroadcast({
           trip,
           reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
@@ -970,7 +975,8 @@ export async function runConfirmedJitActivationPass(input: {
           supabaseServiceKey,
           urgent: true,
           maxFindDriverMinutes,
-          excludeDriverId: confirmedDriverId,
+          excludeDriverId: null,
+          offerPresented: false,
         });
         rescued++;
         continue;

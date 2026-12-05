@@ -86,6 +86,9 @@ Deno.serve(async (req) => {
     const rows: CancelledRow[] = (cancelled ?? []) as CancelledRow[];
     console.log("[ack-timeout-sweep] ACK timeouts processed:", rows.length);
 
+    // Defense in depth (MK-261205-003): never notify "Ride no longer available"
+    // while an exclusive scheduled activation assignment is still valid.
+    const notifyRows: CancelledRow[] = [];
     for (const row of rows) {
       const iso = new Date().toISOString();
       console.log(
@@ -94,10 +97,25 @@ Deno.serve(async (req) => {
       console.log(
         `[delivery] ack_timeout_sweep edge_row booking_id=${row.trip_id} offer_id=${row.offer_id} driver_id=${row.driver_id} timeout_at=${iso} reassigned_at=${iso}`,
       );
+
+      const { data: tripHold } = await supabase
+        .from("trips")
+        .select("scheduled_status, scheduled_ack_status")
+        .eq("id", row.trip_id)
+        .maybeSingle();
+      const sched = String(tripHold?.scheduled_status ?? "").trim().toLowerCase();
+      const ackStatus = String(tripHold?.scheduled_ack_status ?? "").trim().toLowerCase();
+      if (sched === "awaiting_activation_accept" || ackStatus === "pending") {
+        console.warn(
+          `[ack-timeout-sweep] suppress ride_no_longer_available — exclusive activation still held trip=${row.trip_id} scheduled_status=${sched} ack_status=${ackStatus}`,
+        );
+        continue;
+      }
+      notifyRows.push(row);
       await sendRideNoLongerAvailable(supabaseUrl, supabaseKey, row);
     }
 
-    const uniqueTripIds = [...new Set(rows.map((r) => r.trip_id).filter(Boolean))];
+    const uniqueTripIds = [...new Set(notifyRows.map((r) => r.trip_id).filter(Boolean))];
     const rebroadcastResults: { trip_id: string; success: boolean; error?: string }[] = [];
 
     for (const tripId of uniqueTripIds) {

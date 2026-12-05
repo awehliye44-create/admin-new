@@ -52,8 +52,12 @@ import { assertCronOrServiceRoleAuth } from "../_shared/cronEdgeAuth.ts";
 import { shouldRescueAwaitingActivation } from "../_shared/scheduledDepartureAckRescueGateSSOT.ts";
 import {
   rescueExclusiveActivationToNearby,
-  SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
 } from "../_shared/scheduledActivationExclusiveRescue.ts";
+import {
+  SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
+  resolveExclusiveActivationTimeoutDisposition,
+  wasExclusiveActivationPresented,
+} from "../_shared/scheduledActivationExclusiveSSOT.ts";
 import {
   createRequestId,
   createStageClock,
@@ -851,15 +855,30 @@ Deno.serve(async (req) => {
             hasOpenLiveOffer: Boolean(openOffers?.length),
           });
           if (!gate.rescue) continue;
+          const { data: exclusiveOfferRows } = await supabase
+            .from("ride_offers")
+            .select("ack_at, delivered_at, created_at")
+            .eq("trip_id", trip.id)
+            .eq("driver_id", confirmedId)
+            .order("created_at", { ascending: false })
+            .limit(5);
+          const offerPresented = (exclusiveOfferRows ?? []).some((row) =>
+            wasExclusiveActivationPresented(row)
+          );
+          const disposition = gate.reason === "acknowledgement_timeout"
+            ? resolveExclusiveActivationTimeoutDisposition({ offerPresented })
+            : {
+              reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.expiredImmediate,
+              excludeDriver: true,
+            };
           await rescueExclusiveActivationToNearby(supabase, {
             tripId: trip.id,
-            reason: gate.reason === "acknowledgement_timeout"
-              ? SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout
-              : SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.expiredImmediate,
+            reason: disposition.reason,
             maxFindDriverMinutes: maxFind,
             supabaseUrl,
             supabaseServiceKey: supabaseKey,
-            excludeDriverId: confirmedId,
+            excludeDriverId: disposition.excludeDriver ? confirmedId : null,
+            offerPresented,
             expireOpenOffers: true,
           });
           workUnits.exclusive_rescue += 1;

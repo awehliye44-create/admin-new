@@ -72,6 +72,8 @@ import {
 } from "../_shared/scheduledMarketplaceHoldSSOT.ts";
 import {
   SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
+  resolveExclusiveActivationTimeoutDisposition,
+  wasExclusiveActivationPresented,
 } from "../_shared/scheduledActivationExclusiveSSOT.ts";
 import {
   rescueExclusiveActivationToNearby,
@@ -307,6 +309,7 @@ async function releaseAndRebroadcast(
     urgent?: boolean;
     maxFindDriverMinutes?: number;
     excludeDriverId?: string | null;
+    offerPresented?: boolean;
   },
 ) {
   if (args.urgent === false) {
@@ -349,6 +352,7 @@ async function releaseAndRebroadcast(
     excludeDriverId: args.excludeDriverId ??
       args.trip.confirmed_driver_id ??
       args.trip.driver_id,
+    offerPresented: args.offerPresented,
     expireOpenOffers: true,
   });
 }
@@ -1335,7 +1339,7 @@ Deno.serve(async (req) => {
           if (isTripTerminalForDispatch(trip)) continue;
           const { data: openOffers } = await supabase
             .from("ride_offers")
-            .select("id, status, expires_at")
+            .select("id, status, expires_at, ack_at, delivered_at")
             .eq("trip_id", trip.id)
             .eq("driver_id", trip.confirmed_driver_id)
             .in("status", ["pending", "offered"])
@@ -1352,6 +1356,26 @@ Deno.serve(async (req) => {
           });
           if (!gate.rescue) continue;
 
+          // Presentation proof from the exclusive offer (any status) — push send
+          // alone is NOT a functional activation opportunity (MK-261205-003).
+          const { data: exclusiveOfferRows } = await supabase
+            .from("ride_offers")
+            .select("ack_at, delivered_at, status, created_at")
+            .eq("trip_id", trip.id)
+            .eq("driver_id", trip.confirmed_driver_id)
+            .order("created_at", { ascending: false })
+            .limit(5);
+          const offerPresented = (exclusiveOfferRows ?? []).some((row) =>
+            wasExclusiveActivationPresented(row)
+          );
+          const timeoutDisposition = gate.reason === "acknowledgement_timeout"
+            ? resolveExclusiveActivationTimeoutDisposition({ offerPresented })
+            : {
+              reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.expiredOrDeclined,
+              excludeDriver: true,
+              ackResolutionStatus: "timed_out" as const,
+            };
+
           // Expire any stale pending, then rescue (preserve trip id / fare / auth).
           await supabase
             .from("ride_offers")
@@ -1359,25 +1383,26 @@ Deno.serve(async (req) => {
             .eq("trip_id", trip.id)
             .in("status", ["pending", "offered"]);
 
-          const rescueReason = gate.reason === "acknowledgement_timeout"
-            ? SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout
-            : SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.expiredOrDeclined;
-
           console.log("SCHEDULED_ACTIVATION_NRO_RESCUE", {
             trip_id: trip.id,
             confirmed_driver_id: trip.confirmed_driver_id,
-            reason: rescueReason,
+            reason: timeoutDisposition.reason,
+            offer_presented: offerPresented,
+            exclude_driver: timeoutDisposition.excludeDriver,
           });
           await releaseAndRebroadcast(supabase, {
             trip: trip as ScheduledTrip,
-            reason: rescueReason,
+            reason: timeoutDisposition.reason,
             now,
             nowMs,
             supabaseUrl,
             supabaseServiceKey,
             urgent: true,
             maxFindDriverMinutes,
-            excludeDriverId: trip.confirmed_driver_id,
+            excludeDriverId: timeoutDisposition.excludeDriver
+              ? trip.confirmed_driver_id
+              : null,
+            offerPresented,
           });
         }
       }

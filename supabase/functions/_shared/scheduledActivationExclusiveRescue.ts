@@ -9,6 +9,7 @@ import {
   EXCLUSIVE_RESCUE_SCHEDULED_STATUSES,
   SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
   isExclusiveActivationArmedStatus,
+  shouldHardExcludeOnExclusiveRescue,
 } from "./scheduledActivationExclusiveSSOT.ts";
 import { maxBroadcastSequences } from "./dispatch-settings.ts";
 import { notifyCustomerNegotiationRematch } from "./negotiationFailureRematch.ts";
@@ -107,6 +108,11 @@ export async function rescueExclusiveActivationToNearby(
     supabaseServiceKey: string;
     /** Driver who declined / timed out / was ineligible — hard-excluded from fallback. */
     excludeDriverId?: string | null;
+    /**
+     * True when ride_offers.ack_at / delivered_at proves the activation UI was
+     * presented. Push send alone is NOT presentation (MK-261205-003).
+     */
+    offerPresented?: boolean;
     /** Expire any leftover pending/offered exclusive offers first. */
     expireOpenOffers?: boolean;
   },
@@ -146,8 +152,18 @@ export async function rescueExclusiveActivationToNearby(
     return { ok: true, rescued: false, tripId, detail: `status_${sched || "empty"}` };
   }
 
-  const excludeDriverId =
+  const requestedExcludeId =
     String(args.excludeDriverId ?? trip.confirmed_driver_id ?? "").trim() || null;
+  // Technical presentation / arm failures must not hard-exclude (MK-261205-003).
+  const offerPresented = args.offerPresented === true;
+  const excludeDriverId =
+    requestedExcludeId &&
+      shouldHardExcludeOnExclusiveRescue({
+        reason: String(args.reason ?? ""),
+        offerPresented,
+      })
+      ? requestedExcludeId
+      : null;
 
   if (args.expireOpenOffers !== false) {
     await supabase
@@ -178,10 +194,16 @@ export async function rescueExclusiveActivationToNearby(
   const reasonStr = String(args.reason ?? "");
   const ackResolution =
     reasonStr === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout ||
-      reasonStr.includes("acknowledgement_timeout")
+      reasonStr.includes("acknowledgement_timeout") ||
+      reasonStr === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss ||
+      reasonStr.includes("activation_presentation_miss")
       ? {
         status: "timed_out" as const,
-        reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout,
+        reason:
+          reasonStr === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss ||
+            reasonStr.includes("activation_presentation_miss")
+            ? SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss
+            : SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout,
       }
       : reasonStr === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.departureAckCancelled ||
           reasonStr.includes("departure_ack_cancelled") ||

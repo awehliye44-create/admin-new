@@ -25,11 +25,82 @@ export const SCHEDULED_ACTIVATION_EXCLUSIVE_REASON = {
   ineligibleBypass: "scheduled_activation_driver_ineligible_bypass",
   netUnavailableBypass: "scheduled_activation_net_unavailable_bypass",
   insertBlockedBypass: "scheduled_activation_offer_insert_blocked_bypass",
-  /** Phase 5: 45s departure acknowledgement timed out. */
+  /** Phase 5: 45s departure acknowledgement timed out after a presented opportunity. */
   acknowledgementTimeout: "acknowledgement_timeout",
+  /**
+   * Phase 5: authoritative deadline elapsed but the driver never received a
+   * functional activation opportunity (no booking_received / presentation ACK).
+   * Convert for the customer — do NOT hard-exclude the pre-confirmed driver.
+   * Evidence: MK-261205-003 booking_received_miss + acknowledgement_timeout.
+   */
+  activationPresentationMiss: "activation_presentation_miss",
   /** Phase 5: driver tapped Cancel Booking during departure ack. */
   departureAckCancelled: "departure_ack_cancelled_by_driver",
 } as const;
+
+/**
+ * Hard-exclude only after a genuine driver opportunity or intentional decline.
+ * System-side presentation / arm failures must never permanently penalise the
+ * pre-confirmed driver (MK-261205-003).
+ */
+export function shouldHardExcludeOnExclusiveRescue(input: {
+  reason: string;
+  /** True when ride_offers.ack_at or delivered_at proves the client presented. */
+  offerPresented: boolean;
+}): boolean {
+  const reason = String(input.reason ?? "").trim();
+  if (
+    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass ||
+    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass ||
+    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss ||
+    reason.includes("activation_presentation_miss") ||
+    reason.includes("net_unavailable") ||
+    reason.includes("insert_blocked")
+  ) {
+    return false;
+  }
+  if (
+    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout ||
+    reason.includes("acknowledgement_timeout")
+  ) {
+    return input.offerPresented === true;
+  }
+  // Genuine cancel / decline / hard ineligibility / Phase 4 NRO decline.
+  return true;
+}
+
+/** Presentation proof = client booking_received ACK (not push send success). */
+export function wasExclusiveActivationPresented(offer: {
+  ack_at?: string | null;
+  delivered_at?: string | null;
+} | null | undefined): boolean {
+  if (!offer) return false;
+  return Boolean(offer.ack_at || offer.delivered_at);
+}
+
+/**
+ * Resolve exclusive timeout reason + exclusion from presentation evidence.
+ */
+export function resolveExclusiveActivationTimeoutDisposition(input: {
+  offerPresented: boolean;
+}): {
+  reason: string;
+  excludeDriver: boolean;
+  ackResolutionStatus: "timed_out";
+} {
+  if (input.offerPresented) {
+    return {
+      reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout,
+      excludeDriver: true,
+      ackResolutionStatus: "timed_out",
+    };
+  }
+  return {
+    reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss,
+    excludeDriver: false,
+    ackResolutionStatus: "timed_out",
+  };
+}
 
 export type ScheduledActivationTripFare = {
   driver_net_pence?: number | null;

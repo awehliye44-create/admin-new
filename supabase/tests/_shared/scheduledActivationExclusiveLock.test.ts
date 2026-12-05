@@ -99,6 +99,27 @@ Deno.test("failure conversion excludes unsuccessful driver and flips to instant"
   );
 });
 
+Deno.test("MK-261205-003: presentation-miss conversion does not add exclusion", () => {
+  const patch = buildExclusiveFailureConversionPatch({
+    nowIso: "2026-12-05T19:40:03.000Z",
+    searchingExpiresAtIso: "2026-12-05T19:46:03.000Z",
+    excludeDriverId: null,
+    existingExcludedDriverIds: [],
+    ackResolution: {
+      status: "timed_out",
+      reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss,
+    },
+  });
+  assertEquals(patch.dispatch_mode, "instant");
+  assertEquals(patch.scheduled_status, "converted_to_instant");
+  assertEquals(patch.excluded_driver_ids, []);
+  assertEquals(patch.scheduled_ack_status, "timed_out");
+  assertEquals(
+    patch.scheduled_ack_resolution_reason,
+    SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss,
+  );
+});
+
 Deno.test("mergeExcludedDriverIds is idempotent", () => {
   assertEquals(
     mergeExcludedDriverIds(["a", "a"], "a").sort(),
@@ -115,6 +136,8 @@ Deno.test("source lock: JIT runner arms exclusive/departure-ack without SCHEDULE
   assertStringIncludes(cron, "runConfirmedJitActivationPass");
   assertStringIncludes(cron, "SCHEDULED_ACTIVATION_EXCLUSIVE_REASON");
   assertStringIncludes(cron, "excludeDriverId");
+  assertStringIncludes(cron, "resolveExclusiveActivationTimeoutDisposition");
+  assertStringIncludes(cron, "offer_presented");
   assertEquals(cron.includes('type: "SCHEDULED_COMMITMENT"'), false);
 
   const runner = await Deno.readTextFile(
@@ -148,7 +171,9 @@ Deno.test("source lock: expire-offers rescues exclusive activation promptly", as
   );
   assertStringIncludes(src, "rescueExclusiveActivationToNearby");
   assertStringIncludes(src, "expiredImmediate");
-  assertStringIncludes(src, "acknowledgementTimeout");
+  assertStringIncludes(src, "resolveExclusiveActivationTimeoutDisposition");
+  assertStringIncludes(src, "wasExclusiveActivationPresented");
+  assertStringIncludes(src, "offerPresented");
   assertStringIncludes(src, "awaiting_activation_accept");
   assertStringIncludes(src, "shouldRescueAwaitingActivation");
 });
@@ -163,10 +188,32 @@ Deno.test("source lock: rescue kicks auto-dispatch with declined_driver_id", asy
   assertStringIncludes(src, "declined_driver_id");
   assertStringIncludes(src, "force_rebroadcast");
   assertStringIncludes(src, "excluded_driver_ids");
+  assertStringIncludes(src, "shouldHardExcludeOnExclusiveRescue");
+  assertStringIncludes(src, "offerPresented");
   assert(src.includes("cas_matched_0") || src.includes("already_converted"));
   assertStringIncludes(src, "triggerAutoDispatchWithRetry");
   assertStringIncludes(src, "SCHEDULED_ACTIVATION_DISPATCH_RETRY");
   assertStringIncludes(src, "SCHEDULED_ACTIVATION_DISPATCH_KICK_FAILED");
+});
+
+Deno.test("source lock: ack-timeout-sweep exempts exclusive activation (MK-261205-003)", async () => {
+  const sweep = await Deno.readTextFile(
+    new URL("../../functions/ack-timeout-sweep/index.ts", import.meta.url),
+  );
+  assertStringIncludes(sweep, "awaiting_activation_accept");
+  assertStringIncludes(sweep, "suppress ride_no_longer_available");
+  assertStringIncludes(sweep, "exclusive activation still held");
+
+  const migration = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20270310120000_exclusive_scheduled_activation_ack_timeout_exempt.sql",
+      import.meta.url,
+    ),
+  );
+  assertStringIncludes(migration, "exclusive_scheduled_activation");
+  assertStringIncludes(migration, "departure_acknowledgement");
+  assertStringIncludes(migration, "heading_to_pickup");
+  assertStringIncludes(migration, "MK-261205-003");
 });
 
 Deno.test("race: exclusive Accept and fallback rescue are mutually exclusive via CAS", async () => {
