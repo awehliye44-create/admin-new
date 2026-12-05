@@ -57,3 +57,31 @@ Deno.test("exclusive rescue stamps non_driver_fault when never presented", async
   assertStringIncludes(src, "non_driver_fault: true");
   assertStringIncludes(src, "if (!offerPresented)");
 });
+
+Deno.test("historical unacked expiry backfill + trend filters are locked", async () => {
+  const backfill = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20270310160000_backfill_unacked_expiry_non_driver_fault.sql",
+      import.meta.url,
+    ),
+  );
+  assertStringIncludes(backfill, "historical_backfill_unacked_expiry");
+  assertStringIncludes(backfill, "ack_at IS NULL");
+  assertStringIncludes(backfill, "delivered_at IS NULL");
+  assertStringIncludes(backfill, "status = 'expired'");
+  assert(!backfill.includes("status = 'declined'"));
+
+  const trends = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20270310161000_standards_trend_exclude_non_driver_fault.sql",
+      import.meta.url,
+    ),
+  );
+  assertStringIncludes(trends, "INTERVAL '1 day'");
+  assertStringIncludes(trends, "INTERVAL '1 week'");
+  assert(
+    trends.includes(
+      "AND COALESCE(ro.delivery_trace->>'non_driver_fault', 'false') IS DISTINCT FROM 'true'",
+    ),
+  );
+});
