@@ -1,18 +1,27 @@
 /**
  * Phase 5 — Urgent Scheduled Departure Acknowledgement SSOT.
  *
- * Authoritative acknowledgement window = exactly countdownSeconds (default 45).
- * Heading to Pickup at/after deadline MUST be rejected — no driver-facing grace.
+ * Default authoritative window = countdownSeconds (45). Heading to Pickup at/after
+ * the current deadline MUST be rejected.
  *
- * scheduled_departure_ack_grace_seconds is DEPRECATED for deadline math and must
- * not extend the driver window. Timeout rescue may run at deadline (same boundary);
- * expire-offers / STEP 1a poll lag is recovery latency, not an ack extension.
+ * Presentation-relative extension (MK-261205-003, approved):
+ * On first valid presentation ACK (ack_offer_delivery after present — never push
+ * send alone), if remaining < 30s, extend once to presented_at+30s, capped at
+ * armed_at+75s. Instant offers keep their own wave policy (e.g. 6 minutes).
+ *
+ * scheduled_departure_ack_grace_seconds remains DEPRECATED and must not extend
+ * the driver window. Timeout rescue uses the (possibly extended) deadline.
  *
  * Heading to Pickup = departure acknowledgement (not a second booking Accept).
  * Cancel / acknowledgement_timeout → exclusive rescue → existing instant dispatch.
  */
 
 export const PHASE5_DEPARTURE_ACK_COUNTDOWN_SECONDS = 45 as const;
+
+/** Minimum genuine response opportunity after first presentation ACK. */
+export const PHASE5_PRESENTATION_MIN_RESPONSE_MS = 30_000 as const;
+/** Absolute customer hold from arm time (45s base + 30s max stretch). */
+export const PHASE5_PRESENTATION_HARD_CUSTOMER_BOUND_MS = 75_000 as const;
 
 export type DepartureAckConfig = {
   /** Must stay false until compatible Driver OTA adoption is verified. */
@@ -139,6 +148,86 @@ export function buildDepartureAckAcknowledgedFields(input: {
     scheduled_ack_acknowledged_at: input.nowIso,
     scheduled_ack_resolved_at: input.nowIso,
     scheduled_ack_resolution_reason: "heading_to_pickup",
+  };
+}
+
+/**
+ * Compute a one-shot presentation-relative deadline extension for exclusive
+ * scheduled JIT activation. Never applies to instant / rematch / stacked waves.
+ *
+ * Idempotent: alreadyExtended → no. Never revives expired / converted bookings.
+ */
+export function computeExclusivePresentationWindowExtension(input: {
+  nowMs: number;
+  armedAtMs: number | null | undefined;
+  currentExpiresAtMs: number | null | undefined;
+  alreadyExtended: boolean;
+  offerStatus?: string | null;
+  scheduledStatus?: string | null;
+  scheduledAckStatus?: string | null;
+  /** Snapshot / kind marker — exclusive departure-ack only. */
+  departureAcknowledgement?: boolean | null;
+  minResponseMs?: number;
+  hardCustomerBoundMs?: number;
+}): {
+  extend: boolean;
+  newExpiresAtMs: number | null;
+  reason: string;
+} {
+  const minMs = input.minResponseMs ?? PHASE5_PRESENTATION_MIN_RESPONSE_MS;
+  const hardMs =
+    input.hardCustomerBoundMs ?? PHASE5_PRESENTATION_HARD_CUSTOMER_BOUND_MS;
+
+  if (input.alreadyExtended) {
+    return { extend: false, newExpiresAtMs: null, reason: "already_extended" };
+  }
+  if (input.departureAcknowledgement !== true) {
+    return { extend: false, newExpiresAtMs: null, reason: "not_departure_ack" };
+  }
+  const offerStatus = String(input.offerStatus ?? "").trim().toLowerCase();
+  if (offerStatus && offerStatus !== "pending") {
+    return { extend: false, newExpiresAtMs: null, reason: "offer_not_pending" };
+  }
+  const sched = String(input.scheduledStatus ?? "").trim().toLowerCase();
+  if (sched !== "awaiting_activation_accept") {
+    return {
+      extend: false,
+      newExpiresAtMs: null,
+      reason: "not_awaiting_activation",
+    };
+  }
+  const ack = String(input.scheduledAckStatus ?? "").trim().toLowerCase();
+  if (ack && ack !== "pending") {
+    return { extend: false, newExpiresAtMs: null, reason: "ack_not_pending" };
+  }
+  const expiresAt = input.currentExpiresAtMs;
+  if (expiresAt == null || !Number.isFinite(expiresAt)) {
+    return { extend: false, newExpiresAtMs: null, reason: "missing_expires" };
+  }
+  // Never revive an already-expired offer.
+  if (expiresAt <= input.nowMs) {
+    return { extend: false, newExpiresAtMs: null, reason: "already_expired" };
+  }
+  const remaining = expiresAt - input.nowMs;
+  if (remaining >= minMs) {
+    return {
+      extend: false,
+      newExpiresAtMs: null,
+      reason: "sufficient_remaining",
+    };
+  }
+  const armedAt = input.armedAtMs;
+  if (armedAt == null || !Number.isFinite(armedAt)) {
+    return { extend: false, newExpiresAtMs: null, reason: "missing_armed_at" };
+  }
+  const candidate = Math.min(input.nowMs + minMs, armedAt + hardMs);
+  if (!(candidate > expiresAt)) {
+    return { extend: false, newExpiresAtMs: null, reason: "cap_not_greater" };
+  }
+  return {
+    extend: true,
+    newExpiresAtMs: candidate,
+    reason: "presentation_min_response",
   };
 }
 

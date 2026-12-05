@@ -9,9 +9,12 @@ import {
 import {
   canAcknowledgeDeparture,
   computeDepartureAckDeadlineMs,
+  computeExclusivePresentationWindowExtension,
   isDepartureAckTimedOut,
   isSoftPresenceIneligibilityForDepartureAck,
   PHASE5_DEPARTURE_ACK_COUNTDOWN_SECONDS,
+  PHASE5_PRESENTATION_HARD_CUSTOMER_BOUND_MS,
+  PHASE5_PRESENTATION_MIN_RESPONSE_MS,
   resolveDepartureAckConfig,
 } from "../../functions/_shared/scheduledDepartureAckSSOT.ts";
 import { shouldRescueAwaitingActivation } from "../../functions/_shared/scheduledDepartureAckRescueGateSSOT.ts";
@@ -168,6 +171,105 @@ Deno.test("countdown constant and exclusive timeout reason", () => {
     computeDepartureAckDeadlineMs({ nowMs: now, countdownSeconds: 45 }),
     now + 45_000,
   );
+});
+
+Deno.test("MK-261205-003: presentation-relative 30s/75s extension policy", () => {
+  assertEquals(PHASE5_PRESENTATION_MIN_RESPONSE_MS, 30_000);
+  assertEquals(PHASE5_PRESENTATION_HARD_CUSTOMER_BOUND_MS, 75_000);
+
+  const armed = Date.parse("2026-12-05T19:39:01.000Z");
+  const nowLate = Date.parse("2026-12-05T19:39:40.000Z"); // 39s after arm
+  const expires = Date.parse("2026-12-05T19:39:46.000Z"); // 6s remaining
+
+  const extend = computeExclusivePresentationWindowExtension({
+    nowMs: nowLate,
+    armedAtMs: armed,
+    currentExpiresAtMs: expires,
+    alreadyExtended: false,
+    offerStatus: "pending",
+    scheduledStatus: "awaiting_activation_accept",
+    scheduledAckStatus: "pending",
+    departureAcknowledgement: true,
+  });
+  assertEquals(extend.extend, true);
+  assertEquals(extend.reason, "presentation_min_response");
+  // now+30s = 19:40:10; arm+75s = 19:40:16 → min is now+30s
+  assertEquals(extend.newExpiresAtMs, nowLate + 30_000);
+
+  assertEquals(
+    computeExclusivePresentationWindowExtension({
+      nowMs: nowLate,
+      armedAtMs: armed,
+      currentExpiresAtMs: expires,
+      alreadyExtended: true,
+      offerStatus: "pending",
+      scheduledStatus: "awaiting_activation_accept",
+      scheduledAckStatus: "pending",
+      departureAcknowledgement: true,
+    }).reason,
+    "already_extended",
+  );
+
+  // Sufficient remaining (≥30s) — keep normal 45s window.
+  assertEquals(
+    computeExclusivePresentationWindowExtension({
+      nowMs: armed + 5_000,
+      armedAtMs: armed,
+      currentExpiresAtMs: armed + 45_000,
+      alreadyExtended: false,
+      offerStatus: "pending",
+      scheduledStatus: "awaiting_activation_accept",
+      scheduledAckStatus: "pending",
+      departureAcknowledgement: true,
+    }).reason,
+    "sufficient_remaining",
+  );
+
+  // Never revive expired.
+  assertEquals(
+    computeExclusivePresentationWindowExtension({
+      nowMs: expires + 1_000,
+      armedAtMs: armed,
+      currentExpiresAtMs: expires,
+      alreadyExtended: false,
+      offerStatus: "pending",
+      scheduledStatus: "awaiting_activation_accept",
+      scheduledAckStatus: "pending",
+      departureAcknowledgement: true,
+    }).reason,
+    "already_expired",
+  );
+
+  // Instant / non-departure-ack never extends.
+  assertEquals(
+    computeExclusivePresentationWindowExtension({
+      nowMs: nowLate,
+      armedAtMs: armed,
+      currentExpiresAtMs: expires,
+      alreadyExtended: false,
+      offerStatus: "pending",
+      scheduledStatus: "searching",
+      scheduledAckStatus: "pending",
+      departureAcknowledgement: false,
+    }).reason,
+    "not_departure_ack",
+  );
+
+  // Cap at armed+75s when now+30 would exceed.
+  const nearCapNow = armed + 50_000; // 25s left until hard cap
+  const nearCapExpires = nearCapNow + 5_000;
+  const capped = computeExclusivePresentationWindowExtension({
+    nowMs: nearCapNow,
+    armedAtMs: armed,
+    currentExpiresAtMs: nearCapExpires,
+    alreadyExtended: false,
+    offerStatus: "pending",
+    scheduledStatus: "awaiting_activation_accept",
+    scheduledAckStatus: "pending",
+    departureAcknowledgement: true,
+  });
+  assertEquals(capped.extend, true);
+  assertEquals(capped.newExpiresAtMs, armed + 75_000);
 });
 
 Deno.test("MK-261205-003: presentation miss does not hard-exclude", () => {
