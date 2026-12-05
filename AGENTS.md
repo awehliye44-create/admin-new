@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Admin document submission replaces the current logical document and same-side attachment in place after existing staff and replacement checks; vehicle changes clear old attachments, and unreferenced superseded files use the existing legal-hold-aware cleanup queue. Why: the one-current constraint must not block eligible admin replacements or mix vehicle files.
+
 - Admin alert visibility is derived from dismissal state and the existing trigger-maintained `notifications.updated_at`; filter closed rows before the query limit and expire rendered rows on a timer, without deleting audit records or adding cleanup jobs. Why: closed alerts must disappear even on an already-open page while open alerts remain available.
 
 - Trip History promotion labels use persisted discount components through `resolveDiscountPence`; waiting labels use canonical trip economics only for trips not classified by `isAdminNoShowTrip`. Why: fare-total differences must not invent discounts, and residual waiting fields must not imply an applied no-show charge.

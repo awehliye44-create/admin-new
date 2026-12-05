@@ -1,5 +1,8 @@
 # Roadmap — Roles & Permissions
 
+- [x] Verify trip-detail monitoring finding: later migration already restored signed-in lookup access; closed as stale.
+- [ ] Repair admin document replacements in place; verify isolated database and targeted upload tests, then resolve the confirmed finding.
+
 - [x] Exclude waiting-charge labels from no-show Trip History list/details, payment details and reconciliation; deploy lifecycle-fee guard; 43 focused tests pass. Recorded payments unchanged; signed-in screen verification unavailable for user-managed Supabase.
 
 - [x] Correct MK-261128-003 waiting charge mislabelled as a promotion using shared display evidence; preserve recorded fares and payments.
