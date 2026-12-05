@@ -2319,12 +2319,19 @@ Deno.serve(async (req) => {
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const { data: offerHistory } = await supabase
         .from("ride_offers")
-        .select("driver_id, status")
+        .select("driver_id, status, delivery_trace")
         .in("driver_id", eligibleDriverIds)
         .gte("created_at", thirtyDaysAgo);
       const stats = new Map<string, { total: number; accepted: number }>();
       for (const row of offerHistory || []) {
         if (!row.driver_id) continue;
+        // Technical presentation/delivery misses must not dilute ranking
+        // (MK-261205-003 — mirrors get_driver_standards denominator).
+        const trace = (row as { delivery_trace?: Record<string, unknown> | null })
+          .delivery_trace;
+        if (trace && (trace.non_driver_fault === true || trace.non_driver_fault === "true")) {
+          continue;
+        }
         const s = stats.get(row.driver_id) || { total: 0, accepted: 0 };
         s.total += 1;
         if (row.status === "accepted") s.accepted += 1;

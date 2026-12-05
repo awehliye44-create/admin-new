@@ -166,11 +166,44 @@ export async function rescueExclusiveActivationToNearby(
       : null;
 
   if (args.expireOpenOffers !== false) {
-    await supabase
-      .from("ride_offers")
-      .update({ status: "expired", updated_at: nowIso })
-      .eq("trip_id", tripId)
-      .in("status", ["pending", "offered"]);
+    // Stamp non_driver_fault when the exclusive opportunity was never presented
+    // so acceptance-rate denominators / ranking ignore the technical miss.
+    if (!offerPresented) {
+      const { data: openOffers } = await supabase
+        .from("ride_offers")
+        .select("id, delivery_trace")
+        .eq("trip_id", tripId)
+        .in("status", ["pending", "offered"]);
+      for (const row of openOffers || []) {
+        const prev =
+          row.delivery_trace && typeof row.delivery_trace === "object" &&
+            !Array.isArray(row.delivery_trace)
+            ? row.delivery_trace as Record<string, unknown>
+            : {};
+        await supabase
+          .from("ride_offers")
+          .update({
+            status: "expired",
+            updated_at: nowIso,
+            responded_at: null,
+            delivery_trace: {
+              ...prev,
+              non_driver_fault: true,
+              reassigned_reason: "activation_presentation_miss",
+              responded_at_suppressed: true,
+              expired_via: "exclusive_rescue",
+            },
+          })
+          .eq("id", row.id)
+          .in("status", ["pending", "offered"]);
+      }
+    } else {
+      await supabase
+        .from("ride_offers")
+        .update({ status: "expired", updated_at: nowIso })
+        .eq("trip_id", tripId)
+        .in("status", ["pending", "offered"]);
+    }
   }
 
   const maxFind = Math.max(1, Number(args.maxFindDriverMinutes ?? 6));
