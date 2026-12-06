@@ -300,6 +300,126 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- 7. Exact expiry deadline (documents trigger LIVE — the Admin / data path).
+--    SSOT: expiry_date < London today ⇒ expired; expiry_date = today still valid.
+-- ---------------------------------------------------------------------------
+BEGIN;
+SELECT public.allow_driver_availability_write();
+UPDATE public.drivers SET driver_online_intent = true, is_online = true, online_since = now() WHERE id = pef_iso.drv();
+COMMIT;
+UPDATE public.driver_presence SET status='online', presence_health='healthy', offline_reason=NULL,
+  eligibility_revalidated_on = public.driver_compliance_today_london() WHERE driver_id = pef_iso.drv();
+ALTER TABLE public.documents DISABLE TRIGGER trg_enforce_document_lock;
+ALTER TABLE public.documents DISABLE TRIGGER trg_guard_driver_document_writes;
+-- 7a. expiry = today → still valid, driver stays online, no forced offline
+UPDATE public.documents SET expiry_date = public.driver_compliance_today_london() WHERE id = (SELECT v::uuid FROM pef_iso.kv WHERE k='doc_id');
+INSERT INTO pef_iso.kv VALUES ('r8', pef_iso.sample(1008)::text);
+DO $$
+DECLARE d public.drivers%ROWTYPE; v_r jsonb;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  v_r := (SELECT v::jsonb FROM pef_iso.kv WHERE k='r8');
+  PERFORM pef_iso.check('S7a expiry_date = London today is still valid (documents_approved=true, online)', d.documents_approved = true AND d.is_online = true AND (v_r->>'presence_updated')::boolean, 'documents_approved=' || d.documents_approved || ' is_online=' || d.is_online);
+END $$;
+-- 7b. expiry = yesterday with trigger live → immediate documents_approved=false + forced offline
+UPDATE public.documents SET expiry_date = public.driver_compliance_today_london() - 1 WHERE id = (SELECT v::uuid FROM pef_iso.kv WHERE k='doc_id');
+DO $$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  PERFORM pef_iso.check('S7b expiry_date < London today flips documents_approved=false and forces offline immediately', d.documents_approved = false AND d.is_online = false AND COALESCE(d.driver_online_intent,false) = false, 'documents_approved=' || d.documents_approved || ' is_online=' || d.is_online || ' intent=' || COALESCE(d.driver_online_intent,false));
+END $$;
+-- 7c. a sample after the flip cannot restore online (cache false → full check → ineligible)
+UPDATE public.driver_presence SET status='online', presence_health='healthy', offline_reason=NULL WHERE driver_id = pef_iso.drv();
+INSERT INTO pef_iso.kv VALUES ('r9', pef_iso.sample(1009)::text);
+DO $$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  PERFORM pef_iso.check('S7c sample after expiry cannot restore is_online', d.is_online = false, 'is_online=' || d.is_online);
+END $$;
+UPDATE public.documents SET expiry_date = (SELECT v::date FROM pef_iso.kv WHERE k='doc_expiry') WHERE id = (SELECT v::uuid FROM pef_iso.kv WHERE k='doc_id');
+ALTER TABLE public.documents ENABLE TRIGGER trg_enforce_document_lock;
+ALTER TABLE public.documents ENABLE TRIGGER trg_guard_driver_document_writes;
+DO $$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  PERFORM pef_iso.check('S7d document restored → documents_approved=true', d.documents_approved = true, 'documents_approved=' || d.documents_approved);
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Admin suspension (approval_status) — static gate on every sample, no
+--    document check involved; cache value is irrelevant.
+-- ---------------------------------------------------------------------------
+BEGIN;
+SELECT public.allow_driver_availability_write();
+UPDATE public.drivers SET driver_online_intent = true, is_online = true, online_since = now() WHERE id = pef_iso.drv();
+COMMIT;
+UPDATE public.driver_presence SET status='online', presence_health='healthy', offline_reason=NULL,
+  eligibility_revalidated_on = public.driver_compliance_today_london() WHERE driver_id = pef_iso.drv();
+INSERT INTO pef_iso.kv SELECT 'approval_status', approval_status FROM public.drivers WHERE id = pef_iso.drv();
+BEGIN;
+SELECT public.allow_driver_availability_write();
+UPDATE public.drivers SET approval_status = 'suspended' WHERE id = pef_iso.drv();
+COMMIT;
+DO $$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  PERFORM pef_iso.check('S8a suspension forces is_online=false immediately (enforce_online_eligibility)', d.is_online = false, 'is_online=' || d.is_online || ' intent=' || COALESCE(d.driver_online_intent,false));
+END $$;
+-- force the worst case: intent/online columns re-asserted while suspended, presence says online, cache says approved
+UPDATE public.driver_presence SET status='online', presence_health='healthy', offline_reason=NULL WHERE driver_id = pef_iso.drv();
+SELECT pef_iso.flush();
+SELECT 1;
+INSERT INTO pef_iso.kv VALUES ('c_doc_8', pef_iso.calls('get_driver_document_eligibility_internal')::text);
+INSERT INTO pef_iso.kv VALUES ('r10', pef_iso.sample(1010)::text);
+SELECT pef_iso.flush();
+SELECT 1;
+DO $$
+DECLARE d public.drivers%ROWTYPE; v_doc bigint; v_r jsonb;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  v_doc := pef_iso.calls('get_driver_document_eligibility_internal') - (SELECT v::bigint FROM pef_iso.kv WHERE k='c_doc_8');
+  v_r := (SELECT v::jsonb FROM pef_iso.kv WHERE k='r10');
+  PERFORM pef_iso.check('S8b suspended driver sample: is_online stays false, documents_approved cache irrelevant', d.is_online = false AND d.documents_approved = true, 'is_online=' || d.is_online || ' documents_approved=' || d.documents_approved || ' presence_updated=' || (v_r->>'presence_updated'));
+  PERFORM pef_iso.check('S8c suspended driver sample spends zero document evaluations', v_doc = 0, 'doc calls=' || v_doc);
+END $$;
+BEGIN;
+SELECT public.allow_driver_availability_write();
+UPDATE public.drivers SET approval_status = (SELECT v FROM pef_iso.kv WHERE k='approval_status') WHERE id = pef_iso.drv();
+COMMIT;
+
+-- ---------------------------------------------------------------------------
+-- 9. Service-area change → documents_approved recalculated immediately (new
+--    trigger), cache equals the authoritative SSOT after the change and after
+--    restore.
+-- ---------------------------------------------------------------------------
+SELECT pef_iso.flush();
+SELECT 1;
+INSERT INTO pef_iso.kv VALUES ('c_recalc_9', pef_iso.calls('recalculate_driver_documents_approved_internal')::text);
+INSERT INTO pef_iso.kv SELECT 'sa_other', id::text FROM public.service_areas WHERE id <> (SELECT service_area_id FROM public.drivers WHERE id = pef_iso.drv()) ORDER BY name LIMIT 1;
+UPDATE public.drivers SET service_area_id = COALESCE((SELECT v::uuid FROM pef_iso.kv WHERE k='sa_other'), service_area_id) WHERE id = pef_iso.drv();
+SELECT pef_iso.flush();
+SELECT 1;
+DO $$
+DECLARE d public.drivers%ROWTYPE; v_recalc bigint;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  v_recalc := pef_iso.calls('recalculate_driver_documents_approved_internal') - (SELECT v::bigint FROM pef_iso.kv WHERE k='c_recalc_9');
+  PERFORM pef_iso.check('S9a service-area change triggers recalculation', v_recalc >= 1, 'recalc calls=' || v_recalc || ' sa_other=' || COALESCE((SELECT v FROM pef_iso.kv WHERE k='sa_other'),'(none; same-area update)'));
+  PERFORM pef_iso.check('S9b cache equals authoritative check after service-area change', d.documents_approved = public.check_driver_documents_approved(d.id), 'documents_approved=' || d.documents_approved || ' ssot=' || public.check_driver_documents_approved(d.id));
+END $$;
+UPDATE public.drivers SET service_area_id = ((SELECT v FROM pef_iso.kv WHERE k='drv_json')::jsonb->>'service_area_id')::uuid WHERE id = pef_iso.drv();
+DO $$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+  SELECT * INTO d FROM public.drivers WHERE id = pef_iso.drv();
+  PERFORM pef_iso.check('S9c service-area restore → cache equals SSOT (true)', d.documents_approved = public.check_driver_documents_approved(d.id) AND d.documents_approved = true, 'documents_approved=' || d.documents_approved);
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- Restore driver state (baseline before this script).
 -- ---------------------------------------------------------------------------
 BEGIN;
