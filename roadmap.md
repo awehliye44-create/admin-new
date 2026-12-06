@@ -1,7 +1,7 @@
 # Roadmap — Roles & Permissions
 
 - [x] Verify trip-detail monitoring finding: later migration already restored signed-in lookup access; closed as stale.
-- [ ] Repair admin document replacements in place; verify isolated database and targeted upload tests, then resolve the confirmed finding.
+- [x] Repair admin document replacements in place; reproduced the original failure, passed 21 isolated database assertions and 11 targeted upload tests, confirmed the live correction and lookup access, and resolved the document finding. Signed-in Add Documents and rider/driver lookup screens remain unverified because this user-managed Supabase project cannot provide a test session.
 
 - [x] Exclude waiting-charge labels from no-show Trip History list/details, payment details and reconciliation; deploy lifecycle-fee guard; 43 focused tests pass. Recorded payments unchanged; signed-in screen verification unavailable for user-managed Supabase.
 
