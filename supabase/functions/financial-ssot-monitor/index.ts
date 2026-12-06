@@ -163,7 +163,7 @@ function checkMismatch(
   });
 }
 
-serveWithEdgeTiming("financial-ssot-monitor", async (req) => {
+serveWithEdgeTiming("financial-ssot-monitor", corsHeaders, async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -208,7 +208,7 @@ serveWithEdgeTiming("financial-ssot-monitor", async (req) => {
     console.error("[financial-ssot-monitor] recovered debt fare components unavailable:", err);
   }
 
-  for (const trip of (trips ?? []) as TripRow[]) {
+  for (const trip of (trips ?? []) as unknown as TripRow[]) {
     const ssot = resolveTripDisplayFare(trip);
     const expected = penceField(trip, "final_customer_fare_pence") || ssot.payable_pence;
     if (expected <= 0) continue;
