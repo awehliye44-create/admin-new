@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
-import { assertServiceRole } from "../_shared/internalAuth.ts";
+import { assertCronOrServiceRoleAuth } from "../_shared/cronEdgeAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,8 +12,13 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const gate = assertServiceRole(req);
-  if (gate) return gate;
+  // Cron (pg_cron → vault service-role JWT) and function-to-function callers.
+  // Verified service-role JWT or configured cron secret only; anon / forged
+  // tokens are rejected. Exact byte-equality with the edge env key (previous
+  // assertServiceRole) returned 403 on every cron tick because the vault key
+  // is a valid but differently-issued service-role JWT (2026-12-06 Stage 8).
+  const auth = await assertCronOrServiceRoleAuth(req);
+  if (!auth.ok) return auth.response;
 
   try {
 
