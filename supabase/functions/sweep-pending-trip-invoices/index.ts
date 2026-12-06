@@ -63,6 +63,12 @@ Deno.serve(async (req) => {
         "invoice_email_status.is.null,invoice_email_status.eq.failed,invoice_email_status.eq.sending,invoice_email_status.eq.pending",
       )
       .not("completed_at", "is", null)
+      // This sweep only stores the invoice PDF (generate_only) and never emails,
+      // so a trip whose PDF already exists has nothing left for it to do.
+      // Without this filter the oldest `limit` PDF-ready trips are re-invoked on
+      // every tick and the rest of the backlog is never reached (2026-12-06).
+      .is("invoice_generated_at", null)
+      .is("invoice_pdf_url", null)
       .order("completed_at", { ascending: true })
       .limit(limit);
 
