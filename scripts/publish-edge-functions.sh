@@ -58,6 +58,12 @@ except Exception: sys.exit("db query transport error: "+raw[:300])
 rows=d.get("rows",d) if isinstance(d,dict) else d
 print(json.dumps(rows))'; }
 sqlq() { printf "%s" "$1" | sed "s/'/''/g"; }
+LOCK_HELD=0
+release_lock() {
+  [ "$LOCK_HELD" = 1 ] || return 0
+  dbq "UPDATE public.ops_edge_publish_lock SET holder=NULL, reason=NULL, acquired_at=NULL, expires_at=NULL WHERE singleton AND holder='$(sqlq "$OPERATOR")'" >/dev/null || true
+  LOCK_HELD=0
+}
 fail() { echo "GATE FAIL: $*" >&2; release_lock || true; exit 1; }
 
 # ── Gate 1: tree + ref ────────────────────────────────────────────────────────
@@ -105,17 +111,11 @@ if [ "${#FIN_SLUGS[@]}" -gt 0 ] && [ -z "$FIN_APPROVAL" ]; then
 fi
 
 # ── Gate 5: exclusive lock ───────────────────────────────────────────────────
-LOCK_HELD=0
 acquire_lock() {
   local got
   got="$(dbq "UPDATE public.ops_edge_publish_lock SET holder='$(sqlq "$OPERATOR")', reason='$(sqlq "$REASON")', acquired_at=now(), expires_at=now()+interval '$LOCK_TTL_MIN minutes' WHERE singleton AND (holder IS NULL OR holder='$(sqlq "$OPERATOR")' OR expires_at < now()) RETURNING holder")"
   [ "$got" != "[]" ] || fail "publish lock held by another operator: $(dbq "SELECT holder, reason, expires_at FROM public.ops_edge_publish_lock")"
   LOCK_HELD=1
-}
-release_lock() {
-  [ "$LOCK_HELD" = 1 ] || return 0
-  dbq "UPDATE public.ops_edge_publish_lock SET holder=NULL, reason=NULL, acquired_at=NULL, expires_at=NULL WHERE singleton AND holder='$(sqlq "$OPERATOR")'" >/dev/null || true
-  LOCK_HELD=0
 }
 acquire_lock
 trap 'release_lock' EXIT
