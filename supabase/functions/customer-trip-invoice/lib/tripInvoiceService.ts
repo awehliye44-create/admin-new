@@ -383,6 +383,9 @@ export async function handleTripInvoiceAction(
 
   // Admin/manual actions may bypass payment wait; auto never does.
   const adminBypass = ["download", "view", "regenerate", "resend_email", "generate_only"].includes(action);
+  // Diagnostic only (catch-block log). Was referenced without a declaration →
+  // latent ReferenceError that replaced the real error on every failure path.
+  const hasPdf = Boolean(trip.invoice_pdf_path || trip.invoice_pdf_url);
   const validation = await validateTripData(supabase, trip, adminBypass);
   if (!validation.ok) {
     if (action === "download" || action === "view" || action === "regenerate") {

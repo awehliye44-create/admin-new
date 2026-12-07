@@ -6,7 +6,12 @@ import {
   validationErrorResponse,
   isValidUUID,
 } from "../_shared/security.ts";
-import { handleTripInvoiceAction } from "./lib/tripInvoiceService.ts";
+// Single invoice pipeline: the shared handler enforces the payment eligibility
+// gate (tripInvoicePaymentStateSSOT) and owns PDF/invoice-number allocation, so
+// a customer "view"/"download" can never produce a receipt that the authoritative
+// gate blocks (2026-12-07). lib/tripInvoiceService.ts is retained for
+// backward compatibility of its exports only.
+import { handleTripInvoiceAction } from "../_shared/tripInvoice.ts";
 import { isTripReadyForInvoice } from "../_shared/tripInvoiceData.ts";
 
 interface CustomerTripInvoiceRequest {
@@ -15,8 +20,7 @@ interface CustomerTripInvoiceRequest {
 }
 
 Deno.serve(async (req) => {
-  const preflight = handleCORSPreflight(req);
-  if (preflight) return preflight;
+  if (req.method === "OPTIONS") return handleCORSPreflight();
 
   if (req.method !== "POST") {
     return errorResponse("Method not allowed", 405);
@@ -44,7 +48,7 @@ Deno.serve(async (req) => {
     const body = (await req.json()) as CustomerTripInvoiceRequest;
     const tripId = body.trip_id?.trim();
     if (!tripId || !isValidUUID(tripId)) {
-      return validationErrorResponse("Valid trip_id is required");
+      return validationErrorResponse({ trip_id: "Valid trip_id is required" });
     }
 
     const action = body.action === "view" ? "view" : "download";
@@ -89,7 +93,7 @@ Deno.serve(async (req) => {
       trip_id: tripId,
       pdf_url: result.pdf_url ?? result.pdfUrl ?? null,
       invoice_no: result.invoice_no ?? result.invoiceNo ?? null,
-      message: result.message ?? "Receipt ready",
+      message: "Receipt ready",
     });
   } catch (error) {
     console.error("[customer-trip-invoice] unexpected error", error);
