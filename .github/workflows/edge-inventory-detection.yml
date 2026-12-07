@@ -1,0 +1,47 @@
+name: Edge inventory detection
+
+# Daily read-only snapshot of the production Edge function inventory + in-database detection
+# (ops_detect_edge_bulk_deploy: bulk / unlogged / retired-restored / unmanaged / verify_jwt / checksum drift).
+# Detect and alert only — never deploys, deletes or rolls back.
+# Inactive until the repository secret EDGE_INVENTORY_READONLY_TOKEN is set by the owner (a Supabase personal
+# access token of a dedicated member with the minimum role able to run SQL through the Management API —
+# Developer; keep it separate from the publisher operator's token and rotate on schedule). Until then the
+# job exits 0 with a notice.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-inventory-detection
+  cancel-in-progress: false
+
+jobs:
+  snapshot-and-detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.EDGE_INVENTORY_READONLY_TOKEN }}
+      SUPABASE_PROJECT_REF: thazislrdkjpvvghtvzo
+      EDGE_SNAPSHOT_VIA_API: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when token is not configured
+        if: env.SUPABASE_ACCESS_TOKEN == ''
+        run: echo "::notice::EDGE_INVENTORY_READONLY_TOKEN not set — detection snapshot skipped"
+      - name: Snapshot inventory
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: scripts/edge-inventory-snapshot.sh --source scheduled
+      - name: Run detection (counts only)
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: |
+          python3 - <<'PY' > /tmp/q.json
+          import json; print(json.dumps({"query": "SELECT public.ops_detect_edge_bulk_deploy() AS r;"}))
+          PY
+          curl -fsS -X POST -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/query" --data-binary @/tmp/q.json \
+            | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d[0]["r"] if isinstance(d,list) else d; print(json.dumps(r)); bad=sum(v for k,v in r.items() if k.startswith("edge_") and isinstance(v,int) and k not in ("edge_inventory_class_rows","edge_inventory_snapshot_age_min")); print("::warning::edge detection raised %d alert(s)" % bad) if bad else print("no edge deployment anomalies")'

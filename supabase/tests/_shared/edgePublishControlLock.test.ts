@@ -109,3 +109,24 @@ Deno.test("migrations: append-only publish log, singleton lock, bulk detection r
   assertMatch(mig184, /REVOKE ALL ON public\.ops_edge_publish_lock, public\.ops_edge_publish_log, public\.ops_edge_function_inventory FROM PUBLIC, anon, authenticated/);
   assertMatch(mig185, /SELECT (public\.)?ops_detect_edge_bulk_deploy\(\) INTO v_partial; v_results := v_results \|\| v_partial/);
 });
+
+Deno.test("expanded detection (2026-12-07 §5): single-function, retired-restored, unmanaged, verify_jwt, checksum drift — detect only", () => {
+  const mig188 = Deno.readTextFileSync(root + "supabase/migrations/20270310188000_ops_edge_deploy_detection_single_function.sql");
+  assertMatch(mig188, /CREATE TABLE IF NOT EXISTS public\.ops_edge_inventory_class/);
+  for (const fp of [
+    "edge_unlogged_financial_deploy:", "edge_unlogged_deploy:", "edge_retired_slug_restored:",
+    "edge_unmanaged_slug_present:", "edge_verify_jwt_changed:", "edge_artifact_checksum_drift:",
+  ]) assert(mig188.includes(fp), `missing rule ${fp}`);
+  // Legitimate publisher deployments are excluded by their 'deployed' log row for the same post_version.
+  assertMatch(mig188, /l\.outcome = 'deployed' AND l\.post_version = cur\.version/);
+  // Detect only: no deploy / delete / rollback inside the detection migration.
+  assert(!/functions (deploy|delete)|DELETE FROM public\.ops_edge_function_inventory/.test(mig188));
+  const sync = Deno.readTextFileSync(root + "scripts/edge-inventory-class-sync.sh");
+  assertMatch(sync, /ops_edge_inventory_class/);
+  assert(!/functions (deploy|delete)/.test(sync));
+  assertMatch(publisher, /class_sync "publisher_pre"/);
+  assertMatch(Deno.readTextFileSync(root + "scripts/retire-edge-function.sh"), /class_sync "retire_pre"/);
+  const wf = Deno.readTextFileSync(root + ".github/workflows/edge-inventory-detection.yml");
+  assertMatch(wf, /ops_detect_edge_bulk_deploy\(\)/);
+  assert(!/functions deploy/.test(wf));
+});

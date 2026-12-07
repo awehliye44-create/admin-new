@@ -66,6 +66,8 @@ acquire_lock() {
   LOCK_HELD=1
 }
 snapshot() { "$ROOT/scripts/edge-inventory-snapshot.sh" --source "$1"; }
+# Mirror inventory classes before each snapshot so detection sees current authorised/retired sets (best-effort, detect-only).
+class_sync() { "$ROOT/scripts/edge-inventory-class-sync.sh" --source "$1" >/dev/null 2>&1 || echo "warn: class sync failed ($1)" >&2; }
 probe() { # -> "<http_code> <bytes>" ; body discarded, never printed
   curl -sS -o /dev/null -w '%{http_code} %{size_download}' -X GET "$ENDPOINT" -H "Content-Type: application/json" --max-time 20 || echo "000 0"
 }
@@ -125,6 +127,7 @@ echo "evidence: $EVID  v$PRE_V ezbr ${PRE_EZ:0:12} verify_jwt=$PRE_JWT probe_pre
 
 # ── Lock + snapshot ──────────────────────────────────────────────────────────
 acquire_lock; trap 'release_lock' EXIT
+class_sync "retire_pre"
 PRE_SNAPSHOT="$(snapshot "retire_pre")"
 
 OUTCOME="retired"; DETAIL_EXTRA="{}"; PROBE_POST="n/a"; API_POST="n/a"
@@ -181,6 +184,7 @@ fi
 
 echo "$SLUG: $OUTCOME (pre v$PRE_V, api_post=$API_POST, probe_post=$PROBE_POST) snapshots $PRE_SNAPSHOT → $POST_SNAPSHOT"
 git add "$LOG_FILE" "$EVID" "$INVENTORY"
+[ "$OUTCOME" = "retired" ] && class_sync "retire_post"
 git commit -q -m "edge retirement: $SLUG ($OUTCOME) — $REASON [$APPROVAL]"
 git push -q origin HEAD:main
 echo "committed $(git rev-parse --short HEAD)"

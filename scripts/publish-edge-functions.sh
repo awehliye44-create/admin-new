@@ -121,6 +121,8 @@ acquire_lock
 trap 'release_lock' EXIT
 
 snapshot() { "$ROOT/scripts/edge-inventory-snapshot.sh" --source "$1"; }
+# Mirror inventory classes before each snapshot so detection sees current authorised/retired sets (best-effort, detect-only).
+class_sync() { "$ROOT/scripts/edge-inventory-class-sync.sh" --source "$1" >/dev/null 2>&1 || echo "warn: class sync failed ($1)" >&2; }
 fn_meta() { # slug -> version|ezbr|verify_jwt
   curl -fsS -H "Authorization: Bearer $TOKEN" "https://api.supabase.com/v1/projects/$PROJECT_REF/functions/$1" \
     | python3 -c 'import sys,json; f=json.load(sys.stdin); print(f.get("version"), f.get("ezbr_sha256"), f.get("verify_jwt"))' 2>/dev/null || echo "null null null"
@@ -128,6 +130,7 @@ fn_meta() { # slug -> version|ezbr|verify_jwt
 
 mkdir -p "$(dirname "$LOG_FILE")"
 SHARED_TREE="$(git rev-parse "$SRC_SHA:supabase/functions/_shared")"
+class_sync "publisher_pre"
 PRE_SNAPSHOT="$(snapshot "publisher_pre")"
 echo "pre-snapshot $PRE_SNAPSHOT  src=$SRC_SHA  ci=$CI_CONCLUSION  dry_run=$DRY_RUN"
 

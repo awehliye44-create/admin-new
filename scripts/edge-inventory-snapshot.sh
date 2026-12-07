@@ -49,5 +49,15 @@ print("INSERT INTO public.ops_edge_function_inventory (snapshot_id, source, slug
 print("SELECT %s::text AS snapshot_id, count(*) AS functions FROM public.ops_edge_function_inventory WHERE snapshot_id = %s;" % (q(sid), q(sid)))
 PY
 
-supabase db query --linked --workdir "$ROOT" -f "$TMP.sql" >/dev/null
+if [ "${EDGE_SNAPSHOT_VIA_API:-0}" = "1" ]; then
+  # CI / scheduled mode: Management API database query (same transport the CLI uses), no project link needed.
+  python3 - "$TMP.sql" <<'PY' > "$TMP.body"
+import json, sys; print(json.dumps({"query": open(sys.argv[1]).read()}))
+PY
+  curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" --data-binary @"$TMP.body" >/dev/null
+  rm -f "$TMP.body"
+else
+  supabase db query --linked --workdir "$ROOT" -f "$TMP.sql" >/dev/null
+fi
 echo "$SNAPSHOT_ID"
