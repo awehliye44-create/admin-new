@@ -332,15 +332,7 @@
   "whatsapp-session-expire",
   "whatsapp-webhook"
  ],
- "unmanaged_deployed": {
-  "admin-cust-pay1-historical-reconcile": {
-   "deployed_version": 2,
-   "status": "ONE_SHOT_TOOL",
-   "purpose": "#CUST-PAY-1 owner-approved one-shot stuck AUTHORISED→CANCELLED reconcile (verify_jwt=true)",
-   "calls_last_24h": 0,
-   "action": "retire after confirming the one-shot is complete"
-  }
- },
+ "unmanaged_deployed": {},
  "imported_from_deployment": {
   "app-support-chat": {
    "deployed_version": 18,
@@ -521,6 +513,24 @@
     "purpose": "as sw-tb-chunk-0",
     "calls_last_24h": 0,
     "action": "owner to confirm; retire if unused"
+   }
+  },
+  "admin-cust-pay1-historical-reconcile": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 2,
+   "ezbr_sha256": "ec733941cf019c7d391f8da72c6e8ef035bdb6031d907181103827321222574b",
+   "verify_jwt": true,
+   "function_id": "468fabc8-25a3-4d5a-abbd-b746762df4c0",
+   "reason": "one-shot historical reconcile executed 2026-11-29; no consumer; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_admin-cust-pay1-historical-reconcile",
+   "source_manifest_sha256": "56e59b290b355467a1840214264b888a5572dddadcf3846e54da7b7f2ac24557",
+   "prior_investigation": {
+    "deployed_version": 2,
+    "status": "ONE_SHOT_TOOL",
+    "purpose": "#CUST-PAY-1 owner-approved one-shot stuck AUTHORISED→CANCELLED reconcile (verify_jwt=true)",
+    "calls_last_24h": 0,
+    "action": "retire after confirming the one-shot is complete"
    }
   }
  }
