@@ -52,6 +52,14 @@ BEGIN
     RAISE EXCEPTION 'write-off: expected exactly 6 trips, got %', jsonb_array_length(v_trips);
   END IF;
 
+  -- Fresh / CI databases: none of the six production trips exist — nothing to write off.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.trips WHERE id IN (SELECT (e->>'id')::uuid FROM jsonb_array_elements(v_trips) e)
+  ) THEN
+    RAISE NOTICE 'write-off: none of the six trips exist in this database — no-op';
+    RETURN;
+  END IF;
+
   -- Exactly once: abort if a write-off audit row already exists for any of the six trips.
   IF EXISTS (
     SELECT 1 FROM public.admin_payment_audit a
