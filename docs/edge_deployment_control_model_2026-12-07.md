@@ -82,9 +82,39 @@ the gate is CI); keep **Require status checks to pass** with strict up-to-date; 
 `git push origin HEAD:main` will be rejected; use `--no-commit` and push the log via PR, or allow a dedicated
 `publish-log` bypass actor (the owner's choice; document whichever is chosen).
 
-## 5. Current state (2026-12-07 10:45 UTC)
+## 4a. Review: does `ops_detect_edge_bulk_deploy()` catch unauthorised single-function deployments?
 
-- Publisher: in force for 328 authorised slugs; 1 retired (`diag`), 7 unmanaged pending owner decision.
+Current detections (migration `20270310184000`):
+
+| Case | Detected? | Severity |
+|---|---|---|
+| ≥10 functions with provider `updated_at` in one 5-min bucket (Lovable-style bulk) | yes | critical if any financial, else warning |
+| **Financial** slug (`ops_edge_slug_is_financial`) version changed between the two latest snapshots without a `deployed` publish-log row | yes | critical |
+| Non-financial slug version changed without a log row (e.g. `guest-trip-*`, `whatsapp-webhook`, auth functions) | **no** | — |
+| Slug in inventory `retired` reappearing on the provider (restore outside the publisher) | **no** | — |
+| New slug not in `authorised` appearing (new unmanaged function) | **no** | — |
+| `verify_jwt` flipped true→false on an existing slug | **no** | — |
+| Freshness | only compares the two latest snapshots; snapshots are taken by the publisher / retire script / `edge-inventory-snapshot.sh`, not on a schedule | — |
+
+Proposed extension (non-financial, detection-only; one migration + a scheduled snapshot — **not implemented, awaiting approval**):
+
+1. Generalise rule (b) to every slug: unlogged version change ⇒ `warning`; `critical` when the slug is financial, has
+   `verify_jwt=false`, or is in a new `security_sensitive` list (`whatsapp-webhook`, `guest-trip-*`,
+   `create-guest-payment-intent`, `request-password-recovery`, `livekit-voip-token`, `revolut-*webhook*`).
+2. Rule (c): slug present in the latest snapshot whose inventory class is `retired` ⇒ `critical`
+   (`edge_retired_slug_restored`). Requires the inventory JSON to be mirrored into a small table
+   (`ops_edge_inventory_class(slug, class)`) refreshed by the publisher / retire script.
+3. Rule (d): slug present on the provider but not `authorised` ⇒ `warning` (`edge_unmanaged_slug_present`).
+4. Rule (e): `verify_jwt` changed between snapshots ⇒ `critical`.
+5. Scheduled snapshot: a daily GitHub Actions job running `scripts/edge-inventory-snapshot.sh --source scheduled`
+   with a **read-only** Management API token (needs a token scoped to the project; keep it out of the DB).
+
+Until implemented, the retired-slug protection is: publisher gate 2 (refuses `retired`), lock test (no dir, retired
+slugs not authorised), and manual snapshot comparison.
+
+## 5. Current state (2026-12-07 11:25 UTC)
+
+- Publisher: in force for 328 authorised slugs; 8 retired (`diag`, `wa-book-token`, `app-support-notify`, `password-recovery-link`, `sw-tb-chunk-0/1/2`, `admin-cust-pay1-historical-reconcile`); 0 unmanaged. Provider inventory 327 live slugs = 328 authorised − `node_modules` (a non-function directory listed in `authorised`; every live slug is authorised, every authorised function is live — verified 11:25 UTC).
 - Lovable Supabase integration: **still connected** (owner action pending).
 - Ruleset 27216063: required checks present, **admin bypass still "always"** (every push today printed
   `Bypassed rule violations`).
