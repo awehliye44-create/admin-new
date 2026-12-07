@@ -27,6 +27,119 @@ function step(name, ok, detail = {}) {
   console.log(JSON.stringify({ step: name, ok: !!ok, ...detail }));
 }
 
+/**
+ * Fixture registry — every row this run creates is recorded here and removed in
+ * cleanupFixtures(), which runs from a finally block, on SIGINT/SIGTERM and on
+ * uncaught errors. Leftovers from an interrupted earlier run are swept at startup
+ * (sweepStaleFixtures) so no smoke row can persist as a financial-looking record.
+ * Detection ops_detect_invalid_provider_order_ids alerts on any residue.
+ */
+const FIXTURE_TAG_PREFIX = 'wait_geo_';
+const FIXTURE_STALE_MS = 30 * 60 * 1000;
+const created = { sessions: [], trips: [] };
+let cleanupDone = false;
+
+class SmokeAbort extends Error {
+  constructor(stepName, detail) {
+    super(`SMOKE_ABORT:${stepName}`);
+    this.stepName = stepName;
+    this.detail = detail;
+  }
+}
+
+function abort(stepName, detail) {
+  step(stepName, false, detail);
+  throw new SmokeAbort(stepName, detail);
+}
+
+async function deleteTripFixture(tripId) {
+  // Detach the session first (FK is ON DELETE SET NULL anyway), then try a hard delete;
+  // if child rows block the delete, leave a cancelled, fare-less, tagged shell.
+  await rest('PATCH', 'trips', {
+    query: `?id=eq.${tripId}&special_instructions=like.${FIXTURE_TAG_PREFIX}*`,
+    body: { payment_session_id: null, updated_at: new Date().toISOString() },
+  });
+  await rest('DELETE', 'trip_stops', { query: `?trip_id=eq.${tripId}` });
+  const del = await rest('DELETE', 'trips', {
+    query: `?id=eq.${tripId}&special_instructions=like.${FIXTURE_TAG_PREFIX}*`,
+  });
+  if (del.ok) return 'deleted';
+  await rest('PATCH', 'trips', {
+    query: `?id=eq.${tripId}&special_instructions=like.${FIXTURE_TAG_PREFIX}*`,
+    body: {
+      status: 'cancelled',
+      dispatch_status: 'cancelled',
+      cancelled_at: new Date().toISOString(),
+      cancel_reason: 'smoke_fixture_cleanup',
+      payment_status: 'canceled',
+      payment_session_id: null,
+      updated_at: new Date().toISOString(),
+    },
+  });
+  return `cancelled (delete ${del.status})`;
+}
+
+async function deleteSessionFixture(sessionId) {
+  // Bounded: id AND fixture marker AND synthetic order id — never a provider-backed row.
+  const del = await rest('DELETE', 'payment_sessions', {
+    query: `?id=eq.${sessionId}&metadata->>cursor_smoke=eq.true&provider_order_id=eq.smoke-order-${sessionId}`,
+    prefer: 'return=representation',
+  });
+  return del.ok && Array.isArray(del.json) && del.json.length === 1;
+}
+
+async function cleanupFixtures(reason) {
+  if (cleanupDone) return { ok: true, skipped: true };
+  cleanupDone = true;
+  const outcome = { reason, trips: {}, sessions: {} };
+  let ok = true;
+  for (const tripId of created.trips) {
+    try {
+      outcome.trips[tripId] = await deleteTripFixture(tripId);
+    } catch (e) {
+      ok = false;
+      outcome.trips[tripId] = `error ${e && e.message}`;
+    }
+  }
+  for (const sessionId of created.sessions) {
+    try {
+      const removed = await deleteSessionFixture(sessionId);
+      outcome.sessions[sessionId] = removed ? 'deleted' : 'NOT_REMOVED';
+      if (!removed) ok = false;
+    } catch (e) {
+      ok = false;
+      outcome.sessions[sessionId] = `error ${e && e.message}`;
+    }
+  }
+  step('cleanup_fixtures', ok, outcome);
+  return { ok, outcome };
+}
+
+async function sweepStaleFixtures() {
+  // Residue from interrupted / crashed earlier runs (older than FIXTURE_STALE_MS).
+  const cutoff = new Date(Date.now() - FIXTURE_STALE_MS).toISOString();
+  const stale = await rest('GET', 'payment_sessions', {
+    query: `?select=id&metadata->>cursor_smoke=eq.true&provider_order_id=like.smoke-order-*&created_at=lt.${cutoff}`,
+  });
+  const ids = Array.isArray(stale.json) ? stale.json.map((r) => r.id) : [];
+  const staleTrips = await rest('GET', 'trips', {
+    query: `?select=id&special_instructions=like.${FIXTURE_TAG_PREFIX}*&created_at=lt.${cutoff}`,
+  });
+  const tripIds = Array.isArray(staleTrips.json) ? staleTrips.json.map((r) => r.id) : [];
+  const swept = { sessions: 0, trips: {} };
+  for (const tripId of tripIds) swept.trips[tripId] = await deleteTripFixture(tripId);
+  for (const id of ids) if (await deleteSessionFixture(id)) swept.sessions += 1;
+  step('sweep_stale_fixtures', true, { candidate_sessions: ids.length, candidate_trips: tripIds.length, ...swept });
+}
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    cleanupFixtures(sig)
+      .catch(() => undefined)
+      .finally(() => process.exit(130));
+  });
+}
+
 async function rest(method, tablePath, { query = '', body, prefer } = {}) {
   const headers = {
     apikey: SERVICE_KEY,
@@ -165,18 +278,18 @@ async function createPaymentSession({ customerId, userId, tag, amountPence = 100
       estimated_total_pence: amountPence,
     },
   });
+  if (res.ok) created.sessions.push(sessionId);
   return { ok: res.ok, sessionId, json: res.json, status: res.status };
 }
 
-async function main() {
+async function run() {
   // Pick a driver with auth user
   const drvRes = await rest('GET', 'drivers', {
     query: '?select=id,user_id,service_area_id&user_id=not.is.null&limit=5',
   });
   const driver = row(drvRes.json);
   if (!driver?.id || !driver?.user_id) {
-    step('setup_driver', false, { error: 'no driver with user_id', raw: drvRes.json });
-    process.exit(1);
+    abort('setup_driver', { error: 'no driver with user_id', raw: drvRes.json });
   }
 
   const custRes = await rest('GET', 'customers', {
@@ -184,14 +297,12 @@ async function main() {
   });
   const customer = row(custRes.json);
   if (!customer?.id) {
-    step('setup_customer', false, { error: 'no customer' });
-    process.exit(1);
+    abort('setup_customer', { error: 'no customer' });
   }
 
   const mint = await mintUserAccessToken(driver.user_id);
   if (!mint.ok) {
-    step('mint_driver', false, { error: mint.error });
-    process.exit(1);
+    abort('mint_driver', { error: mint.error });
   }
   step('mint_driver', true, { driver_id: driver.id });
 
@@ -201,12 +312,12 @@ async function main() {
     tag: TAG,
   });
   if (!pay.ok) {
-    step('create_payment_session', false, { status: pay.status, json: pay.json });
-    process.exit(1);
+    abort('create_payment_session', { status: pay.status, json: pay.json });
   }
   step('create_payment_session', true, { session_id: pay.sessionId });
 
   const tripId = crypto.randomUUID();
+  created.trips.push(tripId);
   const now = new Date().toISOString();
   const tripInsert = await rest('POST', 'trips', {
     prefer: 'return=representation',
@@ -238,8 +349,7 @@ async function main() {
     },
   });
   if (!tripInsert.ok) {
-    step('create_trip', false, { status: tripInsert.status, json: tripInsert.json });
-    process.exit(1);
+    abort('create_trip', { status: tripInsert.status, json: tripInsert.json });
   }
   step('create_trip', true, { trip_id: tripId });
 
@@ -355,6 +465,7 @@ async function main() {
     tag: `${TAG}_d`,
   });
   const tripId2 = crypto.randomUUID();
+  created.trips.push(tripId2);
   const now2 = new Date().toISOString();
   const trip2 = await rest('POST', 'trips', {
     prefer: 'return=representation',
@@ -386,8 +497,7 @@ async function main() {
     },
   });
   if (!trip2.ok) {
-    step('create_trip2', false, { status: trip2.status, json: trip2.json });
-    process.exit(1);
+    abort('create_trip2', { status: trip2.status, json: trip2.json });
   }
   await rest('POST', 'trip_stops', {
     prefer: 'return=minimal',
@@ -549,24 +659,26 @@ async function main() {
     note: 'pickup+stop waiting columns fed by counted segment finalizers',
   });
 
-  // Cleanup
-  await rest('PATCH', 'trips', {
-    query: `?id=eq.${tripId2}`,
-    body: {
-      status: 'cancelled',
-      cancelled_at: new Date().toISOString(),
-      cancel_reason: TAG,
-      updated_at: new Date().toISOString(),
-    },
-  });
-  step('cleanup_cancelled', true, { trip_id: tripId, trip_id2: tripId2 });
+}
 
-  const failed = results.filter((r) => !r.ok && !String(r.name).startsWith('cleanup'));
+async function main() {
+  await sweepStaleFixtures();
+  let runError = null;
+  try {
+    await run();
+  } catch (e) {
+    runError = e;
+    if (!(e instanceof SmokeAbort)) step('run_exception', false, { error: String(e && e.message) });
+  } finally {
+    await cleanupFixtures(runError ? 'failure' : 'completed');
+  }
+  const failed = results.filter((r) => !r.ok);
   console.log(JSON.stringify({ summary: failed.length === 0 ? 'PASS' : 'FAIL', failed }, null, 2));
   process.exit(failed.length === 0 ? 0 : 1);
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   console.error(e);
+  await cleanupFixtures('fatal').catch(() => undefined);
   process.exit(1);
 });
