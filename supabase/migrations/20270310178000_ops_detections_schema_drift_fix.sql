@@ -16,8 +16,16 @@
 --                         referenced the loop variable instead of the row alias
 --   payment_gaps_error    trip_finance.payment_status does not exist
 --   payout_failures_error payout_batches.driver_count does not exist (total_drivers)
+--   duplicate_payouts     payout_items.period_start does not exist — this one was
+--                         SILENTLY swallowed (`WHEN undefined_column THEN … 'column
+--                         mismatch'`) and reported 0 every run; the swallow is removed
+--                         so genuine errors surface in ops_run_all_detections.
 --
--- All seven are schema / signature drift (detections written against an older
+-- Five more detections carry the same 8-arg ops_upsert_alert call but only fail
+-- when a row matches (latent): stuck_dispatch, corporate_booking_issues,
+-- money_screen_delays, slow_screens, version_issues — corrected here as well.
+--
+-- All of these are schema / signature drift (detections written against an older
 -- schema and never updated) — not live incidents. They are MONITORING ONLY:
 -- the only write is ops_upsert_alert → ops_alerts. No financial mutation.
 -- Semantics are kept as close as possible to the originals; where a column no
@@ -273,6 +281,235 @@ BEGIN
   RETURN jsonb_build_object('payout_failures', v_count);
 END;
 $function$;
+
+-- 8. Duplicate payouts — payout_items has no period_start; a duplicate is more
+--    than one payout item for the same driver inside the same payout batch.
+CREATE OR REPLACE FUNCTION public.ops_detect_duplicate_payouts()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  FOR rec IN
+    SELECT pi.driver_id, pi.batch_id, count(*) as item_count
+    FROM public.payout_items pi
+    WHERE pi.created_at >= now() - interval '7 days'
+      AND pi.batch_id IS NOT NULL
+      AND pi.driver_id IS NOT NULL
+    GROUP BY pi.driver_id, pi.batch_id
+    HAVING count(*) > 1
+    LIMIT 20
+  LOOP
+    PERFORM public.ops_upsert_alert(
+      'dup_payout:' || rec.driver_id::text || ':' || rec.batch_id::text,
+      'duplication', 'critical', 'detection', 'backend',
+      'Duplicate Payout Detected',
+      'Driver ' || rec.driver_id || ' has ' || rec.item_count || ' payout items in batch ' || rec.batch_id,
+      NULL, rec.driver_id, NULL, rec.batch_id, NULL, NULL,
+      jsonb_build_object('driver_id', rec.driver_id, 'batch_id', rec.batch_id, 'item_count', rec.item_count)
+    );
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('duplicate_payouts', v_count);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.ops_detect_duplicate_payouts() FROM PUBLIC, anon, authenticated;
+
+-- 9–13. LATENT 8-arg ops_upsert_alert callers (fail only when a row matches —
+--    stuck_dispatch, corporate_booking_issues, money_screen_delays, slow_screens,
+--    version_issues). Same signature drift; bodies otherwise unchanged.
+
+CREATE OR REPLACE FUNCTION public.ops_detect_corporate_booking_issues()
+
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  -- Detect failed corporate invoices
+  FOR rec IN
+    SELECT ci.id, ci.corporate_account_id, ci.status, ca.company_name
+    FROM corporate_invoices ci
+    JOIN corporate_accounts ca ON ca.id = ci.corporate_account_id
+    WHERE ci.status = 'overdue' AND ci.updated_at >= now() - interval '24 hours'
+    LIMIT 20
+  LOOP
+    PERFORM ops_upsert_alert('corporate_overdue:' || rec.id, 'corporate_booking', 'warning', 'detection', 'backend',
+      'Overdue corporate invoice: ' || coalesce(rec.company_name, 'Unknown'),
+      'Invoice ' || rec.id || ' for ' || coalesce(rec.company_name, 'Unknown') || ' is overdue.',
+      NULL, NULL, NULL, NULL, 'corporate_invoice', rec.id::text,
+      jsonb_build_object('invoice_id', rec.id, 'company', rec.company_name));
+    v_count := v_count + 1;
+  END LOOP;
+  -- Detect suspended corporate accounts
+  FOR rec IN
+    SELECT id, company_name FROM corporate_accounts
+    WHERE status = 'suspended' AND updated_at >= now() - interval '24 hours'
+    LIMIT 10
+  LOOP
+    PERFORM ops_upsert_alert('corporate_suspended:' || rec.id, 'corporate_booking', 'critical', 'detection', 'backend',
+      'Corporate account suspended: ' || coalesce(rec.company_name, 'Unknown'),
+      'Account ' || coalesce(rec.company_name, 'Unknown') || ' has been suspended.',
+      NULL, NULL, NULL, NULL, 'corporate_account', rec.id::text,
+      jsonb_build_object('account_id', rec.id, 'company', rec.company_name));
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('corporate_booking_issues', v_count);
+EXCEPTION WHEN undefined_table THEN RETURN jsonb_build_object('corporate_booking_issues', 0, 'note', 'table not found');
+END; $function$;
+REVOKE ALL ON FUNCTION public.ops_detect_corporate_booking_issues() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.ops_detect_money_screen_delays()
+
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  FOR rec IN
+    SELECT e.app_name, e.screen_name, round(avg(e.metric_value)) as avg_ms,
+      count(*) as sample_count,
+      round(percentile_cont(0.95) WITHIN GROUP (ORDER BY e.metric_value)) as p95_ms,
+      round(max(e.metric_value)) as max_ms
+    FROM app_performance_events e
+    WHERE e.created_at >= now() - interval '1 hour'
+      AND e.is_synthetic = false
+      AND e.screen_name IN ('PaymentScreen','PayoutScreen','EarningsScreen','CommissionScreen','WalletScreen','CheckoutPage','BookingPayment','DriverSettlement','InvoiceScreen')
+      AND e.metric_name IN ('screen_load_time','api_latency','transaction_time')
+    GROUP BY e.app_name, e.screen_name
+    HAVING avg(e.metric_value) > 3000
+  LOOP
+    PERFORM ops_upsert_alert(
+      'money_delay_' || rec.app_name || '_' || lower(replace(rec.screen_name, ' ', '_')),
+      CASE WHEN rec.app_name = 'customer_app' THEN 'payment' WHEN rec.app_name = 'driver_app' THEN 'earning' ELSE 'payment' END,
+      CASE WHEN rec.p95_ms > 8000 THEN 'critical' WHEN rec.p95_ms > 5000 THEN 'warning' ELSE 'info' END,
+      'detection', rec.app_name,
+      'Money screen delay: ' || rec.screen_name || ' (' || rec.app_name || ')',
+      'Avg load ' || rec.avg_ms || 'ms, P95 ' || rec.p95_ms || 'ms, Max ' || rec.max_ms || 'ms over ' || rec.sample_count || ' events',
+      NULL, NULL, NULL, NULL, NULL, NULL,
+      jsonb_build_object('avg_ms', rec.avg_ms, 'p95_ms', rec.p95_ms, 'max_ms', rec.max_ms, 'sample_count', rec.sample_count)
+    );
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('money_delays_detected', v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.ops_detect_money_screen_delays() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.ops_detect_slow_screens()
+
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  FOR rec IN
+    SELECT e.app_name, e.screen_name, e.metric_name,
+      round(avg(e.metric_value)) as avg_value, count(*) as sample_count,
+      max(e.metric_value) as max_value, t.warning_threshold, t.critical_threshold,
+      CASE WHEN avg(e.metric_value) >= t.critical_threshold THEN 'critical'
+           WHEN avg(e.metric_value) >= t.warning_threshold THEN 'warning' END as severity_level
+    FROM app_performance_events e
+    JOIN app_performance_thresholds t
+      ON t.app_name = e.app_name AND t.metric_name = e.metric_name
+      AND (t.screen_name IS NULL OR t.screen_name = e.screen_name) AND t.is_active = true
+    WHERE e.created_at >= now() - interval '1 hour'
+      AND e.is_synthetic = false
+    GROUP BY e.app_name, e.screen_name, e.metric_name, t.warning_threshold, t.critical_threshold
+    HAVING avg(e.metric_value) >= t.warning_threshold
+  LOOP
+    PERFORM ops_upsert_alert(
+      'slow_screen_' || rec.app_name || '_' || lower(replace(rec.screen_name, ' ', '_')) || '_' || rec.metric_name,
+      CASE WHEN rec.app_name = 'customer_app' THEN 'customer_app'
+           WHEN rec.app_name = 'driver_app' THEN 'driver_app' ELSE 'backend' END,
+      rec.severity_level, 'detection', rec.app_name,
+      'Slow ' || rec.screen_name || ' (' || rec.app_name || ')',
+      rec.metric_name || ' avg ' || rec.avg_value || 'ms (threshold: ' || rec.warning_threshold || 'ms) over ' || rec.sample_count || ' events in last hour. Max: ' || rec.max_value || 'ms',
+      NULL, NULL, NULL, NULL, NULL, NULL,
+      jsonb_build_object('avg_ms', rec.avg_value, 'max_ms', rec.max_value, 'sample_count', rec.sample_count, 'threshold_warning', rec.warning_threshold, 'threshold_critical', rec.critical_threshold)
+    );
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('slow_screens_detected', v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.ops_detect_slow_screens() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.ops_detect_stuck_dispatch()
+
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  FOR rec IN
+    SELECT id, status, extract(epoch FROM (now() - created_at))/60 as mins
+    FROM trips WHERE status IN ('searching','dispatching') AND created_at <= now() - interval '15 minutes' LIMIT 20
+  LOOP
+    PERFORM ops_upsert_alert('stuck_dispatch:' || rec.id, 'dispatch', 'warning', 'detection', 'backend',
+      'Trip stuck in dispatch', 'Trip in ' || rec.status || ' for ' || round(rec.mins::numeric) || ' min.',
+      rec.id, NULL, NULL, NULL, NULL, NULL,
+      jsonb_build_object('trip_id', rec.id, 'minutes', round(rec.mins::numeric)));
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('stuck_dispatch', v_count);
+EXCEPTION WHEN undefined_table THEN RETURN jsonb_build_object('stuck_dispatch', 0, 'note', 'table not found');
+END; $function$;
+REVOKE ALL ON FUNCTION public.ops_detect_stuck_dispatch() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.ops_detect_version_issues()
+
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE v_count int := 0; rec record;
+BEGIN
+  FOR rec IN
+    WITH version_stats AS (
+      SELECT app_name, app_version, round(avg(metric_value)) as avg_ms, count(*) as sample_count
+      FROM app_performance_events
+      WHERE created_at >= now() - interval '6 hours'
+        AND metric_name = 'screen_load_time' AND app_version IS NOT NULL
+        AND is_synthetic = false
+      GROUP BY app_name, app_version HAVING count(*) >= 5
+    ),
+    app_baseline AS (
+      SELECT app_name, round(avg(avg_ms)) as baseline_ms FROM version_stats GROUP BY app_name
+    )
+    SELECT vs.app_name, vs.app_version, vs.avg_ms, vs.sample_count, ab.baseline_ms,
+      round(((vs.avg_ms - ab.baseline_ms) / NULLIF(ab.baseline_ms, 0)) * 100) as pct_slower
+    FROM version_stats vs JOIN app_baseline ab ON ab.app_name = vs.app_name
+    WHERE vs.avg_ms > ab.baseline_ms * 1.5 AND vs.avg_ms > 3000
+  LOOP
+    PERFORM ops_upsert_alert(
+      'version_perf_' || rec.app_name || '_' || replace(rec.app_version, '.', '_'),
+      CASE WHEN rec.app_name IN ('customer_app','driver_app') THEN rec.app_name ELSE 'backend' END,
+      CASE WHEN rec.pct_slower > 100 THEN 'critical' ELSE 'warning' END,
+      'detection', rec.app_name,
+      'Version ' || rec.app_version || ' is ' || rec.pct_slower || '% slower (' || rec.app_name || ')',
+      'Avg screen load ' || rec.avg_ms || 'ms vs baseline ' || rec.baseline_ms || 'ms over ' || rec.sample_count || ' events',
+      NULL, NULL, NULL, NULL, NULL, NULL,
+      jsonb_build_object('app_version', rec.app_version, 'avg_ms', rec.avg_ms, 'baseline_ms', rec.baseline_ms, 'pct_slower', rec.pct_slower, 'sample_count', rec.sample_count)
+    );
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN jsonb_build_object('version_issues_detected', v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.ops_detect_version_issues() FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.ops_detect_api_latency_spikes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ops_detect_duplicate_bookings() FROM PUBLIC, anon, authenticated;
