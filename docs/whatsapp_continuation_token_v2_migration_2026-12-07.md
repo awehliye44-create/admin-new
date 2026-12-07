@@ -297,3 +297,59 @@ for card trips. Not applied — awaiting owner approval; the open alert `1423fef
 Rule (b) of `ops_detect_edge_bulk_deploy` must not treat a version-only change as a deployment; the first scheduled
 snapshot (after the Vault token is configured) must be checked for this before any `edge_unlogged_deploy` alert is
 trusted. Verify by comparing `ezbr_sha256` + `provider_updated_at`, which are unchanged.
+
+### 8.5 Corrections applied (directive 17:00 UTC — D1/D2/D3 approved; observed UTC)
+
+**D1 — website (`onecab-premium-build` commit `ec9d1f3`, pushed 17:16:03; publish preflight PASS
+`CANONICAL_PUBLISH_PASS` HEAD=`ec9d1f36…`).** `src/lib/payments.ts` now forwards `continuation_token` whenever the
+page's identity decision kept it (was dropped whenever a phone was present). New `src/lib/whatsappContinuation.ts`:
+unverified claim decode (display/matching only); `resolveCheckoutIdentity` keeps the token when the typed number is
+empty or equals the token's number, and releases it (token **not** sent, typed number only, backend decides →
+`PHONE_ALREADY_REGISTERED` if that number belongs to an account) when a different number is typed; URL-first token
+resolution with per-tab `sessionStorage` memory (refresh / in-site navigation / fresh link supersedes); release memory
+bound to the token; stable `client_request_id` per booking intent (duplicate taps / retries reuse the same backend
+idempotency key). Page: phone pre-filled and read-only from the token with "Use a different number" / "Use my WhatsApp
+number", contact gate satisfied by the WhatsApp identity, expired-link notice, registered-number toast with safe
+recovery copy; 6 new `booking.*` keys in en-GB + 18 locales. No client-side `phoneVerified`, no account creation, no
+`PHONE_ALREADY_REGISTERED` bypass. Tests: `src/test/whatsappContinuationIdentity.test.ts` (33 cases — genuine link,
+matching number in 4 formats, different number, new guest, website-only, missing/expired/forged/legacy/track/revoked
+tokens, refresh/navigation, fresh-link supersede, duplicate checkout, cross-customer A↔B, source lock); full suite
+174/175 (the 1 failure is the pre-existing `driverPortalReuse` cross-repo path test, unrelated). Bundle marker
+`wa-token-flow/2026-12-07-d1` compiled into the `WhatsAppBooking-*.js` chunk (`vite build` verified).
+**Deployment: owner Lovable Publish required** — live chunk at 17:18 was still `WhatsAppBooking-C66Rp2Or.js` without the
+marker (pre-D1 artifact). Post-publish check: `/tmp/deploy/verify_d1_live.sh` → `D1_LIVE_MARKER_PRESENT`. The genuine
+positive-path acceptance (inbound WhatsApp issuance bound to the correct existing customer) remains **OPEN** until the
+owner publishes and books from a registered number.
+
+**D2 — detector (`admin-new` commit `ac02a6a5`; migrations `20270310192000` applied 17:25:27 and `20270310193000`
+applied 17:26:22, both guarded after a dry run with `ROLLBACK`).** Read-only trace of every completed trip
+(all time): the only collection models ever used are `PLATFORM_COLLECTED` (card/Apple Pay/Google Pay, 192 trips) and
+`DRIVER_COLLECTED_COMMISSION_WALLET` (cash, 17 trips, last 2026-08-06); no corporate/deferred trip exists. Canonical
+card evidence = `trips.commission_pence` + exactly one `TRIP_EARNING_NET` ledger row; 181/181 captured platform trips
+have both and 179/181 satisfy `commission + net = fare` (the two exceptions are null-fare fixture leftovers excluded by
+the `gross > 0` filter). `payments.commission_amount_pence` rows: 0; `PLATFORM_COMMISSION` ledger rows: 22 trips. New
+`ops_classify_trip_commission(trip)` → `ok | missing | duplicate | incorrect | awaiting_capture | not_applicable` per
+model; detector emits `commission_missing` / `commission_duplicate` / `commission_incorrect` only (uncaptured
+completed trips are `awaiting_capture`, owned by the payment detectors). Replay on the live function: **77/77** card
+trips of the last 10 weeks `ok`; 179/179 captured platform trips `ok`; 13 historical cash trips with no commission
+evidence anywhere still classify `missing` (genuine positives preserved). Resolution migration is evidence-gated
+(trip must classify `ok`): alert `1423fef1…` (MK-261207-001) resolved 17:26:23 with `resolution=false_positive` +
+classification evidence in metadata; `2c29a255…` / `143027fc…` (MK-261206-001/002, already auto-resolved) annotated;
+3 events closed; nothing deleted, 330-row alert history intact. Detection runs at 17:25/17:30 produced no commission
+events. Lock: `supabase/tests/_shared/opsCommissionDetectorPaymentModelLock.test.ts` (13 cases incl. negative:
+missing / duplicate / incorrect / cash without debt). No change to capture, rates, earnings, ledger, settlement or
+payment records.
+
+**D3 — inventory detection (`admin-new` commit `a9785c0e`; migration `20270310194000` applied 17:33:50, guarded after
+dry run).** Comparison of the live Management API inventory (327 functions) with snapshot `7676e59c` (publisher_post
+13:59:25): version +1 for 327/327, **0** differences in `ezbr_sha256`, `verify_jwt`, `entrypoint_path`,
+`updated_at`. New `ops_edge_classify_change()` orders evidence as artifact (checksum; fail-closed when a checksum is
+unavailable) → config (`verify_jwt` / entrypoint) → redeploy (`updated_at` moved, same artifact) → `counter_only` →
+none; `ops_edge_publisher_record_matches()` matches a `deployed` log row by `post_ezbr_sha256` (version only when no
+checksum). Unlogged-deploy alerts fire only for artifact/config changes without a publisher record; same-artifact
+redeploy without a record is a warning; `counter_only` is one non-alerting `edge_version_counter_drift` event per
+snapshot. Rolled-back dry run against the live +1 inventory: 0 alerts, 1 info event (327 functions); synthetic
+artifact change on `create-guest-payment-intent` → critical financial alert, `verify_jwt` flip → critical, config change
+→ warning, same-artifact redeploy of an unpublished slug → warning. Bulk-cluster, retired-restored, unmanaged,
+`verify_jwt`, checksum-drift and collection/staleness rules unchanged. Live confirmation against the next scheduled
+snapshot (18:17 request / 18:20 ingest): see §8.6.
