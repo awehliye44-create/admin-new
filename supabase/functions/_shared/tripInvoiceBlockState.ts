@@ -1,9 +1,13 @@
 /**
- * DRAFT — not imported by any function yet (see ../DO_NOT_APPLY.txt).
- *
  * Invoice payment-gate block state: bounded revalidation + targeted recovery.
- * Pure helpers; the handler (tripInvoice.ts payment_gate branch) and the sweep
- * (sweep-pending-trip-invoices) consume these payloads once approved.
+ *
+ * Pure helpers consumed by the handler (tripInvoice.ts payment_gate branch) and
+ * the sweep (sweep-pending-trip-invoices). Columns: migration 20270310180000.
+ *
+ *  - Never terminal: every block schedules a next check (15 m → 1 h → 6 h → 24 h cap).
+ *  - Never `invoice_email_status`: that column describes email delivery only.
+ *  - Cleared the moment the payment state becomes invoice-eligible, so a
+ *    refund / re-capture / fare correction unblocks on the next bounded check.
  */
 
 export const INVOICE_BLOCK_STATE_PAYMENT_GATE = "payment_gate" as const;

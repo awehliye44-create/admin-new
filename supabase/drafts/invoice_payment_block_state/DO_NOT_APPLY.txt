@@ -1,9 +1,0 @@
-PREPARED — NOT APPLIED — NOT DEPLOYED (2026-12-07, awaiting separate approval)
-
-Scope: five customer trip invoices permanently re-blocked by the invoice payment
-gate every 5 minutes (sweep-pending-trip-invoices → trip-invoice-process →
-payment_gate blocked; 93–96 blocked trip_invoice_events per trip by 06:00 UTC).
-
-Nothing in this folder is wired into supabase/migrations or supabase/functions.
-Applying the SQL or copying the TS into _shared changes production invoice
-behaviour and requires explicit approval (see PHASE_BRIEF.txt §Approval).

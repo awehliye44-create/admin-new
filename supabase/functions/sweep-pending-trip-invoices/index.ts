@@ -16,6 +16,7 @@ import {
 } from "../_shared/tripInvoiceEligibility.ts";
 import { invokeTripInvoiceProcess } from "../_shared/tripInvoiceTrigger.ts";
 import { assertCronOrServiceRoleAuth } from "../_shared/cronEdgeAuth.ts";
+import { isInvoiceBlockDue } from "../_shared/tripInvoiceBlockState.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -55,7 +56,7 @@ Deno.serve(async (req) => {
     const { data: candidates, error } = await supabase
       .from("trips")
       .select(
-        "id, status, completed_at, payment_method, payment_status, payment_provider, provider_order_id, capture_amount_pence, invoice_email_sent, invoice_email_status, invoice_generated_at, invoice_pdf_url, tip_window_closed_at, tip_window_expires_at, tip_window_status",
+        "id, status, completed_at, payment_method, payment_status, payment_provider, provider_order_id, capture_amount_pence, invoice_email_sent, invoice_email_status, invoice_generated_at, invoice_pdf_url, tip_window_closed_at, tip_window_expires_at, tip_window_status, financial_outcome, invoice_payment_block_state, invoice_payment_block_next_check_at",
       )
       .eq("status", "completed")
       .eq("invoice_email_sent", false)
@@ -69,15 +70,26 @@ Deno.serve(async (req) => {
       // every tick and the rest of the backlog is never reached (2026-12-06).
       .is("invoice_generated_at", null)
       .is("invoice_pdf_url", null)
+      // Non-payable certification trips are never invoiceable (2026-12-07).
+      .or("financial_outcome.is.null,financial_outcome.neq.CERTIFICATION_NON_PAYABLE")
+      // Payment-gate blocked trips: bounded revalidation only when due
+      // (invoice_payment_block_next_check_at, 15 m → 1 h → 6 h → 24 h cap).
+      .or(
+        `invoice_payment_block_state.is.null,invoice_payment_block_next_check_at.is.null,invoice_payment_block_next_check_at.lte.${new Date().toISOString()}`,
+      )
       .order("completed_at", { ascending: true })
       .limit(limit);
 
     if (error) throw new Error(error.message);
 
     // Never retry intentional skip — no valid customer email.
+    const now = new Date();
     const eligible = (candidates ?? []).filter((row) => {
       const status = String(row.invoice_email_status ?? "").toLowerCase();
-      return status !== "skipped_no_valid_email";
+      if (status === "skipped_no_valid_email") return false;
+      if (row.financial_outcome === "CERTIFICATION_NON_PAYABLE") return false;
+      // Defence in depth for the SQL-side due filter above.
+      return isInvoiceBlockDue(row, now);
     });
 
     log("Candidates", { queried: candidates?.length ?? 0, eligible: eligible.length, dryRun });

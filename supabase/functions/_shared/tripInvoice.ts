@@ -9,6 +9,11 @@ import { fetchCompanyBranding, formatCompanyAddress } from "./companyBranding.ts
 import { sendResendEmail } from "./resendMail.ts";
 import { buildTripInvoiceHtml, type TripInvoiceHtmlData } from "./tripInvoiceHtml.ts";
 import {
+  buildInvoiceBlockClear,
+  buildInvoiceBlockUpdate,
+  INVOICE_BLOCK_STATE_PAYMENT_GATE,
+} from "./tripInvoiceBlockState.ts";
+import {
   isInvoiceEmailAllowed,
   paymentClassificationLabel,
   resolveTripInvoicePaymentState,
@@ -49,7 +54,15 @@ export interface TripInvoiceRow {
   discount_pence: number | null;
   offer_discount_pence: number | null;
   total_waiting_charge_pence: number | null;
+  pickup_waiting_charge_pence?: number | null;
+  arrival_cancellation_applied?: boolean | null;
+  arrival_cancellation_fee?: number | null;
   airport_charge_pence: number | null;
+  financial_outcome?: string | null;
+  invoice_payment_block_state?: string | null;
+  invoice_payment_block_first_at?: string | null;
+  invoice_payment_block_attempts?: number | null;
+  invoice_payment_block_next_check_at?: string | null;
   invoice_no: string | null;
   invoice_pdf_path: string | null;
   invoice_pdf_url: string | null;
@@ -71,7 +84,7 @@ export interface TripInvoiceRow {
 }
 
 const TRIP_COLUMNS =
-  "id, trip_number, trip_code, passenger_id, passenger_name, status, payment_method, currency_code, currency, completed_at, created_at, pickup_address, dropoff_address, base_fare_pence, gross_fare_pence, final_fare_pence, final_customer_fare_pence, capture_amount_pence, extras_pence, tip_pence, tip_amount_pence, discount_pence, offer_discount_pence, total_waiting_charge_pence, airport_charge_pence, invoice_no, invoice_pdf_path, invoice_pdf_url, invoice_generated_at, invoice_email_sent, invoice_email_status, invoice_email_sent_at, invoice_total_paid_pence, refund_amount_pence, refunded_at, payment_status, payment_collection_model, financial_model, cash_collected_at, driver_payment_confirmed_at, tip_window_closed_at, tip_window_expires_at, tip_window_status";
+  "id, trip_number, trip_code, passenger_id, passenger_name, status, payment_method, currency_code, currency, completed_at, created_at, pickup_address, dropoff_address, base_fare_pence, gross_fare_pence, final_fare_pence, final_customer_fare_pence, capture_amount_pence, extras_pence, tip_pence, tip_amount_pence, discount_pence, offer_discount_pence, total_waiting_charge_pence, pickup_waiting_charge_pence, arrival_cancellation_applied, arrival_cancellation_fee, airport_charge_pence, financial_outcome, invoice_payment_block_state, invoice_payment_block_first_at, invoice_payment_block_attempts, invoice_payment_block_next_check_at, invoice_no, invoice_pdf_path, invoice_pdf_url, invoice_generated_at, invoice_email_sent, invoice_email_status, invoice_email_sent_at, invoice_total_paid_pence, refund_amount_pence, refunded_at, payment_status, payment_collection_model, financial_model, cash_collected_at, driver_payment_confirmed_at, tip_window_closed_at, tip_window_expires_at, tip_window_status";
 
 export function currencySymbol(code: string): string {
   if (code === "GBP") return "£";
@@ -188,6 +201,12 @@ export async function loadTripInvoicePaymentState(
       gross_fare_pence: trip.gross_fare_pence,
       tip_pence: trip.tip_pence,
       tip_amount_pence: trip.tip_amount_pence,
+      total_waiting_charge_pence: trip.total_waiting_charge_pence,
+      pickup_waiting_charge_pence: trip.pickup_waiting_charge_pence,
+      discount_pence: trip.discount_pence,
+      offer_discount_pence: trip.offer_discount_pence,
+      arrival_cancellation_applied: trip.arrival_cancellation_applied,
+      arrival_cancellation_fee: trip.arrival_cancellation_fee,
       cash_collected_at: trip.cash_collected_at,
       driver_payment_confirmed_at: trip.driver_payment_confirmed_at,
     },
@@ -814,6 +833,19 @@ export async function handleTripInvoiceAction(
   try {
     const paymentState = await loadTripInvoicePaymentState(supabase, trip);
     const emailAllowed = isInvoiceEmailAllowed(paymentState);
+    const now = new Date();
+    // Invoice-specific block state (migration 20270310180000): bounded
+    // revalidation while the payment gate blocks, targeted recovery (clear) the
+    // moment the state becomes eligible. Never written to invoice_email_status.
+    const blockPatch = emailAllowed
+      ? (trip.invoice_payment_block_state === INVOICE_BLOCK_STATE_PAYMENT_GATE
+        ? buildInvoiceBlockClear(now)
+        : {})
+      : buildInvoiceBlockUpdate(
+        trip,
+        `${paymentState.paymentClassification}: ${paymentState.blockReason ?? "payment not confirmed"}`,
+        now,
+      );
 
     await supabase
       .from("trips")
@@ -825,6 +857,7 @@ export async function handleTripInvoiceAction(
         invoice_payment_evidence_source: paymentState.evidenceSource,
         invoice_payment_evidence_ids: paymentState.providerTransactionIds,
         invoice_payment_resolved_at: paymentState.resolvedAt,
+        ...blockPatch,
       })
       .eq("id", trip.id);
 
@@ -834,6 +867,8 @@ export async function handleTripInvoiceAction(
         classification: paymentState.paymentClassification,
         paid_pence: paymentState.authoritativePaidPence,
         final_fare_pence: paymentState.finalFarePence,
+        block_attempts: (blockPatch as { invoice_payment_block_attempts?: number }).invoice_payment_block_attempts ?? null,
+        block_next_check_at: (blockPatch as { invoice_payment_block_next_check_at?: string }).invoice_payment_block_next_check_at ?? null,
       });
       return {
         success: false,

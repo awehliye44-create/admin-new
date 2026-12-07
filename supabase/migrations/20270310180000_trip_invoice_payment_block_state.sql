@@ -1,4 +1,4 @@
--- DRAFT — DO NOT APPLY WITHOUT APPROVAL (see ../DO_NOT_APPLY.txt)
+-- Approved 2026-12-07 06:48 UTC (invoice payment-block architecture).
 --
 -- Invoice-specific payment-gate block state with bounded revalidation.
 -- Replaces the implicit "re-invoke every 5 minutes forever" behaviour of
@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS trips_invoice_sweep_due_idx
     AND invoice_generated_at IS NULL
     AND invoice_pdf_url IS NULL;
 
--- Bounded backoff in SQL for admin / RPC parity with tripInvoiceBlockState.draft.ts
+-- Bounded backoff in SQL for admin / RPC parity with _shared/tripInvoiceBlockState.ts
 CREATE OR REPLACE FUNCTION public.trip_invoice_block_next_check(p_attempts integer, p_now timestamptz DEFAULT now())
 RETURNS timestamptz
 LANGUAGE sql

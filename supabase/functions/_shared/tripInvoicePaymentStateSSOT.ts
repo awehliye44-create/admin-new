@@ -1,3 +1,7 @@
+import {
+  computeSettlementTotalPence,
+  resolveCustomerPayablePenceForAudit,
+} from "./extraPaymentRecoverySSOT.ts";
 import { invoiceTipPenceFromConfirmedCapture } from "./tripPaymentFinalised.ts";
 
 /**
@@ -64,6 +68,13 @@ export interface TripPaymentEvidenceTrip {
   driver_payment_confirmed_at?: string | null;
   tip_pence?: number | null;
   tip_amount_pence?: number | null;
+  /** Waiting / discount evidence for the authoritative payable (extraPaymentRecoverySSOT). */
+  total_waiting_charge_pence?: number | null;
+  pickup_waiting_charge_pence?: number | null;
+  discount_pence?: number | null;
+  offer_discount_pence?: number | null;
+  arrival_cancellation_applied?: boolean | null;
+  arrival_cancellation_fee?: number | null;
 }
 
 export interface PaymentSessionEvidence {
@@ -115,13 +126,30 @@ export function resolveTripPaymentModel(trip: TripPaymentEvidenceTrip): TripPaym
   return "PLATFORM_COLLECTED";
 }
 
+/**
+ * Fare the customer owes for THIS trip, excluding tip (tip is added separately
+ * by the caller via invoiceTipPenceFromConfirmedCapture so it is counted once).
+ *
+ * Delegates to the existing authoritative payable (`resolveCustomerPayablePenceForAudit`,
+ * the same function admin-get-trip-payment-state uses) with the tip zeroed:
+ * final_customer_fare_pence excludes waiting charges by design (completion gate
+ * 20270301140000), so waiting is included exactly once here and discounts /
+ * modifications are honoured the same way as the admin payment view.
+ * 2026-12-07: three correctly collected trips (fare + waiting [+ tip]) were
+ * flagged RECONCILIATION_REQUIRED because the previous implementation compared
+ * the capture against the waiting-less customer fare.
+ */
 export function resolveFinalFarePence(trip: TripPaymentEvidenceTrip): number {
-  const candidates = [
-    trip.final_customer_fare_pence,
-    trip.final_fare_pence,
-    trip.gross_fare_pence,
-  ];
-  for (const value of candidates) {
+  const tipless = { ...trip, tip_pence: 0, tip_amount_pence: 0 };
+  const settlementTotalPence = computeSettlementTotalPence(tipless);
+  const payable = resolveCustomerPayablePenceForAudit({
+    trip: tipless,
+    settlementTotalPence,
+    capturedPence: null,
+  });
+  if (Number.isFinite(payable) && payable > 0) return Math.round(payable);
+  // Legacy rows without final_fare_pence: keep the historical fallback order.
+  for (const value of [trip.final_customer_fare_pence, trip.gross_fare_pence]) {
     if (value != null && Number.isFinite(Number(value)) && Number(value) > 0) {
       return Math.round(Number(value));
     }
@@ -402,15 +430,19 @@ export function resolveTripInvoicePaymentState(args: {
     };
   }
 
-  // A covered passenger tip is collected on top of the fare. A later refund of the
-  // fare must not turn the remaining tip into an unexplained overpayment.
+  // A covered passenger tip is collected on top of the fare. The legitimately
+  // collectible amount is fare + covered tip; it is compared against NET paid
+  // (gross − refunded). Subtracting the refund here as well double-counted it,
+  // so a refund that reconciled an over-capture back to the fare still read as
+  // an unexplained overpayment (spec test "MIRROR — 982 … = 982", and the
+  // post-refund unblock of MK-260925-003, 2026-12-07).
   const coveredTip = invoiceTipPenceFromConfirmedCapture({
     paymentMethod: trip.payment_method,
     captureAmountPence: grossCaptured,
     finalFarePence,
     requestedTipPence: trip.tip_pence ?? trip.tip_amount_pence ?? 0,
   });
-  const explainedPaidPence = Math.max(0, finalFarePence + coveredTip - refunded);
+  const explainedPaidPence = Math.max(0, finalFarePence + coveredTip);
 
   // ── Safety invariant: unexplained overpayment must never render as a clean "PAID" invoice ──
   if (netPaid > explainedPaidPence + PAID_TOLERANCE_PENCE) {
