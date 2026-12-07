@@ -1,0 +1,13 @@
+{
+    "id": "a8b2c782-bdcb-43a1-8da3-257a61b90cc2",
+    "slug": "wa-book-token",
+    "name": "wa-book-token",
+    "status": "ACTIVE",
+    "version": 84,
+    "created_at": 1789448096525,
+    "updated_at": 1789448096525,
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_thazislrdkjpvvghtvzo_a8b2c782-bdcb-43a1-8da3-257a61b90cc2_1/source/index.ts",
+    "ezbr_sha256": "67e9ae2e723bb3516fdfc2614c847fdde96c330beb0029082b8e4e214c280ef6"
+}
