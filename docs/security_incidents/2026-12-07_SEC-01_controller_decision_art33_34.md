@@ -44,9 +44,15 @@ zero invocations of either function apart from the operator's probes on 2026-12-
   provider API 404 verified; publisher refuses re-publication of retired slugs; detection now alerts if a retired slug
   reappears.
 - Forged `book` tokens: strict-expiry consumers reject every token minted before retirement from **12:53 UTC**
-  (2 h TTL); the remaining consumers never accepted forged tokens (see record §2.2). **Verified 12:21–12:35 UTC**
-  (incident record §5a): retired artifact TTL fixed at 7 200 s, slug absent, no third-party invocation of the slug
-  after awareness, all five consumers enumerated, 0 consumer requests / 0 sessions / 0 trips since awareness.
+  (2 h TTL); the remaining consumers never accepted forged tokens (see record §2.2). 12:53 UTC is a **calculated**
+  deadline. Checks **observed 12:21–12:35 UTC** (record §5a, before the deadline): retired artifact TTL fixed at
+  7 200 s, slug absent, only operator probes of the slug after awareness (3, all `curl`, London), all five consumers
+  enumerated. Checks **observed 13:30–13:34 UTC** (record §5b, after the deadline): 0 consumer requests 12:53:51 →
+  13:33:55, 0 sessions / 0 trips / 0 token-bearing sessions since awareness.
+- Permanent remediation (PR #153) **deployed 2026-12-07 13:59:18 UTC** (record §5c): dedicated signing key, fail-closed,
+  issuance records with revocation enforced by every consumer, phone verification bound to inbound-WhatsApp issuance and
+  the same customer. Legacy token acceptance ends **19:59:18 UTC** (bounded, code ceiling 2026-12-09). Residual R2–R4
+  closed; R1 (retention gap 2026-09-15 → 2026-11-30) unchanged. End-of-window verification pending.
 - All other unmanaged functions resolved the same day; zero unmanaged functions remain.
 
 ## F. Remaining risks

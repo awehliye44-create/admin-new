@@ -157,3 +157,25 @@ pre-PR `main` is refused by Gate 2b. The table is additive and harmless.
 | Cross-customer denial (token A on booking B) | §4b identity gate + exact-token binding | pass (local) |
 | Missing signing configuration → 503 / no link | §4b no-key | pass (local) |
 | Revocation enforced in all 5 consumers; previous-key UNTIL bound; legacy ceiling; publisher floor | V2Lock tests 5–7 + e2e | pass |
+
+## 7. Production activation record (observed UTC, 2026-12-07)
+
+| Event | Time |
+|---|---|
+| Migration `20270310189000` applied (guarded, after dry run with ROLLBACK) | 13:36:27 |
+| Secrets set: `WHATSAPP_CONTINUATION_SIGNING_KEY` (384-bit, never printed), `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` | 13:37 (provisional until 20:01:44) → corrected 14:01 to exact value |
+| PR #153 merged ff `db50c712`; `main` CI success | 13:36:04 / 13:42 |
+| Publisher dry run (all gates incl. 2b) `5f6e2df4`; CI success | 13:50 / 13:56 |
+| Publisher deploy: webhook v138 13:57:19, status v107 13:57:31, action v94 13:57:50, realtime v20 13:58:12, cgpi v128 13:59:05, out-of-area v36 13:59:21 (log rows) | **activation 13:59:18** (last artifact live) |
+| **Legacy acceptance deadline** | **2026-12-07T19:59:18Z** |
+| Checksums verified against live inventory; `ops_detect_edge_bulk_deploy()` 0 alerts; negative probes pass (incident record §5c) | 14:00–14:04 |
+
+Mixed-version exposure: 13:57:19 → 13:59:18 (new webhook minting v2 while older consumers still live) — safe by
+design: old consumers verify the v2 signature with the current key? **No** — old consumers only know legacy material,
+so a v2 link opened in that 2-minute window would have been refused with 401 until the consumer was published; no
+such request occurred (edge logs: only operator probes since 13:57:19). Legacy links minted before 13:57:19 remain
+valid on the new consumers until 19:59:18.
+
+End-of-window checks (due ≥ 19:59:18 UTC): legacy token refused by all session consumers; expired legacy cannot
+create bookings or phone verification; current v2 tokens operate; no fallback material in code (`security_floor`);
+then unset `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL`.

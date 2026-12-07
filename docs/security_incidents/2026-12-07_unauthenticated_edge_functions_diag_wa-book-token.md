@@ -88,15 +88,20 @@ Conclusion: **unauthorised access is unproven and unprovable for ~133 of 140 day
    three session consumers were never reachable with forged tokens. **No secret rotation performed** (would have
    invalidated legitimate customer links and WhatsApp webhook verification for no additional benefit).
 
-## 5a. Containment verification after 12:53 UTC (performed 2026-12-07 12:21–12:35 UTC)
+## 5a. Containment verification — checks performed 2026-12-07 12:21–12:35 UTC (BEFORE the calculated 12:53:51 UTC deadline)
 
-Directive 11:44 §4: containment is **not** asserted from endpoint removal or elapsed lifetime alone. Evidence:
+Directive 11:44 §4: containment is **not** asserted from endpoint removal or elapsed lifetime alone.
+
+Chronology correction (directive 12:54 §6): the earlier report labelled "as of 12:45 UTC" presented this section as
+verification *after* 12:53 UTC. The checks below were in fact **observed 12:21–12:35 UTC**; 12:53:51 UTC is a
+**calculated** expiry deadline (last possible mint 10:53:51 + 7 200 s), not an observation. Observations made after
+the deadline are in §5b. Evidence (observed 12:21–12:35 UTC):
 
 | Check | Result |
 |---|---|
 | Retired artifact TTL | `wa-book-token` v84 source (`docs/edge_retirements/2026-12-07_wa-book-token/source`, sha256 `e9bc4b86…`) hard-codes `exp = now + 7200`; no caller-controlled TTL, no `track` purpose. Last possible mint ≤ 10:53:51 UTC (publish-log `retired` row) ⇒ every oracle token expired ≤ **12:53:51 UTC**. |
 | Endpoint | Management API inventory 12:21 UTC: `wa-book-token` absent (327 live, 0 unmanaged); publisher gate 2 refuses the retired slug. |
-| Invocations of the retired slug, 10:28 → 12:35 UTC (provider logs, `function_id a8b2c782…`) | 2 × HTTP 200 — the operator probes at 10:40 (dry run) and 10:50 (retire `probe_pre`). No third-party invocation after awareness. |
+| Invocations of the retired slug, 10:28 → 12:35 UTC (provider logs, `function_id a8b2c782…`) | **3** (corrected 13:34 UTC from "2" by re-query on `request.pathname`): 10:41:17 GET 200, 10:53:38 GET 200, 10:53:48 GET **404** — all `curl/8.7.1`, London, = the operator probes (dry run, retire `probe_pre`, retire `probe_post`). No third-party invocation after awareness. |
 | Consumers that could still accept a signed legacy token | Enumerated by source on `main` `99a94503`: `create-guest-payment-intent`, `whatsapp-booking-out-of-area-notify` (strict expiry — `exp <= now` ⇒ reject; verified in `whatsappContinuationToken.ts:111`), `guest-trip-status`, `guest-trip-action`, `guest-trip-realtime-session` (strict first, then `allowExpired` **only for `purpose=book` and only when the token string equals the stored `payment_sessions.booking_snapshot.continuation_token` for that `wa_id`**). No other Edge function, web page or native app verifies these tokens (web only forwards `continuation_token`). Live artifacts of all five consumers are v105/v92/v18/v126/v34 from the 06:55 UTC bulk deploy — same code as `main`. |
 | Could an oracle token still open a session via `allowExpired`? | Only if an attacker had used it to create a session **before** 10:53 (that token would then be their own session's stored token — self-access only). Production: payment sessions created since awareness 10:28 UTC = **0**; sessions with a stored token on a pre-existing customer account since 10:28 = **0**; guest/web/WhatsApp trips created since 10:28 = **0**. Since 2026-11-21 (phoneVerified path live): 1 session, new guest, no trip. |
 | Invocations of all consumers since awareness | `create-guest-payment-intent`, `whatsapp-booking-out-of-area-notify`, `guest-trip-*`, `whatsapp-webhook`: **0** requests 10:28 → 12:35 UTC (only the cron sweeps `whatsapp-session-expire` 116 × 200, `whatsapp-inbound-retry-sweep` 58 × 200). |
@@ -104,9 +109,33 @@ Directive 11:44 §4: containment is **not** asserted from endpoint removal or el
 
 Conclusion: the oracle path is contained — no token minted by the retired endpoint can be accepted by any
 consumer after 12:53:51 UTC except as a key to the holder's own pre-existing session, and no such session exists.
-Residual R2–R4 (shared signing material, no revocation, signature-as-verification) are addressed by PR #153 and remain
-open until it is reviewed and deployed. R1 (7-day log retention) is unchanged: the period 2026-09-15 → 2026-11-30 cannot
-be reconstructed.
+Residual R2–R4 (shared signing material, no revocation, signature-as-verification) are addressed by PR #153 (see §5c).
+R1 (7-day log retention) is unchanged: the period 2026-09-15 → 2026-11-30 cannot be reconstructed.
+
+## 5b. Observations AFTER the calculated deadline (observed 2026-12-07 13:30–13:34 UTC)
+
+| Observation (actual timestamp) | Result |
+|---|---|
+| 13:30:19 UTC — production DB (`now()` returned by the query) | payment sessions created since 10:28 UTC = **0**; trips since 10:28 = **0**; sessions with `booking_source=whatsapp_booking` since 10:28 = **0**; sessions carrying a `continuation_token` since 10:28 = **0**. |
+| 13:33:55 UTC — provider edge logs, window 12:53:51 → 13:33:55 UTC, `request.pathname` matching `create-guest-payment-intent`, `whatsapp-booking-out-of-area-notify`, `guest-trip-status`, `guest-trip-action`, `guest-trip-realtime-session`, `whatsapp-webhook`, `wa-book-token`, `/diag` | **0 requests** (empty result). Control query on 10:00 → 12:53:51 returned the known operator probes only (`/diag` 6 × 10:28:38–10:29:43; `wa-book-token` 3 × 10:41:17–10:53:48), confirming the query shape. |
+| Calculated vs observed | Deadline 12:53:51 UTC is derived from the retired artifact's fixed 7 200 s TTL and the last possible mint (publish-log `retired` row 10:53:51). The observations above are the first evidence recorded after that instant; they show no consumer traffic and no session/trip creation across the entire window 10:28 → 13:33 UTC. |
+
+## 5c. Permanent remediation deployed (PR #153 — observed timestamps)
+
+| Step | Observed (UTC) |
+|---|---|
+| Migration `20270310189000` (issuance table, RLS, guard trigger, purge cron) applied via guarded procedure | 13:36:27 (post-apply: table present, RLS on, 0 policies, `service_role` INSERT/SELECT/UPDATE only, grantees `postgres,service_role`, 4 indexes, cron job 1, migration recorded) |
+| Dedicated signing key (`openssl rand -base64 48`, 384 bits) + `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` set as Edge secrets (names only; value never printed) | 13:37 |
+| PR #153 merged fast-forward (`db50c712`, CI success on the exact SHA); `main` CI success | 13:36:04 / 13:42 |
+| Controlled publisher (`src=5f6e2df4`, CI success, Gate 2b security floor, financial approval recorded): `whatsapp-webhook` v138, `guest-trip-status` v107, `guest-trip-action` v94, `guest-trip-realtime-session` v20, `create-guest-payment-intent` v128, `whatsapp-booking-out-of-area-notify` v36 | first 13:57:19.5, **all six live 13:59:18** (`updated_at` of the last artifact 13:59:17.9) |
+| Live artifact checksums == publisher records (`ops_edge_publish_log` 6 rows `deployed`, `docs/edge_publish_log/publish-log.jsonl`); `ops_detect_edge_bulk_deploy()` → 0 alerts | 14:00 |
+| **Legacy acceptance deadline** (`WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL`, exact activation + 6 h; code ceiling 2026-12-09T00:00Z) | **2026-12-07T19:59:18Z** |
+| Production negative probes (no booking, no charge): webhook GET wrong verify token 403; POST unsigned 403 `invalid_signature`; POST bad signature 403; forged v2 and legacy-shaped tokens → 401 on `guest-trip-status`, `guest-trip-action`, `guest-trip-realtime-session`, `whatsapp-booking-out-of-area-notify` (`INVALID_CONTINUATION_TOKEN`), `create-guest-payment-intent` (`INVALID_CONTINUATION_TOKEN`); typed test number + out-of-area pickup refused at the coverage gate before any session (`OUTSIDE_AREA`). DB after probes: 0 sessions, 0 trips, 0 new customers; 3 issuance rows all `website_phone_entry` for the operator's test number (cannot establish phone verification; expire 16:03 UTC; purged by cron after 7 days). | 14:01–14:04 |
+
+R2 (shared signing material) → closed at 13:59:18 for all producers; legacy verification ends 19:59:18.
+R3 (no revocation) → closed (issuance records, `jti`, revocation enforced by all five consumers).
+R4 (signature-as-verification) → closed (`phoneVerified` requires inbound-WhatsApp issuance bound to the same customer).
+The permanent architecture is **not declared complete** until the end-of-window checks at 19:59:18 UTC pass (directive §4).
 
 ## 6. Residual risks
 
