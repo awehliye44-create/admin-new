@@ -11564,6 +11564,7 @@ export type Database = {
           battery_level: number | null
           created_at: string
           driver_id: string
+          eligibility_revalidated_on: string | null
           heading: number | null
           last_coordinate_change_at: string | null
           last_gps_recorded_at: string | null
@@ -11601,6 +11602,7 @@ export type Database = {
           battery_level?: number | null
           created_at?: string
           driver_id: string
+          eligibility_revalidated_on?: string | null
           heading?: number | null
           last_coordinate_change_at?: string | null
           last_gps_recorded_at?: string | null
@@ -11637,6 +11639,7 @@ export type Database = {
           battery_level?: number | null
           created_at?: string
           driver_id?: string
+          eligibility_revalidated_on?: string | null
           heading?: number | null
           last_coordinate_change_at?: string | null
           last_gps_recorded_at?: string | null
@@ -33958,6 +33961,7 @@ export type Database = {
           battery_level: number | null
           created_at: string
           driver_id: string
+          eligibility_revalidated_on: string | null
           heading: number | null
           last_coordinate_change_at: string | null
           last_gps_recorded_at: string | null
@@ -34275,6 +34279,17 @@ export type Database = {
       ensure_trip_stops_for_assignment: {
         Args: { p_trip_id: string }
         Returns: undefined
+      }
+      evaluate_presence_online_eligibility: {
+        Args: {
+          p_driver: Omit<
+            Database["public"]["Tables"]["drivers"]["Row"],
+            Database["public"]["Tables"]["drivers"]["ComputedFields"]
+          >
+          p_revalidated_on: string
+          p_today: string
+        }
+        Returns: Json
       }
       evaluate_scheduled_advance_window: {
         Args: {
@@ -36181,6 +36196,20 @@ export type Database = {
         Args: { point_lat: number; point_lng: number; polygon_geojson: Json }
         Returns: boolean
       }
+      presence_sweep_action: {
+        Args: {
+          d: Omit<
+            Database["public"]["Tables"]["drivers"]["Row"],
+            Database["public"]["Tables"]["drivers"]["ComputedFields"]
+          >
+          dp: Omit<
+            Database["public"]["Tables"]["driver_presence"]["Row"],
+            Database["public"]["Tables"]["driver_presence"]["ComputedFields"]
+          >
+          p_ttl_seconds: number
+        }
+        Returns: string
+      }
       process_document_storage_cleanup_batch: {
         Args: { p_limit?: number }
         Returns: number
@@ -37430,6 +37459,7 @@ export type Database = {
           battery_level: number | null
           created_at: string
           driver_id: string
+          eligibility_revalidated_on: string | null
           heading: number | null
           last_coordinate_change_at: string | null
           last_gps_recorded_at: string | null
