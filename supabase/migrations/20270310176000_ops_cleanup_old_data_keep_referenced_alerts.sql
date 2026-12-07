@@ -34,7 +34,7 @@
 --   • app_performance_events: > 14 d, non-synthetic, not error/timeout/failed,
 --     metric_name not matching error/fail/payment/hold/dispatch
 --   • ops_alert_summaries: > 30 d
---   • ops_alerts: resolved > 30 d AND unreferenced by ops_events (new guard)
+--   • ops_alerts: resolved > 30 d AND unreferenced by ops_events / ops_workflow_events (new guard)
 --
 -- Rollback: supabase/migrations/rollback/rollback_20270310176000_ops_cleanup_old_data_keep_referenced_alerts.sql
 -- (restores the 20270310174000 body).
