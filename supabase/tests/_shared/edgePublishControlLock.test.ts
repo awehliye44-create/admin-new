@@ -182,3 +182,16 @@ Deno.test("D3 (2026-12-07): deployment detection is artifact/config based — pr
   assert(!/functions (deploy|delete)|DELETE FROM public\.ops_edge_function_inventory|database\/query/.test(mig194));
   assertMatch(mig194, /REVOKE ALL ON FUNCTION public\.ops_detect_edge_bulk_deploy\(\) FROM PUBLIC, anon, authenticated;/);
 });
+
+Deno.test("historical bulk alert reconciliation skips only evidence-resolved fingerprints (future buckets still alert)", () => {
+  const mig195 = Deno.readTextFileSync(root + "supabase/migrations/20270310196000_ops_edge_bulk_deploy_historical_reconcile.sql");
+  assertMatch(mig195, /fingerprint = 'edge_bulk_deploy:2026-12-07T06:55'/);
+  assertMatch(mig195, /'resolution', 'historical_reconciled'/);
+  assertMatch(mig195, /COALESCE\(a\.metadata->>'resolution', ''\) = 'historical_reconciled'/);
+  assertMatch(mig195, /evidence_snapshot_id', '70b480df-f00d-4491-9ec9-858b3e4db956'/);
+  assert(!/DELETE FROM public\.ops_alerts/.test(mig195));
+  assert(!/functions (deploy|delete)|database\/query/.test(mig195));
+  // Detector body retained (artifact/config rules still present).
+  assertMatch(mig195, /\) IN \('artifact', 'config'\)\s+AND NOT public\.ops_edge_publisher_record_matches/);
+  assertMatch(mig195, /'edge_version_counter_drift'/);
+});
