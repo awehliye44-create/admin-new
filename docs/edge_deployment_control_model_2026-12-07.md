@@ -74,6 +74,7 @@ Run in order; each produces evidence for the report.
 | 9 | GitHub synchronisation | `git fetch origin && git status -sb` on `main`; Lovable branch pushes arrive | in sync |
 | 10 | Lovable cannot redeploy | ask Lovable to "deploy edge functions" → it must report no Supabase connection; inventory snapshot afterwards shows no version change | confirmed |
 | 11 | Ruleset | `gh api repos/{owner}/{repo}/rulesets/27216063` → `bypass_actors: []`, rules include `pull_request` + `required_status_checks` (`Build · SSOT guards`, `PostgreSQL gates · …`) | enforced for admins too |
+| 12 | Emergency access preserved and auditable | §3 break-glass: publisher `--ci-override "<reason>"` (still enforces clean tree, HEAD == origin/main, authorised slug, **Gate 2b security floor**, financial approval, publish-log row + inventory pre/post snapshots); detection stays silent only for logged `deployed` rows; rotate the break-glass token after use | one documented path; no silent path |
 
 GitHub ruleset changes (owner): Settings → Rules → "main required CI including PostgreSQL gates" → remove the
 Repository admin bypass; add **Require a pull request before merging** (0 approvals is acceptable for a solo owner,
