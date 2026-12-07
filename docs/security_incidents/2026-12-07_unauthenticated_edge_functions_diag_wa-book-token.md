@@ -161,6 +161,13 @@ Full audit: `docs/whatsapp_continuation_token_v2_migration_2026-12-07.md` §8. S
 - Side findings, not WhatsApp-related: `ops_detect_missing_commissions` false positive for every completed card trip
   (D2, open alert 16:00:05 — commission is recorded); Management API `version` +1 for all 327 functions with unchanged
   artifacts (D3).
+- Corrections (directive 17:00 UTC; details and timestamps in the migration report §8.5): D1 website fix committed
+  `onecab-premium-build` `ec9d1f3` (token preserved through the mandatory phone field, released only when a different
+  number is typed; no `PHONE_ALREADY_REGISTERED` bypass) — **awaiting owner Lovable Publish**, live artifact still
+  pre-D1 at 17:18; D2 migrations `20270310192000`/`20270310193000` applied 17:25:27/17:26:22 (payment-model SSOT
+  classifier, 77/77 card trips `ok`, false-positive alert resolved with evidence, history intact); D3 migration
+  `20270310194000` applied 17:33:50 (artifact/config-based deployment detection; version counter alone never alerts).
+  Positive-path identity-binding acceptance remains open until D1 is published and exercised from a registered number.
 
 ## 6. Residual risks
 
