@@ -355,14 +355,6 @@
    "calls_last_24h": 0,
    "action": "decide merge vs retire"
   },
-  "diag": {
-   "deployed_version": 203,
-   "status": "DELETED_IN_GIT_STILL_DEPLOYED",
-   "git": "deleted by gpt-engineer-app[bot] 1d4dfc778 (2026-09-24)",
-   "risk": "service-role data dump (ride_offers/trips/drivers) behind verify_jwt=false — no auth gate",
-   "calls_last_24h": 0,
-   "action": "retire (delete deployment) after approval"
-  },
   "wa-book-token": {
    "deployed_version": 84,
    "status": "NO_GIT_SOURCE",
@@ -419,6 +411,27 @@
    ],
    "invocations_7d_at_import": 0,
    "deployment_unchanged": true
+  }
+ },
+ "retired": {
+  "diag": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 203,
+   "ezbr_sha256": "df570a15413f9e06b8d72cd928398c408262da2563ebe3c3e2b554431fd4cd29",
+   "verify_jwt": false,
+   "function_id": "8dec9e1b-668f-48a0-8417-78fe55d3c9c2",
+   "reason": "unauthenticated service-role data dump (verify_jwt=false), deleted from git 2026-09-24, zero consumers",
+   "approval": "directive 2026-12-07 10:23 §1 immediate retirement",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_diag",
+   "source_manifest_sha256": "d4859e3856347c8ca8689c8faca14b7c5811625fb2415711144064a3b135a19e",
+   "prior_investigation": {
+    "deployed_version": 203,
+    "status": "DELETED_IN_GIT_STILL_DEPLOYED",
+    "git": "deleted by gpt-engineer-app[bot] 1d4dfc778 (2026-09-24)",
+    "risk": "service-role data dump (ride_offers/trips/drivers) behind verify_jwt=false — no auth gate",
+    "calls_last_24h": 0,
+    "action": "retire (delete deployment) after approval"
+   }
   }
  }
 }
