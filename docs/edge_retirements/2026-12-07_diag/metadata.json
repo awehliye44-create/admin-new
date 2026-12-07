@@ -1,0 +1,14 @@
+{
+    "id": "8dec9e1b-668f-48a0-8417-78fe55d3c9c2",
+    "slug": "diag",
+    "name": "diag",
+    "status": "ACTIVE",
+    "version": 203,
+    "created_at": 1784562018399,
+    "updated_at": 1789598329829,
+    "verify_jwt": false,
+    "import_map": true,
+    "entrypoint_path": "supabase/functions/diag/index.ts",
+    "import_map_path": "supabase/functions/deno.json",
+    "ezbr_sha256": "df570a15413f9e06b8d72cd928398c408262da2563ebe3c3e2b554431fd4cd29"
+}
