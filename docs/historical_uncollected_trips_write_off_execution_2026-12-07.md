@@ -75,3 +75,16 @@ Both trips: nothing changed.
   trips with both a discount and a waiting charge; no live trip currently affected was identified in this work.
 - 82 of 208 completed trips reference `passenger_id` values with no `customers` row (deleted pre-launch
   identities). Any future receivable-based treatment of such trips will hit the same FK limitation.
+
+## 5. Aggregate reporting limitation (accepted 2026-12-07 10:53; no reporting architecture change)
+
+The six write-offs exist only as `admin_payment_audit` rows (`action = 'finance_note'`,
+`metadata.kind = 'HISTORICAL_UNCOLLECTED_WRITE_OFF'`). They are visible per trip (Admin `PaymentControlsCard` audit
+history) and queryable (`select trip_id, (metadata->>'written_off_pence')::int from admin_payment_audit where
+metadata->>'kind' = 'HISTORICAL_UNCOLLECTED_WRITE_OFF'`). The aggregate finance views
+(`financeSettlementSummary`, `admin-finance-reconciliation`, `finance-backend-audit-v1`) do **not** read
+`admin_payment_audit`; the six trips therefore still appear there as *uncollected customer payable* (4 799p in total,
+1 388p for MK-260716-016 once PR #152 is deployed). They are never reported as collected, revenue is unaffected
+(`admin-finance-summary` revenue = captured payments), and driver earnings remain legitimate. Anyone reconciling the
+aggregate must subtract the write-off set using the query above until a read-only annotation is approved as a separate
+change.
