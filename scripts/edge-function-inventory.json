@@ -333,13 +333,6 @@
   "whatsapp-webhook"
  ],
  "unmanaged_deployed": {
-  "password-recovery-link": {
-   "deployed_version": 15,
-   "status": "UNMERGED_FEATURE",
-   "git": "origin/fix/password-reset-email-https-bridge (8af098d98), never merged to main; main has no reference",
-   "calls_last_24h": 0,
-   "action": "decide merge vs retire (auth, non-financial)"
-  },
   "sw-tb-chunk-0": {
    "deployed_version": 18,
    "status": "NO_GIT_SOURCE",
@@ -477,6 +470,24 @@
     "git": "only on origin/wip/admin-new-checkout-20261003 (identical to deployed)",
     "calls_last_24h": 0,
     "action": "import from wip branch (needs approval)"
+   }
+  },
+  "password-recovery-link": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 15,
+   "ezbr_sha256": "2b20fabee812baea070e8b08c15d1fa14a3a2790c357d002a387ef5c0396afe1",
+   "verify_jwt": false,
+   "function_id": "001309e5-d4d1-4d3d-aae3-d0488912eb40",
+   "reason": "superseded: live request-password-recovery v206 uses generateLink redirect; source only on unmerged branch fix/password-reset-email-https-bridge; no app reference in Driver/Customer/premium/central-hub git history; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_password-recovery-link",
+   "source_manifest_sha256": "35907cb29fbbb91c3867d95ab095e11142c6228c88e61b57d088556df77f629d",
+   "prior_investigation": {
+    "deployed_version": 15,
+    "status": "UNMERGED_FEATURE",
+    "git": "origin/fix/password-reset-email-https-bridge (8af098d98), never merged to main; main has no reference",
+    "calls_last_24h": 0,
+    "action": "decide merge vs retire (auth, non-financial)"
    }
   }
  }

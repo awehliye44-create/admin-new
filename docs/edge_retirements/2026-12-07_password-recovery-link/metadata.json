@@ -1,0 +1,13 @@
+{
+    "id": "001309e5-d4d1-4d3d-aae3-d0488912eb40",
+    "slug": "password-recovery-link",
+    "name": "password-recovery-link",
+    "status": "ACTIVE",
+    "version": 15,
+    "created_at": 1791012296904,
+    "updated_at": 1791012296904,
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_thazislrdkjpvvghtvzo_001309e5-d4d1-4d3d-aae3-d0488912eb40_1/source/supabase/functions/password-recovery-link/index.ts",
+    "ezbr_sha256": "2b20fabee812baea070e8b08c15d1fa14a3a2790c357d002a387ef5c0396afe1"
+}
