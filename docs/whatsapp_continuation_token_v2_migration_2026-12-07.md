@@ -179,3 +179,121 @@ customer link was invalidated by the cutover.
 End-of-window checks (due ≥ 19:59:18 UTC): legacy token refused by all session consumers; expired legacy cannot
 create bookings or phone verification; current v2 tokens operate; no fallback material in code (`security_floor`);
 then unset `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL`.
+
+## 8. Natural production evidence — trip MK-261207-001 (read-only audit, observed 2026-12-07 15:52–16:10 UTC)
+
+Genuine customer booking, 1 h 53 min after activation (13:59:18). Nothing was modified; identifiers below are
+truncated where they would reveal a customer. Sources: `function_edge_logs`, `function_logs` (Supabase analytics API),
+production tables read with `supabase db query`, Management API `GET /functions`.
+
+### 8.1 Artifact provenance
+
+All six functions still run the published artifacts: `ezbr_sha256` and `updated_at` of all 327 functions are identical
+to the `publisher_post` inventory snapshot of 13:59:25 (0 differences). Requests in this trip were served by
+`whatsapp-webhook`, `create-guest-payment-intent`, `guest-trip-status`, `guest-trip-realtime-session` at the
+artifacts activated 13:57:19–13:59:17. **No legacy signing material exists in these artifacts** for the financial path
+(§4a / security floor), and every issuance row in this trip carries `kid = 7c6fe22e` (current key digest; format v2).
+`whatsapp_continuation_tokens` since activation: 1 `inbound_whatsapp_message`, 5 `website_phone_entry`,
+1 `derived_from_verified_token`; 0 legacy-format tokens exist (legacy is never recorded).
+
+Observation (not a redeploy): the Management API now reports `version` **+1 for all 327 functions** relative to the
+13:59:25 snapshot while `ezbr_sha256` / `updated_at` are unchanged — a platform counter/representation change. The
+in-DB inventory detection must treat `version` alone as non-authoritative (see §8.5 D3).
+
+### 8.2 Timeline (UTC)
+
+| t | event | evidence |
+|---|---|---|
+| 15:52:58.165 | inbound text "Hi" from wa …24 (Meta → `whatsapp-webhook`, UA `facebookexternalua`) | `whatsapp_inbound_messages` processed 15:52:59.769, `workflow_action=menu_hint_sent`, attempt 1, no error; webhook latency `workflow_ms 1531 / total 1668` |
+| 15:53:04.372 | interactive reply (Book) | processed 15:53:06.143, `book_link_sent`; webhook `workflow_ms 1716 / total 2032` |
+| 15:53:04 | **authoritative issuance**: `jti a0cce217…`, purpose `book`, basis `inbound_whatsapp_message`, `kid 7c6fe22e`, issued_by `whatsapp-webhook`, expires 17:53:04 | `whatsapp_continuation_tokens` — **use_count 0, bound_customer_id null (never presented, see D1)** |
+| 15:53:11–15:53:29 | booking page on iPhone: `get-mapbox-token`, `resolve-service-area` ×2, `calculate-route`, `whatsapp-booking-fares` (5 fares, PLATFORM_COLLECTED, 2.9 s) | `function_edge_logs` |
+| 15:53:44.285 | `create-guest-payment-intent` → **400** (30 ms; input-validation class — body not logged) | |
+| 15:53:49 | cgpi minted `website_phone_entry` token for typed wa …24 | issuance row `1b2a6e59…` |
+| 15:53:51.433 | cgpi → **409 `PHONE_ALREADY_REGISTERED`** (`outcome: unverified_phone_existing_account`, 1 542 ms) — typed number belongs to an existing account; **no inbound-basis token presented ⇒ refused** | `function_logs` `GUEST_IDENTITY_REJECTED` |
+| 15:54:02.189 | cgpi → **400** (25 ms; input-validation class) | |
+| 15:54:19 | cgpi minted `website_phone_entry` token for typed wa …21 (different number) | issuance row `24ec9846…` |
+| 15:54:21.589 / .640 | new guest customer **CU085** (phone …21, not previously registered; `phone_verified=true` is the guest-row convention, not the v2 ownership proof) | `customers` |
+| 15:54:21.952 / .999 | `payment_sessions 12b031dc…` created, Revolut order `6b16d6ad…`, £5.00; `booking_snapshot.continuation_token = k2.7c6fe22e.…` (website token), `metadata.wa_id` set; cgpi 200 in 2 068 ms | |
+| 15:54:37.668 | **Revolut ORDER_AUTHORISED** (16 s after checkout hand-off) | `revolut-webhook` v370 "verified event=ORDER_AUTHORISED … → status=authorized" |
+| 15:54:38.148 | **trip created** `d1d53cd4…` MK-261207-001, `booking_source=whatsapp_booking`, instant, economy, MK; 2 ride offers broadcast (round 1) | `trips`, `ride_offers` |
+| 15:54:41.7 / 42.0 | RIDE_OFFER push to 2 drivers (android + iOS, FCM v1, 1/1 sent each) | `send-driver-notification` |
+| 15:54:44.57 | customer tracking page: `guest-trip-status` with the return-URL book token → exact stored-token binding → **track token minted** `c806f68b…` (basis `derived_from_verified_token`, kid 7c6fe22e, trip-bound, 6 h) | issuance row |
+| 15:54:51.74 | **driver accepted** (`accept-offer` 615 ms, `fare_source original_fare`), other offer revoked, RIDE_STOP pushes | `ride_offers`, logs |
+| 15:54:57.87 | `guest-trip-realtime-session` 200 (realtime token for the tracking page) | |
+| 15:55:15.96 | driver arrived; pickup waiting geofence tick (`driver_presence`, 1.7 m) | |
+| 15:55:32.27 | trip started (`finalize_pickup_waiting_and_start_trip_rpc`, 16 s counted, £0 waiting) | |
+| 15:55:50.17 | **trip completed**; SSOT breakdown final 500, commission 15 % = 75, driver net 425; `TRIP_EARNING_PENDING` +425 (ledger `113b31c6…`); auto-capture queued; `trip-invoice-process generate_only` | `stop-workflow` 540 ms |
+| 15:55:51.68 | **captured 500** (`finalize-trip-and-capture` same isolate, 1 957 ms), `provider_state COMPLETED` verified by `revolut_post_capture_retrieve`, provider fee 25p ACTUAL, `financial_operation_state CAPTURED`, `payment_resolution_status FINANCIAL_COMPLETION` | `payment_sessions` |
+| 15:55:52.12 / .15 | `TRIP_EARNING_PENDING_RELEASE` −425, **`TRIP_EARNING_NET` +425** | `driver_wallet_ledger` |
+| 15:55:53.11 | Revolut `ORDER_COMPLETED` webhook → status captured (idempotent confirm) | |
+| 15:57:01 | WhatsApp conversation …24 back to `idle` | `whatsapp_conversations` |
+| 16:00:05 | `ops_alerts` **`commission_missing:<trip>:<driver>`** critical, open (see D2 — false positive) | |
+
+Customer notifications: web guest → no Customer push token (expected: `customer_trip_lifecycle_emitted … reason no_tokens`
+for driver_arrived / trip_started / trip_completed; Live Activity skipped — no tokens). The customer channel was the
+tracking page: 36 `guest-trip-status` polls in 68 s (≈1.9 s cadence, all 200, 260–2 155 ms) plus the realtime session.
+Driver notifications: all FCM sends 1/1. Settlement: `driver_earning_settlement` empty (weekly Monday run — not yet due).
+Customer invoice: `trip_invoice_events payment_gate blocked` 15:55:50.99 ("Awaiting provider capture confirmation",
+0.7 s before capture landed), `block_next_check_at 16:10:50` — normal re-check path.
+
+Performance: inbound → menu 1.6 s; Book tap → link 1.7 s; checkout hand-off → authorised 16 s; authorised → trip 0.5 s;
+broadcast → accept 13.6 s; complete → captured 1.5 s; complete → driver net posted 2.0 s. Whole journey ("Hi" → captured)
+2 min 54 s including two failed Pay & Confirm attempts (400, 409) and one refused number.
+
+Errors / retries / duplicates / security alerts: 0 webhook errors (10 POSTs, all 200, all from Meta); 0 inbound retry;
+0 duplicate sessions (one `client_action_id`), 0 duplicate trips/offers; 0 token-related security alerts
+(`ops_detect_edge_bulk_deploy`, `edge_unlogged_deploy`: none). Pre-existing runtime warning observed every minute, not
+WhatsApp-related: `scheduled-dispatch` v685 "DT1 tip reclaim failed: Module not found …/_shared/driverTipNotifyDurable.ts"
+(deployed 2026-12-06 21:42 by the other session — reported to them, not changed here).
+
+### 8.3 Security-architecture checks
+
+| check | result |
+|---|---|
+| Genuine inbound Meta message, signature verified by `whatsapp-webhook` v2 artifact (unsigned/forged → 403 as probed 14:02) | **PASS** — 200 + processed rows, 0 errors |
+| Authoritative issuance record for the inbound link (`inbound_whatsapp_message`, kid 7c6fe22e, v2) | **PASS** |
+| New v2 signing key + token version in every token touched (webhook, cgpi, status refresh) | **PASS** — all `k2.7c6fe22e.` |
+| No legacy signing fallback used | **PASS** — financial path has none; 0 legacy tokens recorded; artifacts unchanged |
+| Website typed-number path cannot establish phone ownership of an **existing** account | **PASS (natural negative)** — 409 `unverified_phone_existing_account` for wa …24 |
+| Booking continuation + session creation (website-basis v2 token stored, exact-token binding) | PASS |
+| Revolut authorisation → trip → dispatch → accept → capture → commission → driver net | PASS (figures above; no financial record touched) |
+| Tracking + realtime session via v2 tokens (book → track upgrade, trip-bound) | PASS |
+| **Inbound-WhatsApp phone verification + customer identity binding** (`verifyPhoneOwnership` → `bound_customer_id`) | **NOT EXERCISED** — the inbound token never reached cgpi (D1); `use_count 0`, `bound_customer_id null` |
+
+**Determination.** MK-261207-001 ran entirely on the new architecture and **no legacy fallback was used**. The security
+controls behaved fail-closed in production (existing-account number without WhatsApp proof refused). It is **not**
+full positive-path evidence for the identity-binding path, because the website never presented the WhatsApp-issued token.
+Status: *production evidence — security controls PASS; identity-binding path UNVERIFIED pending D1.*
+
+### 8.4 Confirmed defects
+
+**D1 — Website never sends the WhatsApp-issued token (repo `onecab-premium-build`, pre-existing since `3cfc2e1`,
+2026-09-26 "prefer mobile over stale ?wa= for checkout").**
+`src/pages/WhatsAppBooking.tsx` requires a typed phone (`contactOk` ≥ 10 digits — Pay & Confirm is disabled without it),
+and `src/lib/payments.ts` line 44 `const token = phone ? undefined : req.continuationToken || undefined;` drops
+`continuation_token` whenever a phone is present. Consequence: every WhatsApp-originated booking is downgraded to
+`website_phone_entry`; existing-account customers who book from their own WhatsApp link now get **409
+`PHONE_ALREADY_REGISTERED`** (correct backend behaviour since PR #153 — before PR #153 the same path booked under the
+existing account *without* proof, which was the vulnerability). In this trip the customer worked around it by typing a
+second number, creating a new guest identity (CU085) not bound to the WhatsApp number. Correction (website only, no
+backend change): always send `continuation_token` when present and let the backend decide (`cgpi` already falls back to
+the typed number when the token is stale/invalid, and refuses a typed number only when it belongs to an existing account
+without proof). Optional: when a valid inbound token is present, prefill/lock the phone field to the token's number.
+Not applied here — different repository and outside this read-only audit; **owner decision required** (it is the
+blocking item for the genuine positive-path acceptance test).
+
+**D2 — `ops_detect_missing_commissions` false positive for every completed card trip (pre-existing detector drift).**
+It accepts commission evidence only from `payments` rows or `PLATFORM_COMMISSION`/`COMPANY_COMMISSION` ledger rows.
+For card trips the current architecture records commission in `trips.commission_pence` + `TRIP_EARNING_NET`
+(no `payments` row): 0 of 77 completed card trips in the last 10 weeks have the expected rows. The detector only began
+firing on 2026-12-06 21:58 (3 alerts: MK-261206-001, MK-261206-002, MK-261207-001) after migration 183000 repaired
+`ops_run_all_detections`; previous alerts auto-resolved by the 6 h stale sweep, not by data. Commission for
+MK-261207-001 **is** recorded (75p = 15 %). Proposed correction (monitoring only, no financial change): count
+`trips.commission_pence > 0 AND payment_status = 'captured'` with a matching `TRIP_EARNING_NET` ledger row as evidence
+for card trips. Not applied — awaiting owner approval; the open alert `1423fef1…` should be acknowledged as false.
+
+**D3 — Management API `version` counter shifted +1 for all 327 functions with unchanged artifacts** (observation).
+Rule (b) of `ops_detect_edge_bulk_deploy` must not treat a version-only change as a deployment; the first scheduled
+snapshot (after the Vault token is configured) must be checked for this before any `edge_unlogged_deploy` alert is
+trusted. Verify by comparing `ezbr_sha256` + `provider_updated_at`, which are unchanged.
