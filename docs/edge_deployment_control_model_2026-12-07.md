@@ -96,21 +96,30 @@ Current detections (migration `20270310184000`):
 | `verify_jwt` flipped true→false on an existing slug | **no** | — |
 | Freshness | only compares the two latest snapshots; snapshots are taken by the publisher / retire script / `edge-inventory-snapshot.sh`, not on a schedule | — |
 
-Proposed extension (non-financial, detection-only; one migration + a scheduled snapshot — **not implemented, awaiting approval**):
+Extension — **implemented 2026-12-07 11:48 UTC** (approved 11:44 §5; migration `20270310188000`, commit `fb53382e`,
+detection-only, no rollback/deletion/interruption):
 
-1. Generalise rule (b) to every slug: unlogged version change ⇒ `warning`; `critical` when the slug is financial, has
-   `verify_jwt=false`, or is in a new `security_sensitive` list (`whatsapp-webhook`, `guest-trip-*`,
-   `create-guest-payment-intent`, `request-password-recovery`, `livekit-voip-token`, `revolut-*webhook*`).
-2. Rule (c): slug present in the latest snapshot whose inventory class is `retired` ⇒ `critical`
-   (`edge_retired_slug_restored`). Requires the inventory JSON to be mirrored into a small table
-   (`ops_edge_inventory_class(slug, class)`) refreshed by the publisher / retire script.
-3. Rule (d): slug present on the provider but not `authorised` ⇒ `warning` (`edge_unmanaged_slug_present`).
-4. Rule (e): `verify_jwt` changed between snapshots ⇒ `critical`.
-5. Scheduled snapshot: a daily GitHub Actions job running `scripts/edge-inventory-snapshot.sh --source scheduled`
-   with a **read-only** Management API token (needs a token scoped to the project; keep it out of the DB).
+| Rule | Fingerprint | Severity | Condition |
+|---|---|---|---|
+| a | `edge_bulk_deploy:<5-min bucket>` | critical | ≥10 slugs changed in one bucket (24 h window) |
+| b | `edge_unlogged_financial_deploy:<slug>:<version>` | critical | financial slug version changed without a `deployed` publish-log row for that version |
+| c | `edge_unlogged_deploy:<slug>:<version>` | warning; critical if security-sensitive (`ops_edge_slug_is_security_sensitive`) or `verify_jwt≠true` | any other slug version changed without a matching log row |
+| d | `edge_retired_slug_restored:<slug>` | critical | slug present on the provider whose class is `retired` |
+| e | `edge_unmanaged_slug_present:<slug>` | warning | slug present but not `authorised`/`imported` (suppressed while the class table is empty) |
+| f | `edge_verify_jwt_changed:<slug>` | critical | `verify_jwt` differs between the two latest snapshots |
+| g | `edge_artifact_checksum_drift:<slug>` | critical | `ezbr_sha256` changed with no version change, or deployed checksum ≠ `post_ezbr_sha256` of the latest `deployed` log row |
 
-Until implemented, the retired-slug protection is: publisher gate 2 (refuses `retired`), lock test (no dir, retired
-slugs not authorised), and manual snapshot comparison.
+Class source: `ops_edge_inventory_class`, mirrored from `scripts/edge-function-inventory.json` by
+`scripts/edge-inventory-class-sync.sh` — the publisher and retire script run it before their `publisher_pre` /
+`retire_pre` snapshots so legitimate operations never alert (verified: publish `b026ff0e` and the 8 retirements produced
+0 alerts; local fixture run produced exactly the 7 expected alerts and none for a publisher-logged slug).
+Break-glass deployments must be recorded with a `deployed` log row (publisher `--ci-override`) to stay silent.
+
+Scheduled snapshot: `.github/workflows/edge-inventory-detection.yml` (cron `17 */6 * * *`) runs
+`edge-inventory-snapshot.sh --source scheduled` via the Management API and then the detection. **Owner action
+required**: create a project-scoped **read-only** Management API token and store it as repository secret
+`EDGE_INVENTORY_READONLY_TOKEN`; until then the job exits with a notice and detection only runs on publisher / retire
+/ manual snapshots and the 15-min `ops_run_all_detections` schedule (which compares whatever snapshots exist).
 
 ## 5. Current state (2026-12-07 11:25 UTC)
 

@@ -88,6 +88,26 @@ Conclusion: **unauthorised access is unproven and unprovable for ~133 of 140 day
    three session consumers were never reachable with forged tokens. **No secret rotation performed** (would have
    invalidated legitimate customer links and WhatsApp webhook verification for no additional benefit).
 
+## 5a. Containment verification after 12:53 UTC (performed 2026-12-07 12:21–12:35 UTC)
+
+Directive 11:44 §4: containment is **not** asserted from endpoint removal or elapsed lifetime alone. Evidence:
+
+| Check | Result |
+|---|---|
+| Retired artifact TTL | `wa-book-token` v84 source (`docs/edge_retirements/2026-12-07_wa-book-token/source`, sha256 `e9bc4b86…`) hard-codes `exp = now + 7200`; no caller-controlled TTL, no `track` purpose. Last possible mint ≤ 10:53:51 UTC (publish-log `retired` row) ⇒ every oracle token expired ≤ **12:53:51 UTC**. |
+| Endpoint | Management API inventory 12:21 UTC: `wa-book-token` absent (327 live, 0 unmanaged); publisher gate 2 refuses the retired slug. |
+| Invocations of the retired slug, 10:28 → 12:35 UTC (provider logs, `function_id a8b2c782…`) | 2 × HTTP 200 — the operator probes at 10:40 (dry run) and 10:50 (retire `probe_pre`). No third-party invocation after awareness. |
+| Consumers that could still accept a signed legacy token | Enumerated by source on `main` `99a94503`: `create-guest-payment-intent`, `whatsapp-booking-out-of-area-notify` (strict expiry — `exp <= now` ⇒ reject; verified in `whatsappContinuationToken.ts:111`), `guest-trip-status`, `guest-trip-action`, `guest-trip-realtime-session` (strict first, then `allowExpired` **only for `purpose=book` and only when the token string equals the stored `payment_sessions.booking_snapshot.continuation_token` for that `wa_id`**). No other Edge function, web page or native app verifies these tokens (web only forwards `continuation_token`). Live artifacts of all five consumers are v105/v92/v18/v126/v34 from the 06:55 UTC bulk deploy — same code as `main`. |
+| Could an oracle token still open a session via `allowExpired`? | Only if an attacker had used it to create a session **before** 10:53 (that token would then be their own session's stored token — self-access only). Production: payment sessions created since awareness 10:28 UTC = **0**; sessions with a stored token on a pre-existing customer account since 10:28 = **0**; guest/web/WhatsApp trips created since 10:28 = **0**. Since 2026-11-21 (phoneVerified path live): 1 session, new guest, no trip. |
+| Invocations of all consumers since awareness | `create-guest-payment-intent`, `whatsapp-booking-out-of-area-notify`, `guest-trip-*`, `whatsapp-webhook`: **0** requests 10:28 → 12:35 UTC (only the cron sweeps `whatsapp-session-expire` 116 × 200, `whatsapp-inbound-retry-sweep` 58 × 200). |
+| Signing material | Unchanged; legacy tokens minted by the genuine webhook remain verifiable until the v2 cutover (PR #153). This does not extend the oracle exposure: no new oracle tokens can be minted, all existing ones are expired for strict consumers, and session consumers bind to stored tokens. |
+
+Conclusion: the oracle path is contained — no token minted by the retired endpoint can be accepted by any
+consumer after 12:53:51 UTC except as a key to the holder's own pre-existing session, and no such session exists.
+Residual R2–R4 (shared signing material, no revocation, signature-as-verification) are addressed by PR #153 and remain
+open until it is reviewed and deployed. R1 (7-day log retention) is unchanged: the period 2026-09-15 → 2026-11-30 cannot
+be reconstructed.
+
 ## 6. Residual risks
 
 - R1 Unknown historical access (retention). Accept and record.

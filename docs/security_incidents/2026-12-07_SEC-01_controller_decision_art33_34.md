@@ -44,8 +44,9 @@ zero invocations of either function apart from the operator's probes on 2026-12-
   provider API 404 verified; publisher refuses re-publication of retired slugs; detection now alerts if a retired slug
   reappears.
 - Forged `book` tokens: strict-expiry consumers reject every token minted before retirement from **12:53 UTC**
-  (2 h TTL); the remaining consumers never accepted forged tokens (see record §2.2). Verification of this is
-  scheduled for after 12:53 UTC (incident record, "Containment verification").
+  (2 h TTL); the remaining consumers never accepted forged tokens (see record §2.2). **Verified 12:21–12:35 UTC**
+  (incident record §5a): retired artifact TTL fixed at 7 200 s, slug absent, no third-party invocation of the slug
+  after awareness, all five consumers enumerated, 0 consumer requests / 0 sessions / 0 trips since awareness.
 - All other unmanaged functions resolved the same day; zero unmanaged functions remain.
 
 ## F. Remaining risks
