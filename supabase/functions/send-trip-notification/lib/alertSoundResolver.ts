@@ -1,6 +1,11 @@
 /**
  * Resolves admin-managed alert sounds from `alert_sound_mappings` + `alert_sounds`.
- * Storage bucket `alert-sounds` is public — edge functions emit HTTPS URLs for native streaming.
+ * Storage bucket `alert-sounds` is public (downloadable, not listable).
+ *
+ * NOT used for push payload sound routing: Customer pushes carry only the Admin
+ * `sound_key` + native channel / local filename (see
+ * `_shared/customerAlertSoundContract.ts`); the device plays its Admin-synced
+ * copy. Kept for diagnostics / storage-URL construction.
  */
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
@@ -66,30 +71,9 @@ export async function resolveAlertSound(
   };
 }
 
-/** Trip push events → admin customer alert_sound_mappings event_type. */
-export const TRIP_EVENT_SOUND_MAP: Record<string, string> = {
-  driver_assigned: "driver_assigned",
-  trip_accepted: "driver_assigned",
-  new_driver_assigned: "driver_assigned",
-  stacked_driver_assigned: "driver_assigned",
-  driver_approaching: "driver_assigned",
-  driver_arrived: "driver_arrived",
-  waiting_started: "driver_arrived",
-  trip_started: "trip_started",
-  traffic_delay: "general_notification",
-  route_changed: "general_notification",
-  safety_reminder: "general_notification",
-  fare_updated: "payment_status",
-  trip_completed: "trip_completed",
-  trip_cancelled: "trip_cancelled",
-  no_show: "trip_cancelled",
-  rating_request: "trip_completed",
-  payment_success: "payment_status",
-  payment_failed: "payment_status",
-  lost_item_followup: "general_notification",
-  customer_new_fare_offer: "general_notification",
-  driver_accepted_counter: "general_notification",
-  finding_another_driver_updated_fare: "general_notification",
-  negotiation_offer_expired: "general_notification",
-  driver_cancelled: "general_notification",
-};
+/**
+ * Trip push events → Admin customer sound key.
+ * SSOT lives in `_shared/customerAlertSoundContract.ts`; this re-export keeps
+ * the historic name without a second, divergent table.
+ */
+export { resolveCustomerAlertSoundKey as tripEventToCustomerAlertSoundKey } from "../../_shared/customerAlertSoundContract.ts";

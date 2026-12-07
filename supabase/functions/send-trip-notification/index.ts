@@ -20,11 +20,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import {
-  resolveAlertSound,
-  TRIP_EVENT_SOUND_MAP,
-} from "./lib/alertSoundResolver.ts";
-import {
   canonicalizeCustomerTripNotificationEvent,
+  customerAlertSoundKeyForEvent,
   customerAndroidChannelIdForEvent,
   customerAndroidSoundForEvent,
   customerIosCategoryIdForEvent,
@@ -535,20 +532,12 @@ serve(async (req) => {
       dataPayload.expiresAt = negotiationDeadline;
     }
 
-    const alertSoundEvent = TRIP_EVENT_SOUND_MAP[event] ?? TRIP_EVENT_SOUND_MAP[body.event] ?? event;
-    if (alertSoundEvent) {
-      const resolved = await resolveAlertSound(
-        createClient(supabaseUrl, supabaseServiceKey),
-        "customer",
-        alertSoundEvent,
-        supabaseUrl,
-      );
-      if (resolved?.publicUrl) {
-        dataPayload.alert_sound_url = resolved.publicUrl;
-        dataPayload.alert_sound_event = alertSoundEvent;
-        console.log(`[TripNotif] Resolved admin sound for ${event} → ${alertSoundEvent}`);
-      }
-    }
+    // Admin Alert Sounds key (SSOT: _shared/customerAlertSoundContract.ts).
+    // The Customer app resolves the Admin WAV locally (disk cache / OS channel /
+    // Library/Sounds) — the former remote storage-URL data field was dead
+    // (client rejects URLs) and its map diverged from the channel tables.
+    // Removed 2026-12-06.
+    dataPayload.sound_key = customerAlertSoundKeyForEvent(event);
 
     // Get customer's push tokens (passenger_id or auth user id)
     const supabase = createClient(supabaseUrl, supabaseServiceKey);

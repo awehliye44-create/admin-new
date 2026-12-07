@@ -63,7 +63,7 @@ Deno.test("FCM v1 helpers never log the service account or access token", async 
   assertEquals(/console\.[a-z]+\([^)]*accessToken/.test(src), false);
 });
 
-Deno.test("customer notification payload keeps legacy semantics on v1 (Android)", () => {
+Deno.test("customer notification payload routes Admin sound key + channel on v1 (Android)", () => {
   const msg = buildCustomerNotificationFcmMessage({
     token: FCM_TOKEN,
     platform: "android",
@@ -74,13 +74,24 @@ Deno.test("customer notification payload keeps legacy semantics on v1 (Android)"
   });
   assertEquals(msg.token, FCM_TOKEN);
   assertEquals(msg.notification, { title: "Lost property update", body: "Your item is ready" });
-  assertEquals(msg.data, { type: "lost_property_update", tripId: "t-1", attempt: "2" });
-  assertEquals(msg.android, { priority: "HIGH", notification: { sound: "default" } });
+  const data = msg.data as Record<string, string>;
+  assertEquals(data.type, "lost_property_update");
+  assertEquals(data.tripId, "t-1");
+  assertEquals(data.attempt, "2");
+  assertEquals(data.sound_key, "general_notification");
+  assertEquals(data.channelId, "onecab_customer_general_v1");
+  assertEquals(data.channel_id, "onecab_customer_general_v1");
+  // Never OS default / channel-less (that routed to FCM default channel =
+  // driver_assigned tone for refunds & scheduled bookings).
+  assertEquals(msg.android, {
+    priority: "HIGH",
+    notification: { channel_id: "onecab_customer_general_v1", sound: "general_notification" },
+  });
   assertEquals("apns" in msg, false);
   assertEquals("to" in msg, false);
 });
 
-Deno.test("customer notification payload keeps legacy semantics on v1 (iOS)", () => {
+Deno.test("customer notification payload routes Admin sound key + local filename on v1 (iOS)", () => {
   const msg = buildCustomerNotificationFcmMessage({
     token: FCM_TOKEN,
     platform: "ios",
@@ -88,12 +99,79 @@ Deno.test("customer notification payload keeps legacy semantics on v1 (iOS)", ()
     body: "Your driver says thank you",
     data: { tripId: "t-2" },
   });
-  assertEquals(msg.data, { type: "trip_message", tripId: "t-2" });
+  const data = msg.data as Record<string, string>;
+  assertEquals(data.type, "general_notification");
+  assertEquals(data.tripId, "t-2");
+  assertEquals(data.sound_key, "general_notification");
+  assertEquals(data.iosSound, "general_notification.wav");
   assertEquals(msg.apns, {
     headers: { "apns-priority": "10", "apns-push-type": "alert" },
-    payload: { aps: { sound: "default", "content-available": 1 } },
+    payload: {
+      aps: {
+        sound: "general_notification.wav",
+        category: "ONECAB_GENERAL_NOTIFICATION",
+        "interruption-level": "active",
+        "content-available": 1,
+      },
+    },
   });
   assertEquals("android" in msg, false);
+});
+
+Deno.test("payment pushes resolve to the independent payment_status key on both platforms", () => {
+  const android = buildCustomerNotificationFcmMessage({
+    token: FCM_TOKEN,
+    platform: "android",
+    title: "Refund issued",
+    body: "£12.00 refunded",
+    type: "payment_success",
+  });
+  assertEquals((android.data as Record<string, string>).sound_key, "payment_status");
+  assertEquals(
+    (android.android as { notification: { channel_id: string } }).notification.channel_id,
+    "onecab_payment_status_v1",
+  );
+  const ios = buildCustomerNotificationFcmMessage({
+    token: FCM_TOKEN,
+    platform: "ios",
+    title: "Refund issued",
+    body: "£12.00 refunded",
+    type: "payment_success",
+  });
+  const aps = (ios.apns as { payload: { aps: Record<string, string> } }).payload.aps;
+  assertEquals(aps.sound, "payment_status.wav");
+  assertEquals(aps.category, "ONECAB_PAYMENT_STATUS");
+});
+
+Deno.test("scheduled booking / dispatch pushes carry general_notification routing", () => {
+  for (const type of ["SCHEDULED_BOOKING_CONFIRMED", "SCHEDULED_NO_DRIVER_5MIN", "SCHEDULED_NO_DRIVER_15MIN", "NO_DRIVER_RISK", "driver_tip_thanks", "lost_property_update", "trip_message"]) {
+    const msg = buildCustomerNotificationFcmMessage({
+      token: FCM_TOKEN,
+      platform: "android",
+      title: "t",
+      body: "b",
+      type,
+    });
+    assertEquals((msg.data as Record<string, string>).sound_key, "general_notification", type);
+    assertEquals(
+      (msg.android as { notification: { channel_id: string; sound: string } }).notification,
+      { channel_id: "onecab_customer_general_v1", sound: "general_notification" },
+      type,
+    );
+  }
+});
+
+Deno.test("no Customer sender hardcodes OS default sound", async () => {
+  const push = await read("_shared/customerNotificationPush.ts");
+  assertEquals(push.includes('"default"'), false);
+  const campaign = await read("send-campaign-heads-up/index.ts");
+  // Driver campaign branch may still use "default"; Customer must not.
+  assertStringIncludes(campaign, "customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)");
+  assertStringIncludes(campaign, "sound: customerProfile ? customerProfile.iosSoundFile : \"default\"");
+  const trip = await read("send-trip-notification/index.ts");
+  assertEquals(trip.includes('sound: "default"'), false);
+  assertEquals(trip.includes("alert_sound_url"), false);
+  assertStringIncludes(trip, "dataPayload.sound_key = customerAlertSoundKeyForEvent(event)");
 });
 
 Deno.test("caller data may override type exactly as the legacy spread did", () => {
@@ -106,6 +184,8 @@ Deno.test("caller data may override type exactly as the legacy spread did", () =
     data: { type: "inner" },
   });
   assertEquals((msg.data as Record<string, string>).type, "inner");
+  // Sound routing follows the FINAL type (unknown → general_notification).
+  assertEquals((msg.data as Record<string, string>).sound_key, "general_notification");
 });
 
 Deno.test("raw APNs device tokens are never sent to FCM", async () => {

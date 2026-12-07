@@ -25,10 +25,12 @@ import {
   resolveCustomerUserIdsForAudience,
   resolveDriverIdsForAudience,
 } from "./lib/campaignHeadsUpAudience.ts";
+import { customerAlertSoundProfile } from "../_shared/customerAlertSoundContract.ts";
 import {
   buildCampaignHeadsUpFcmData,
   CAMPAIGN_ANDROID_CHANNEL_ID,
   CAMPAIGN_IOS_CATEGORY,
+  CAMPAIGN_PUSH_TYPE,
   campaignApnsPriority,
   campaignFcmAndroidPriority,
   campaignIsDueAt,
@@ -129,6 +131,7 @@ async function sendFCMv1(
   body: string,
   data: Record<string, string>,
   priority: string | null | undefined,
+  app: "customer" | "driver" = "customer",
 ): Promise<{ success: boolean; error?: string }> {
   const androidPriority = campaignFcmAndroidPriority(priority);
   const apnsPriority = campaignApnsPriority(priority);
@@ -137,6 +140,13 @@ async function sendFCMv1(
     data,
     notification: { title, body },
   };
+  // Customer: Admin Alert Sounds `campaign_heads_up` key — local iOS filename the
+  // app installs from Admin (Library/Sounds) and the Admin-synced `promotions`
+  // channel on Android. Never OS "default" for Customer (audit 2026-12-06).
+  // Driver campaign delivery is unchanged (separate app, not in this contract).
+  const customerProfile = app === "customer"
+    ? customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)
+    : null;
   if (platform === "android") {
     message.android = {
       priority: androidPriority,
@@ -144,6 +154,7 @@ async function sendFCMv1(
         channel_id: CAMPAIGN_ANDROID_CHANNEL_ID,
         tag: data.notificationId,
         notification_priority: priority === "high" ? "PRIORITY_HIGH" : "PRIORITY_DEFAULT",
+        ...(customerProfile ? { sound: customerProfile.androidRawSound } : {}),
       },
     };
   } else {
@@ -152,9 +163,12 @@ async function sendFCMv1(
       payload: {
         aps: {
           alert: { title, body },
-          sound: "default",
+          sound: customerProfile ? customerProfile.iosSoundFile : "default",
           "thread-id": data.campaignId,
           category: CAMPAIGN_IOS_CATEGORY,
+          ...(customerProfile
+            ? { "interruption-level": customerProfile.iosInterruptionLevel }
+            : {}),
         },
       },
     };
@@ -498,6 +512,7 @@ async function dispatchCampaign(opts: {
         dataPayload.subtitle,
         dataPayload,
         campaign.priority,
+        row.app,
       );
 
       if (result.success) {

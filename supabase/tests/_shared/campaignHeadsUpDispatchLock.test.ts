@@ -161,7 +161,12 @@ Deno.test("send-campaign-heads-up lock", async () => {
   assert(src.includes("listActiveDriverIds"));
   assert(src.includes("assertCronOrServiceRoleAuth"));
   assert(src.includes('source === "pg_cron"'));
-  assert(src.includes('sound: "default"'));
+  // Customer campaign pushes use the Admin `campaign_heads_up` sound key
+  // (local iOS filename + Admin-synced promotions channel); Driver keeps default.
+  assert(src.includes("customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)"));
+  assert(src.includes('sound: customerProfile ? customerProfile.iosSoundFile : "default"'));
+  assert(src.includes("row.app,"));
+  assert(payload.includes("sound_key: CAMPAIGN_PUSH_TYPE"));
   assert(src.includes("normalizeCampaignPushPlatform"));
   assert(src.includes("campaignIsDueAt"));
   assert(src.includes("nextRepeatDueAfter"));

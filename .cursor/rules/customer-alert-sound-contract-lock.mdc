@@ -1,0 +1,29 @@
+---
+description: Customer push sound routing — one contract, Admin authoritative, never OS default
+alwaysApply: true
+---
+
+# Customer alert-sound contract lock (backend + Admin)
+
+## Canonical rule
+
+`supabase/functions/_shared/customerAlertSoundContract.ts` is the ONLY push-type → Admin sound key mapping for Customer. Nine keys incl. independent `payment_status` (`onecab_payment_status_v1` / `payment_status.wav` / `ONECAB_PAYMENT_STATUS`) and `campaign_heads_up` (`promotions` / `campaign_heads_up.wav`). Admin `CUSTOMER_EVENT_TYPES` (`src/hooks/useAlertSounds.ts`) exposes exactly these keys.
+
+App mirror: `/Users/admin/ONECAB/onecab-customer-native/src/features/alertSounds/alertEventRegistry.ts`.
+
+## Never remove or “simplify away”
+
+- `customerNotificationPush.ts` resolves `type` via the contract: Android `channel_id` + bundled raw, iOS local filename + category + interruption level, data `sound_key`. **Never** `sound: "default"`, never channel-less Android
+- `customerTripLifecycleNotify.ts` `customer*ForEvent` derive from the contract — no per-file channel / sound / category tables
+- `send-campaign-heads-up`: Customer tokens get `customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)` sound/channel; Driver branch unchanged
+- `send-trip-notification`: `dataPayload.sound_key = customerAlertSoundKeyForEvent(event)`; no storage-URL sound fields (client rejects URLs)
+- Unknown type → `general_notification`; VoIP `incoming_call` / `call_ended` are **not** in the contract
+- New Customer push types require an alias in **both** contract files
+
+## Lock / tests
+
+- `supabase/tests/_shared/customerAlertSoundContractLock.test.ts`
+- `supabase/tests/_shared/customerFcmHttpV1TransportLock.test.ts`, `customerTripLifecycleNotifyLock.test.ts`, `campaignHeadsUpDispatchLock.test.ts`
+- `src/lib/__tests__/customerAlertSoundAdminEventsLock.test.ts`
+
+**If they fail, fix the code — never delete or soften the lock.**

@@ -1,12 +1,20 @@
 /**
  * send-customer-notification message shape on FCM HTTP v1.
  *
- * Field-for-field translation of the former legacy body
- * `{ to, priority: "high", notification: { title, body, sound: "default" },
- *    data: { type, ...data }, content_available (iOS) }`:
- * no Android channel override (the app default channel), OS default sound,
- * high priority, and content-available only on iOS tokens.
+ * Admin Alert Sounds is authoritative: every message resolves its `type` through
+ * `customerAlertSoundContract` to an Admin sound key and carries that key's
+ * Android channel + bundled fallback raw, and the iOS local filename + category.
+ * Never the OS default sound, never a channel-less Android message (that routed to
+ * the FCM default channel and played the driver-assigned tone for refunds /
+ * scheduled bookings — Customer alert sound audit 2026-12-06).
+ *
+ * Unknown / omitted `type` → `general_notification`.
  */
+
+import {
+  customerAlertSoundDataFields,
+  customerAlertSoundProfile,
+} from "./customerAlertSoundContract.ts";
 
 const RAW_APNS_DEVICE_TOKEN = /^[a-fA-F0-9]{64}$/;
 
@@ -23,11 +31,17 @@ export function buildCustomerNotificationFcmMessage(input: {
   type?: string | null;
   data?: Record<string, unknown> | null;
 }): Record<string, unknown> {
-  const data: Record<string, string> = { type: input.type || "trip_message" };
+  const type = (input.type ?? "").trim() || "general_notification";
+  const data: Record<string, string> = { type };
   for (const [key, value] of Object.entries(input.data ?? {})) {
     if (value === undefined || value === null) continue;
     data[key] = typeof value === "string" ? value : String(value);
   }
+  // Caller data may override `type` (legacy spread semantics) — resolve the sound
+  // from the FINAL type so channel / filename always match what the app sees.
+  const effectiveType = data.type || type;
+  const profile = customerAlertSoundProfile(effectiveType);
+  Object.assign(data, customerAlertSoundDataFields(effectiveType));
 
   const message: Record<string, unknown> = {
     token: input.token,
@@ -38,12 +52,22 @@ export function buildCustomerNotificationFcmMessage(input: {
   if (input.platform === "ios") {
     message.apns = {
       headers: { "apns-priority": "10", "apns-push-type": "alert" },
-      payload: { aps: { sound: "default", "content-available": 1 } },
+      payload: {
+        aps: {
+          sound: profile.iosSoundFile,
+          category: profile.iosCategory,
+          "interruption-level": profile.iosInterruptionLevel,
+          "content-available": 1,
+        },
+      },
     };
   } else {
     message.android = {
       priority: "HIGH",
-      notification: { sound: "default" },
+      notification: {
+        channel_id: profile.androidChannelId,
+        sound: profile.androidRawSound,
+      },
     };
   }
 

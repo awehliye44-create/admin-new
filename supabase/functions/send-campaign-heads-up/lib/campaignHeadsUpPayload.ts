@@ -58,6 +58,9 @@ export function buildCampaignHeadsUpFcmData(
     screen: deepLink || ctaUrl,
     priority: (input.priority ?? "normal").trim() || "normal",
     channelId: CAMPAIGN_ANDROID_CHANNEL_ID,
+    channel_id: CAMPAIGN_ANDROID_CHANNEL_ID,
+    // Admin Alert Sounds key — Customer FG playOnce + OS channel both resolve it.
+    sound_key: CAMPAIGN_PUSH_TYPE,
   };
 }
 

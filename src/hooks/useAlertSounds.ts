@@ -41,8 +41,12 @@ export const CUSTOMER_EVENT_TYPES = [
   { value: 'trip_completed', label: 'Trip Completed' },
   { value: 'trip_cancelled', label: 'Trip Cancelled' },
   { value: 'message_received', label: 'Message Received' },
-  
+  // Independent keys (Customer alert-sound contract, 2026-12-06). Each has its
+  // own Android channel / iOS filename on the device so Admin can assign a
+  // distinct WAV. Backend SSOT: supabase/functions/_shared/customerAlertSoundContract.ts
+  { value: 'payment_status', label: 'Payment Status' },
   { value: 'general_notification', label: 'General Notification' },
+  { value: 'campaign_heads_up', label: 'Campaign / Celebration Heads-Up' },
 ] as const;
 
 export function useAlertSounds() {

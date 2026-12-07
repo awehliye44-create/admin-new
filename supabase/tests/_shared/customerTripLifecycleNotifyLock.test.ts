@@ -9,6 +9,7 @@
 import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   canonicalizeCustomerTripNotificationEvent,
+  customerAlertSoundKeyForEvent,
   customerAndroidChannelIdForEvent,
   customerAndroidSoundForEvent,
   customerIosInterruptionLevelForEvent,
@@ -86,14 +87,18 @@ Deno.test("intermediate stop lifecycle events are registered and not aliases of 
     canonicalizeCustomerTripNotificationEvent("next_leg_started"),
     "next_leg_started",
   );
+  // Admin-synced general channel — `onecab_customer_updates_v1` is the bootstrap
+  // default channel the app never re-syncs from Admin (audit 2026-12-06).
   assertEquals(
     customerAndroidChannelIdForEvent("intermediate_stop_arrived"),
-    "onecab_customer_updates_v1",
+    "onecab_customer_general_v1",
   );
   assertEquals(
     customerAndroidChannelIdForEvent("next_leg_started"),
-    "onecab_customer_updates_v1",
+    "onecab_customer_general_v1",
   );
+  assertEquals(customerAlertSoundKeyForEvent("intermediate_stop_arrived"), "general_notification");
+  assertEquals(customerAlertSoundKeyForEvent("next_leg_started"), "general_notification");
   // Must not overload pickup arrival channel.
   assertEquals(
     customerAndroidChannelIdForEvent("driver_arrived"),
