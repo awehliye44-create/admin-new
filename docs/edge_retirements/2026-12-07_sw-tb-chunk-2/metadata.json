@@ -1,0 +1,13 @@
+{
+    "id": "ffff5b26-9c2c-4680-90c3-f5e47c7ac2b4",
+    "slug": "sw-tb-chunk-2",
+    "name": "sw-tb-chunk-2",
+    "status": "ACTIVE",
+    "version": 11,
+    "created_at": 1795035388498,
+    "updated_at": 1795079046730,
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_thazislrdkjpvvghtvzo_ffff5b26-9c2c-4680-90c3-f5e47c7ac2b4_2/source/index.ts",
+    "ezbr_sha256": "9f537edff53644bc6e53730a71364a3fc30ca09fdbbdf638fc64b4d4a9b6c43c"
+}

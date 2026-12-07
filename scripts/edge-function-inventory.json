@@ -333,13 +333,6 @@
   "whatsapp-webhook"
  ],
  "unmanaged_deployed": {
-  "sw-tb-chunk-2": {
-   "deployed_version": 11,
-   "status": "NO_GIT_SOURCE",
-   "purpose": "as sw-tb-chunk-0",
-   "calls_last_24h": 0,
-   "action": "owner to confirm; retire if unused"
-  },
   "admin-cust-pay1-historical-reconcile": {
    "deployed_version": 2,
    "status": "ONE_SHOT_TOOL",
@@ -504,6 +497,24 @@
    "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
    "evidence_dir": "docs/edge_retirements/2026-12-07_sw-tb-chunk-1",
    "source_manifest_sha256": "b7cd97dd3acf3412ec235048cbebc7d58a0443e6bc2513f830ac98af8c1ac058",
+   "prior_investigation": {
+    "deployed_version": 11,
+    "status": "NO_GIT_SOURCE",
+    "purpose": "as sw-tb-chunk-0",
+    "calls_last_24h": 0,
+    "action": "owner to confirm; retire if unused"
+   }
+  },
+  "sw-tb-chunk-2": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 11,
+   "ezbr_sha256": "9f537edff53644bc6e53730a71364a3fc30ca09fdbbdf638fc64b4d4a9b6c43c",
+   "verify_jwt": false,
+   "function_id": "ffff5b26-9c2c-4680-90c3-f5e47c7ac2b4",
+   "reason": "code-transfer artefact (gzip+base64 bundle of _shared/scheduledPickupWaitingFairnessSSOT.ts etc.); no consumer; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_sw-tb-chunk-2",
+   "source_manifest_sha256": "faf49bc20dbba0afa009b72c3eac911796f7924a06c3a9313919a598e4b05124",
    "prior_investigation": {
     "deployed_version": 11,
     "status": "NO_GIT_SOURCE",
