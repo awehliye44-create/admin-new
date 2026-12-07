@@ -50,6 +50,8 @@ jobs:
           # functions/_shared). Keep this list in sync with those paths only.
           deno test --no-check --allow-read --allow-env \
             supabase/tests/_shared/waitingSegmentClock.execution.test.ts \
+            supabase/tests/_shared/customerPayableWaitingOnceLock.test.ts \
+            supabase/tests/_shared/extraPaymentRecoverySSOT.test.ts \
             supabase/tests/_shared/otaAdoptionTelemetry.execution.test.ts \
             supabase/tests/_shared/scheduledJitPickupAwareFallback.execution.test.ts \
             supabase/tests/_shared/scheduledJitActivationSSOT.test.ts \

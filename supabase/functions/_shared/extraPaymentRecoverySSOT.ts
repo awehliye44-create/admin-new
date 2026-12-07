@@ -83,7 +83,15 @@ export function resolveCustomerPayablePenceForAudit(args: {
   if (explicitDiscount > 0) {
     const postDiscountSettlement = Math.max(0, args.settlementTotalPence - explicitDiscount);
     if (finalFare > 0) {
-      const fromFinalFare = finalFare + waiting + tip;
+      // Waiting is counted exactly once. final_fare_pence already carries the waiting
+      // charge when the lifecycle wrote final_fare = final_customer_fare + waiting
+      // (completion gate 20270301140000; every completed trip with waiting in production
+      // follows this shape). Only add waiting here when the row demonstrably excludes it
+      // (legacy final_fare == final_customer_fare with a separate waiting column).
+      // 2026-12-07: MK-260716-016 (989 + 399 waiting, 32p promo) resolved 1787 instead of 1388.
+      const waitingExcludedFromFinalFare = finalCustomer > 0
+        && finalFare < finalCustomer + waiting - EXTRA_PAYMENT_TOLERANCE_PENCE;
+      const fromFinalFare = finalFare + (waitingExcludedFromFinalFare ? waiting : 0) + tip;
       if (captured != null && captured >= fromFinalFare - EXTRA_PAYMENT_TOLERANCE_PENCE) {
         return fromFinalFare;
       }
