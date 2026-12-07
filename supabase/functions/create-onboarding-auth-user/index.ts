@@ -19,6 +19,12 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
 
 const IDENTITY_CONFLICT_MESSAGE =
   "An account with these details may already exist. Please sign in or reset your password.";
+/**
+ * Stable machine-readable code for duplicate identity (Driver / Customer clients key off
+ * this, then HTTP 409, then wording). Keep the message generic — never disclose whether the
+ * email or the phone matched.
+ */
+export const IDENTITY_CONFLICT_CODE = "IDENTITY_CONFLICT";
 
 function isDuplicateAuthError(message: string): boolean {
   const msg = message.toLowerCase();
@@ -26,11 +32,13 @@ function isDuplicateAuthError(message: string): boolean {
 }
 
 /** Map GoTrue createUser failures to actionable 4xx copy (never a silent 500). */
-function mapCreateUserFailure(message: string): { status: number; error: string } {
+function mapCreateUserFailure(
+  message: string,
+): { status: number; error: string; code?: string } {
   const msg = message.toLowerCase();
   if (isDuplicateAuthError(message)) {
     // One generic reply: never reveal whether the email or the phone matched.
-    return { status: 409, error: IDENTITY_CONFLICT_MESSAGE };
+    return { status: 409, error: IDENTITY_CONFLICT_MESSAGE, code: IDENTITY_CONFLICT_CODE };
   }
   if (msg.includes("password") && (msg.includes("weak") || msg.includes("short") || msg.includes("least"))) {
     return { status: 400, error: "Choose a stronger password (at least 8 characters)." };
@@ -150,7 +158,7 @@ Deno.serve(async (req) => {
     }
     const row = identity as { phone_exists?: boolean; email_exists?: boolean } | null;
     if (row?.email_exists || row?.phone_exists) {
-      return jsonResponse({ error: IDENTITY_CONFLICT_MESSAGE }, 409);
+      return jsonResponse({ error: IDENTITY_CONFLICT_MESSAGE, code: IDENTITY_CONFLICT_CODE }, 409);
     }
 
     const userMetadata = {
@@ -202,7 +210,10 @@ Deno.serve(async (req) => {
         reason: mapped.error,
         provider_message: msg.slice(0, 180),
       });
-      return jsonResponse({ error: mapped.error }, mapped.status);
+      return jsonResponse(
+        mapped.code ? { error: mapped.error, code: mapped.code } : { error: mapped.error },
+        mapped.status,
+      );
     }
 
     const userId = createdUser.user.id;
