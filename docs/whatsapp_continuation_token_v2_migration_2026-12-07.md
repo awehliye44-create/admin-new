@@ -353,3 +353,18 @@ artifact change on `create-guest-payment-intent` → critical financial alert, `
 → warning, same-artifact redeploy of an unpublished slug → warning. Bulk-cluster, retired-restored, unmanaged,
 `verify_jwt`, checksum-drift and collection/staleness rules unchanged. Live confirmation against the next scheduled
 snapshot (18:17 request / 18:20 ingest): see §8.6.
+
+### 8.6 D3 live confirmation (observed UTC)
+
+- 18:17:00 — scheduled snapshot did **not** run: `edge_inventory_collection_failed:config`
+  (`EDGE_INVENTORY_READONLY_TOKEN_NOT_CONFIGURED`; the scoped read-only token is still to be stored in Vault by the
+  owner — pre-existing blocker, no credential was added by this session).
+- 18:22:39 — one manual read-only snapshot taken with the existing `scripts/edge-inventory-snapshot.sh`
+  (snapshot `94f4b932…`, source `manual`, 327 functions) so the corrected detector could be exercised on the real
+  provider state.
+- 18:22:44 — `ops_detect_edge_bulk_deploy()` on `94f4b932` vs `7676e59c`: `edge_version_counter_drift_functions = 327`,
+  `edge_unlogged_deploy = 0`, `edge_unlogged_financial_deploy = 0`, `edge_unlogged_redeploy_same_artifact = 0`,
+  `edge_verify_jwt_changed = 0`, `edge_artifact_checksum_drift = 0`, `edge_retired_slug_restored = 0`,
+  `edge_unmanaged_slug_present = 0`. One non-alerting `info` event `edge_version_counter_drift` (327 functions,
+  `alert_id = null`). Open Edge alerts unchanged: `edge_bulk_deploy:2026-12-07T06:55` (the genuine incident-day bulk
+  deployment, owner review) and `edge_inventory_collection_failed:config` (Vault token).
