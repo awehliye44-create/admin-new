@@ -350,14 +350,6 @@
    "calls_last_24h": 0,
    "action": "decide merge vs retire (auth, non-financial)"
   },
-  "wa-book-token": {
-   "deployed_version": 84,
-   "status": "NO_GIT_SOURCE",
-   "git": "never committed on any ref",
-   "purpose": "WhatsApp booking signing token (HMAC) for WhatsApp integration",
-   "calls_last_24h": 0,
-   "action": "owner to confirm; import or retire"
-  },
   "sw-tb-chunk-0": {
    "deployed_version": 18,
    "status": "NO_GIT_SOURCE",
@@ -455,6 +447,25 @@
     "risk": "service-role data dump (ride_offers/trips/drivers) behind verify_jwt=false — no auth gate",
     "calls_last_24h": 0,
     "action": "retire (delete deployment) after approval"
+   }
+  },
+  "wa-book-token": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 84,
+   "ezbr_sha256": "67e9ae2e723bb3516fdfc2614c847fdde96c330beb0029082b8e4e214c280ef6",
+   "verify_jwt": false,
+   "function_id": "a8b2c782-bdcb-43a1-8da3-257a61b90cc2",
+   "reason": "unauthenticated HMAC oracle: mints valid WhatsApp 'book' continuation tokens for any wa_id using the live signing material (WHATSAPP_WEBHOOK_VERIFY_TOKEN:WHATSAPP_PHONE_NUMBER_ID); no git source; no consumers; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §1: IMMEDIATE RETIREMENT APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_wa-book-token",
+   "source_manifest_sha256": "d3d602673420a8a2ebc23d4d1fa370d1852c0a168a6707c769ce5c260c533906",
+   "prior_investigation": {
+    "deployed_version": 84,
+    "status": "NO_GIT_SOURCE",
+    "git": "never committed on any ref",
+    "purpose": "WhatsApp booking signing token (HMAC) for WhatsApp integration",
+    "calls_last_24h": 0,
+    "action": "owner to confirm; import or retire"
    }
   }
  }
