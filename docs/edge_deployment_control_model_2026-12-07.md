@@ -1,0 +1,90 @@
+# Production Edge deployment control model (2026-12-07)
+
+Directive 2026-12-07 10:23 §6. Goal: `scripts/publish-edge-functions.sh` is the sole authorised production
+publication mechanism; emergency recovery stays possible; nothing unrelated is revoked.
+
+## 1. Enforced (platform) permissions vs convention-based controls
+
+| Layer | Who can deploy / delete a function | Enforced by | Status |
+|---|---|---|---|
+| Supabase Dashboard (Functions editor, "Deploy") | any org member with role Owner / Administrator / Developer | Supabase org RBAC | **open** — depends on org membership |
+| Supabase CLI / Management API (`supabase functions deploy`, `POST /v1/projects/{ref}/functions`) | any personal access token of such a member | Supabase org RBAC + token possession | **open** — this is the path the publisher itself uses |
+| Lovable (OAuth integration) | Lovable's agent on every chat turn (`deploy_edge_functions`, whole `supabase/functions` tree) | OAuth grant to the Supabase org | **to be removed** by owner (More → Supabase → Disconnect) |
+| Other repos' sessions (onecab-central-hub, onecab-premium-build) deploying into project `thazislrdkjpvvghtvzo` | same as CLI | token possession | **open** — `corporate-trip-invoice` v17 was deployed 2026-12-02 06:10 from outside admin-new |
+| GitHub Actions | none — `ci.yml` / `deploy-github-pages.yml` have no `SUPABASE_ACCESS_TOKEN` and no `functions deploy` | n/a | closed |
+| DB-side (`pg_net`, cron, triggers) | none can deploy | n/a | closed |
+
+| Convention control (admin-new) | What it does | Enforcement strength |
+|---|---|---|
+| `scripts/publish-edge-functions.sh` | clean tree, `HEAD == origin/main`, authorised inventory, CI success (or recorded override), financial approval, singleton lease, pre/post snapshots, append-only `ops_edge_publish_log`, refuses `retired` slugs | **detective + procedural** — nothing stops a raw `supabase functions deploy` |
+| `scripts/edge-function-inventory.json` | `authorised` (= main dirs) / `unmanaged_deployed` / `imported_from_deployment` / `retired`; lock test `edgePublishControlLock.test.ts` | procedural, CI-tested |
+| `scripts/retire-edge-function.sh` | evidence capture → delete → verify 404 → log → inventory | procedural |
+| `ops_detect_edge_bulk_deploy()` (scheduled via `ops_run_all_detections`) | ≥10 functions changed in one 5-min bucket within 24 h; financial slug version change without a `deployed` log row | **detective** (alerts after the fact) |
+| `ops_edge_function_inventory` snapshots | provider truth at each publish / retire / manual verify | detective |
+
+Honest statement: the Supabase platform has no "only this token may deploy" setting. Prevention is achieved only by
+**membership and token hygiene**; everything in admin-new is detection and procedure.
+
+## 2. Preventing unauthorised Dashboard / CLI deployments without blocking emergency recovery
+
+Owner actions (Supabase org `orxvpnxykgxwcjbsjkxa` → Team / Access control):
+
+1. **Least privilege**: every human who does not publish gets role **Read-only** (can view logs, tables, functions; cannot
+   deploy). Only the publishing identity keeps **Developer** (or Owner). Do not remove the Owner.
+2. **Enforce MFA at organisation level** (Organisation settings → Security → "Require MFA"). Applies to Dashboard and to
+   issuing new access tokens.
+3. **Access tokens**: list Account → Access Tokens; revoke tokens that are not (a) the publisher operator's token or
+   (b) the sealed break-glass token below. Do **not** revoke: Edge function secrets (`REVOLUT_*`, `RESEND_*`, `TWILIO_*`,
+   `WHATSAPP_*`, `LOVABLE_API_KEY` used by runtime functions), CI secrets (none deploy), database roles.
+4. **OAuth apps**: after disconnecting in Lovable, Organisation → Integrations / Authorized apps → remove Lovable if it
+   is still listed, so a collaborator cannot silently reconnect.
+5. **Other repos**: onecab-central-hub and onecab-premium-build sessions must not run `supabase functions deploy`
+   against this project; functions they need live in admin-new `main` and ship through the publisher (now true for
+   `corporate-trip-invoice`, `driver-passenger-fare-records`, `app-support-chat`).
+
+## 3. Break-glass (emergency) deployment — allowed, but auditable
+
+Use only when the publisher cannot run (GitHub down, CI broken with a production incident, laptop unavailable).
+
+1. Identity: Owner account with MFA, or a dedicated **break-glass access token** created in advance, stored offline
+   (password manager vault, not in any repo or CI), never used for routine work.
+2. Before deploying: `scripts/edge-inventory-snapshot.sh --source break_glass_pre` (if any machine with the CLI is
+   available) — otherwise note the time.
+3. Deploy the minimum slug set from a known git SHA (`supabase functions deploy <slug> --project-ref thazislrdkjpvvghtvzo`).
+4. Within 24 h, **regularise**: run `scripts/publish-edge-functions.sh --slugs <same> --reason "regularise break-glass <time>" --ci-override "<incident ref>"`
+   from the committed SHA (so the log carries pre/post versions, tree SHAs and the override), or append a manual row to
+   `ops_edge_publish_log` with `outcome='deployed'`, `detail.break_glass=true`. `ops_detect_edge_bulk_deploy()` will
+   otherwise raise `edge_unlogged_financial_deploy` for financial slugs — that alert is the control, not a nuisance.
+5. Rotate the break-glass token after use.
+
+## 4. Verification steps after the owner's Lovable disconnection and GitHub ruleset change
+
+Run in order; each produces evidence for the report.
+
+| # | Check | Command / place | Expected |
+|---|---|---|---|
+| 1 | Lovable no longer holds Supabase | Lovable project → More → Supabase | "Connect" state; no project selected |
+| 2 | Org-side grant gone | Supabase Organisation → Integrations / Authorized apps | Lovable absent |
+| 3 | Provider inventory unchanged by disconnection | `scripts/edge-inventory-snapshot.sh --source post_lovable_disconnect` then compare versions with the last `publisher_post` snapshot (SQL: join on slug, versions equal) | 0 version differences |
+| 4 | No new Lovable deploys over 24 h | `SELECT public.ops_detect_edge_bulk_deploy();` next day | `edge_bulk_deploy` empty |
+| 5 | Lovable still edits code via GitHub | make a trivial change in Lovable → appears as a commit on the Lovable branch / PR | commit visible in `gh pr list` / `git fetch` |
+| 6 | Admin website publication | `gh run list --workflow "Deploy Admin Panel" --limit 1` → success; `curl -sI https://adminonecab.net` → 200 | unchanged (GitHub Pages, independent of Lovable) |
+| 7 | Application runtime ↔ Supabase | sign in to Admin; open Finance summary (calls `admin-finance-summary`) and Trips | data loads; no auth / CORS errors |
+| 8 | Database migration procedure | `python3 scripts/build-guarded-migration-apply.py <next migration> > /tmp/deploy/apply.sql` → dry run with `ROLLBACK` → apply | unchanged (operator-applied; Lovable never applied migrations) |
+| 9 | GitHub synchronisation | `git fetch origin && git status -sb` on `main`; Lovable branch pushes arrive | in sync |
+| 10 | Lovable cannot redeploy | ask Lovable to "deploy edge functions" → it must report no Supabase connection; inventory snapshot afterwards shows no version change | confirmed |
+| 11 | Ruleset | `gh api repos/{owner}/{repo}/rulesets/27216063` → `bypass_actors: []`, rules include `pull_request` + `required_status_checks` (`Build · SSOT guards`, `PostgreSQL gates · …`) | enforced for admins too |
+
+GitHub ruleset changes (owner): Settings → Rules → "main required CI including PostgreSQL gates" → remove the
+Repository admin bypass; add **Require a pull request before merging** (0 approvals is acceptable for a solo owner,
+the gate is CI); keep **Require status checks to pass** with strict up-to-date; add **Block force pushes** and
+**Restrict deletions**. After this, the publisher's log commits must go through a PR as well — the script's
+`git push origin HEAD:main` will be rejected; use `--no-commit` and push the log via PR, or allow a dedicated
+`publish-log` bypass actor (the owner's choice; document whichever is chosen).
+
+## 5. Current state (2026-12-07 10:45 UTC)
+
+- Publisher: in force for 328 authorised slugs; 1 retired (`diag`), 7 unmanaged pending owner decision.
+- Lovable Supabase integration: **still connected** (owner action pending).
+- Ruleset 27216063: required checks present, **admin bypass still "always"** (every push today printed
+  `Bypassed rule violations`).
