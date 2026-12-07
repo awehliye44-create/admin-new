@@ -135,7 +135,11 @@ R1 (7-day log retention) is unchanged: the period 2026-09-15 → 2026-11-30 cann
 R2 (shared signing material) → closed at 13:59:18 for all producers; legacy verification ends 19:59:18.
 R3 (no revocation) → closed (issuance records, `jti`, revocation enforced by all five consumers).
 R4 (signature-as-verification) → closed (`phoneVerified` requires inbound-WhatsApp issuance bound to the same customer).
-The permanent architecture is **not declared complete** until the end-of-window checks at 19:59:18 UTC pass (directive §4).
+End-of-window checks **passed** (observed 20:14:51–20:16:17 UTC; see migration report §7a): genuine stored legacy
+token → 401 on all session consumers (pre-deadline baseline was 404 "No live booking" — signature accepted);
+forged/expired legacy and v2 → 401; website-basis mint path alive (`OUTSIDE_AREA`); webhook unsigned → 403;
+`WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` unset 20:16:03–20:16:07 (count=1). Permanent remediation for the legacy
+window is complete. Positive-path identity-binding acceptance remains open pending D1 Lovable Publish.
 
 ## 5d. First genuine production booking on the new architecture — MK-261207-001 (observed 15:52–16:10 UTC, read-only)
 
@@ -164,21 +168,21 @@ Full audit: `docs/whatsapp_continuation_token_v2_migration_2026-12-07.md` §8. S
 - Corrections (directive 17:00 UTC; details and timestamps in the migration report §8.5): D1 website fix committed
   `onecab-premium-build` `ec9d1f3` (token preserved through the mandatory phone field, released only when a different
   number is typed; no `PHONE_ALREADY_REGISTERED` bypass) — **awaiting owner Lovable Publish**, live artifact still
-  pre-D1 at 17:18; D2 migrations `20270310192000`/`20270310193000` applied 17:25:27/17:26:22 (payment-model SSOT
-  classifier, 77/77 card trips `ok`, false-positive alert resolved with evidence, history intact); D3 migration
-  `20270310194000` applied 17:33:50 (artifact/config-based deployment detection; version counter alone never alerts).
-  Positive-path identity-binding acceptance remains open until D1 is published and exercised from a registered number.
+  pre-D1 at 20:16 (`WhatsAppBooking-C66Rp2Or.js`, marker absent); D2 migrations `20270310192000`/`20270310193000`
+  applied 17:25:27/17:26:22 (payment-model SSOT classifier, 77/77 card trips `ok`, false-positive alert resolved with
+  evidence, history intact); D3 migration `20270310194000` applied 17:33:50 (artifact/config-based deployment
+  detection; live confirmation 18:22:44 — 327 counter-only, 0 alerts). Positive-path identity-binding acceptance
+  remains open until D1 is published and exercised from a registered number. End-of-window completed §5c / §7a.
 
 ## 6. Residual risks
 
 - R1 Unknown historical access (retention). Accept and record.
-- R2 Signing material = `WHATSAPP_WEBHOOK_VERIFY_TOKEN:WHATSAPP_PHONE_NUMBER_ID`. The verify token is the Meta webhook
-  challenge secret (shared purpose) and the phone-number id is a semi-public identifier; if the verify token is missing
-  the code degrades to signing with the phone-number id alone (`whatsappWorkflow.ts:433`). Both secrets are set in
-  production (since 2026-08-18).
-- R3 Stateless HMAC tokens: no key id, no `jti`, no revocation list — tokens cannot be invalidated selectively; only
-  expiry (7 200 s book / 3 600–21 600 s track) or whole-key rotation.
-- R4 `phoneVerified` is inferred from signature validity alone, not from an issuance record.
+- R2 **Closed** at 13:59:18 (dedicated `WHATSAPP_CONTINUATION_SIGNING_KEY`; legacy verification ended 19:59:18;
+  secret unset 20:16:07 — migration report §7a).
+- R3 **Closed** (issuance records, `jti`, revocation enforced by all five consumers).
+- R4 **Closed** (`phoneVerified` requires inbound-WhatsApp issuance bound to the same customer). Remaining gap: the
+  website (D1) must be published so a genuine inbound link is actually sent to the backend; until then the binding
+  path is fail-closed for existing accounts (`PHONE_ALREADY_REGISTERED`) but not yet positively exercised.
 
 ## 7. Recommended preventive controls (proposals — not implemented; `create-guest-payment-intent` is a financial path)
 

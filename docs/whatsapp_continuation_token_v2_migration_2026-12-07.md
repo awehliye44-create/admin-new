@@ -176,9 +176,31 @@ consumer's publication completed seconds later; the edge logs show no such reque
 13:57:19). Legacy links minted before 13:57:19 remain valid on the new consumers until 19:59:18, so no legitimate
 customer link was invalidated by the cutover.
 
-End-of-window checks (due ≥ 19:59:18 UTC): legacy token refused by all session consumers; expired legacy cannot
-create bookings or phone verification; current v2 tokens operate; no fallback material in code (`security_floor`);
-then unset `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL`.
+### 7a. End-of-window verification (observed UTC)
+
+| Event | Time |
+|---|---|
+| Deadline | **2026-12-07T19:59:18Z** |
+| Probe start (script `/tmp/deploy/wa_window_end.sh`, output `/tmp/deploy/wa_window_end_1959.out`) | 20:14:51 (deadline+933 s; the earlier 17:59 probe used a mis-computed epoch and is discarded) |
+| Probe end | 20:14:56 |
+| `supabase secrets unset WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` (project `thazislrdkjpvvghtvzo`) | **20:16:03 → 20:16:07** (`Finished supabase secrets unset.`, count=1) |
+| Post-unset re-probe (`/tmp/deploy/wa_window_end_post_unset.out`) | 20:16:07 → 20:16:17 |
+
+Results (identical before and after the unset — fail-closed with or without the secret once past the deadline):
+
+| Probe | HTTP | Body |
+|---|---|---|
+| `guest-trip-status` / `guest-trip-realtime-session` / `guest-trip-action` with the **genuine stored legacy** token (session 024437d2; pre-deadline baseline 15:30:45Z was 404 "No live booking found" — signature accepted) | **401** | `Invalid or expired tracking link` |
+| Same three consumers with forged legacy-shaped tokens | 401 | `Invalid or expired tracking link` |
+| `create-guest-payment-intent` with genuine stored legacy / forged legacy book | 401 | `INVALID_CONTINUATION_TOKEN` |
+| `whatsapp-booking-out-of-area-notify` with forged legacy book | 401 | `INVALID_CONTINUATION_TOKEN` |
+| Forged / expired v2 | 401 | as above |
+| Typed phone + out-of-area pickup (website-basis mint — v2 issuance path) | 400 | `OUTSIDE_AREA` (coverage gate before any session; path alive) |
+| `whatsapp-webhook` POST unsigned | 403 | `invalid_signature` |
+
+No duplicate cron / scheduled job was created for this check. The secret is gone; code-level absolute ceiling remains
+`2026-12-09T00:00:00Z` and is unreachable with the secret absent. Permanent remediation is now complete for the
+legacy window; the genuine positive-path identity-binding acceptance remains open pending D1 publish (§8.5).
 
 ## 8. Natural production evidence — trip MK-261207-001 (read-only audit, observed 2026-12-07 15:52–16:10 UTC)
 
