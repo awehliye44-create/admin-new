@@ -13,6 +13,10 @@ const mig184 = read("supabase/migrations/20270310184000_edge_publish_log_lock_in
 const mig185 = read("supabase/migrations/20270310185000_register_ops_detect_edge_bulk_deploy.sql");
 const finRe = read("scripts/compare-financial-edge-inventory.py");
 
+function exists(path: string): boolean {
+  try { Deno.statSync(path); return true; } catch { return false; }
+}
+
 Deno.test("publisher enforces every mandatory gate in order", () => {
   assertMatch(publisher, /--slugs is required \(explicit list, never all\)/);
   assertMatch(publisher, /git status --porcelain\)" \] \|\| fail "working tree not clean"/);
@@ -126,7 +130,18 @@ Deno.test("expanded detection (2026-12-07 §5): single-function, retired-restore
   assert(!/functions (deploy|delete)/.test(sync));
   assertMatch(publisher, /class_sync "publisher_pre"/);
   assertMatch(Deno.readTextFileSync(root + "scripts/retire-edge-function.sh"), /class_sync "retire_pre"/);
-  const wf = Deno.readTextFileSync(root + ".github/workflows/edge-inventory-detection.yml");
-  assertMatch(wf, /ops_detect_edge_bulk_deploy\(\)/);
-  assert(!/functions deploy/.test(wf));
+  // Scheduled snapshot lives in the database (pg_net + Vault), not in GitHub Actions: no deployment-capable
+  // credential outside the controlled publisher, detect-only, failure is visible as an ops alert.
+  assert(!exists(root + ".github/workflows/edge-inventory-detection.yml"));
+  const mig190 = Deno.readTextFileSync(root + "supabase/migrations/20270310190000_ops_edge_inventory_scheduled_snapshot_pg_net.sql");
+  assertMatch(mig190, /vault\.decrypted_secrets ds WHERE ds\.name = 'edge_inventory_readonly_token'/);
+  assertMatch(mig190, /net\.http_get\(/);
+  assertMatch(mig190, /https:\/\/api\.supabase\.com\/v1\/projects\/thazislrdkjpvvghtvzo\/functions/);
+  assertMatch(mig190, /'edge_inventory_collection_failed:config'/);
+  assertMatch(mig190, /'edge_inventory_collection_failed:' \|\|/);
+  assertMatch(mig190, /'edge_inventory_stale'/);
+  assertMatch(mig190, /INSERT INTO public\.ops_edge_function_inventory/);
+  assertMatch(mig190, /'scheduled'/);
+  assertMatch(mig190, /REVOKE ALL ON FUNCTION public\.ops_edge_inventory_token\(\) FROM PUBLIC, anon, authenticated, service_role/);
+  assert(!/functions (deploy|delete)|DELETE FROM public\.ops_edge_function_inventory|database\/query/.test(mig190));
 });

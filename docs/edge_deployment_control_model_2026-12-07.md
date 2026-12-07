@@ -115,11 +115,46 @@ Class source: `ops_edge_inventory_class`, mirrored from `scripts/edge-function-i
 0 alerts; local fixture run produced exactly the 7 expected alerts and none for a publisher-logged slug).
 Break-glass deployments must be recorded with a `deployed` log row (publisher `--ci-override`) to stay silent.
 
-Scheduled snapshot: `.github/workflows/edge-inventory-detection.yml` (cron `17 */6 * * *`) runs
-`edge-inventory-snapshot.sh --source scheduled` via the Management API and then the detection. **Owner action
-required**: create a project-scoped **read-only** Management API token and store it as repository secret
-`EDGE_INVENTORY_READONLY_TOKEN`; until then the job exits with a notice and detection only runs on publisher / retire
-/ manual snapshots and the 15-min `ops_run_all_detections` schedule (which compares whatever snapshots exist).
+Scheduled snapshot (migration `20270310190000`, replaces the GitHub workflow — deleted): pg_cron
+`edge-inventory-snapshot-request-6h` (`17 */6 * * *`) → `ops_edge_inventory_request()` issues one `net.http_get`
+`GET https://api.supabase.com/v1/projects/thazislrdkjpvvghtvzo/functions` with a Vault-stored token;
+`edge-inventory-snapshot-ingest-6h` (`20,23 */6 * * *`) → `ops_edge_inventory_ingest()` parses the response into
+`ops_edge_function_inventory` (`source = 'scheduled'`) and audits every fetch in `ops_edge_inventory_fetch`.
+Detection (`ops_detect_edge_bulk_deploy`) already runs every 5 min inside `ops_run_all_detections`. Failures are
+visible: `edge_inventory_collection_failed:config` (token missing / duplicate / invalid), 
+`edge_inventory_collection_failed:<request-minute>` (HTTP ≠ 200, timeout, parse, empty), `edge_inventory_stale`
+(no snapshot of any source for > 7 h) — all critical `ops_alerts`. Nothing here deploys, deletes, rolls back or
+changes a function. No deployment-capable credential exists in GitHub Actions.
+
+Why not GitHub Actions: writing the snapshot through the Management API `database/query` needs **Database
+Read+Write**, and an unscoped Supabase personal access token is full-access ("Legacy" badge). Scoped tokens
+(`sbp_fc…`, per-project, per-resource read / read-write, expiry ≤ 1 year) can be limited to **Edge Functions: Read**
+only — enough to list functions, unable to deploy, delete, change settings or run SQL. The database writes its own
+rows, so that is the only external credential.
+
+**Owner action (exact steps)**
+
+1. Supabase Dashboard → Account → **Access Tokens** → *Generate new token* → choose **Scoped**:
+   - Name: `edge-inventory-readonly`
+   - Projects: **thazislrdkjpvvghtvzo only** (not organisation-wide)
+   - Permissions: **Edge Functions → Read**; leave every other resource (Database, Auth, Storage, Secrets, Project
+     settings, Billing, Organisation) at **No access**
+   - Expiry: ≤ 1 year (set a calendar reminder; rotation = repeat these steps and update the Vault secret)
+   - Copy the token once; it must start with `sbp_fc`. If the dialog offers only a non-scoped token, stop — do not
+     use a full-access token.
+2. Dashboard → project `thazislrdkjpvvghtvzo` → **Integrations → Vault → Secrets → New secret**:
+   - Name: `edge_inventory_readonly_token` (exact)
+   - Secret: the token
+   - Description: `Scoped PAT, Edge Functions read-only, single project — scheduled inventory snapshot`
+   Do not paste the token into chat, tickets, GitHub or the repository.
+3. Reply "Vault secret set"; the operator then runs the live verification below (no secret value is read back).
+
+Verification after configuration (operator, read-only SQL): `select public.ops_edge_inventory_request();` then after
+≥ 10 s `select public.ops_edge_inventory_ingest();` → expect one `ingested` fetch with `functions ≈ 327`; latest
+`ops_edge_function_inventory` row `source = 'scheduled'`; `ops_detect_edge_bulk_deploy()` → 0 alerts for the
+authorised publications; the `edge_inventory_collection_failed:config` alert (raised while unconfigured) resolved by
+the operator; token value absent from `ops_alerts`, `ops_edge_inventory_fetch`, cron logs. Then the first real
+scheduled cycle (`17 */6`) must land before the rules are declared operational.
 
 ## 5. Current state (2026-12-07 11:25 UTC)
 
