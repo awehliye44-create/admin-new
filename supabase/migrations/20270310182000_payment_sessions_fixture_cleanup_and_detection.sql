@@ -124,6 +124,13 @@ BEGIN
       OR ps.provider_order_id = 'cash-' || ps.id::text)
     AND ps.client_action_id LIKE '%' || ps.id::text
     AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = ps.user_id);
+  -- Fresh databases (CI bootstrap, local) never contained these production fixture rows:
+  -- when NONE of the listed ids exist at all the one-shot cleanup is a no-op. Any partial
+  -- presence (1..64, or ids present but failing the bounded predicate) still aborts.
+  IF v_matched = 0 AND NOT EXISTS (SELECT 1 FROM public.payment_sessions WHERE id = ANY (v_ids)) THEN
+    RAISE NOTICE 'fixture cleanup %: none of the % fixture ids exist in this database — no-op', v_batch, v_expected;
+    RETURN;
+  END IF;
   IF v_matched <> v_expected THEN
     RAISE EXCEPTION 'fixture predicate matched % rows, expected % — aborting', v_matched, v_expected;
   END IF;

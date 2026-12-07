@@ -1,0 +1,85 @@
+// Lock: controlled Edge publication (directive 2026-12-07 §3).
+// One authoritative publisher, exclusive lock, append-only publish log, inventory snapshots,
+// bulk-deployment detection. If this fails, fix the scripts/migrations — never soften the lock.
+import { assert, assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
+
+const root = new URL("../../../", import.meta.url).pathname;
+const read = (p: string) => Deno.readTextFileSync(root + p);
+
+const publisher = read("scripts/publish-edge-functions.sh");
+const snapshot = read("scripts/edge-inventory-snapshot.sh");
+const inventory = JSON.parse(read("scripts/edge-function-inventory.json"));
+const mig184 = read("supabase/migrations/20270310184000_edge_publish_log_lock_inventory_bulk_deploy_detection.sql");
+const mig185 = read("supabase/migrations/20270310185000_register_ops_detect_edge_bulk_deploy.sql");
+const finRe = read("scripts/compare-financial-edge-inventory.py");
+
+Deno.test("publisher enforces every mandatory gate in order", () => {
+  assertMatch(publisher, /--slugs is required \(explicit list, never all\)/);
+  assertMatch(publisher, /git status --porcelain\)" \] \|\| fail "working tree not clean"/);
+  assertMatch(publisher, /HEAD \(\$HEAD_SHA\) != origin\/main/);
+  assertMatch(publisher, /is not in scripts\/edge-function-inventory\.json authorised list/);
+  assertMatch(publisher, /CI for \$SRC_SHA is '\$CI_CONCLUSION'/);
+  assertMatch(publisher, /require --approve-financial/);
+  assertMatch(publisher, /UPDATE public\.ops_edge_publish_lock SET holder=/);
+  assertMatch(publisher, /publish lock held by another operator/);
+  // deploys only the explicit slug, never a directory-wide deploy
+  assertMatch(publisher, /supabase functions deploy "\$s" --project-ref "\$PROJECT_REF"/);
+  assert(!/functions deploy\s+--project-ref/.test(publisher), "no slug-less (all functions) deploy");
+  // pre/post snapshots + verification of version advance and verify_jwt stability
+  assertMatch(publisher, /snapshot "publisher_pre"/);
+  assertMatch(publisher, /snapshot "publisher_post"/);
+  assertMatch(publisher, /OUTCOME="verify_failed"/);
+  assertMatch(publisher, /PRE_JWT" != "\$POST_JWT"/);
+  // publish log: DB row + git-tracked JSONL with git sha, function tree sha, shared tree sha
+  assertMatch(publisher, /INSERT INTO public\.ops_edge_publish_log/);
+  assertMatch(publisher, /docs\/edge_publish_log\/publish-log\.jsonl/);
+  assertMatch(publisher, /git rev-parse "\$SRC_SHA:supabase\/functions\/\$s"/);
+  assertMatch(publisher, /git rev-parse "\$SRC_SHA:supabase\/functions\/_shared"/);
+  // rollback is traceable to a commit on origin/main
+  assertMatch(publisher, /rollback target is not on origin\/main/);
+});
+
+Deno.test("publisher financial classification matches #92E FIN_RE", () => {
+  // Python literal is split across adjacent r"..." strings — join the fragments.
+  const pyBlock = finRe.match(/FIN_RE\s*=\s*re\.compile\(([\s\S]*?)re\.I/)?.[1] ?? "";
+  const pyRe = [...pyBlock.matchAll(/r"([^"]*)"/g)].map((m) => m[1]).join("");
+  const shRe = publisher.match(/^FIN_RE='(.+)'$/m)?.[1];
+  const sqlRe = mig184.match(/p_slug ~\* '(\(.+?\))'/)?.[1];
+  assert(pyRe && shRe && sqlRe, "all three FIN_RE definitions present");
+  const words = (s: string) => s.replace(/[()]/g, "").split("|").map((w) => w.trim()).filter(Boolean).sort();
+  assertEquals(words(shRe!), words(pyRe));
+  assertEquals(words(sqlRe!), words(pyRe));
+});
+
+Deno.test("inventory snapshot never mutates deployments and writes to ops_edge_function_inventory", () => {
+  assertMatch(snapshot, /INSERT INTO public\.ops_edge_function_inventory/);
+  assert(!/functions deploy/.test(snapshot));
+  assert(!/DELETE|UPDATE/.test(snapshot));
+});
+
+Deno.test("authorised inventory = main-branch function directories; unmanaged slugs are not publishable", () => {
+  const dirs = [...Deno.readDirSync(root + "supabase/functions")]
+    .filter((e) => e.isDirectory && !e.name.startsWith("_"))
+    .map((e) => e.name)
+    .sort();
+  assertEquals(inventory.authorised, dirs);
+  const unmanaged = Object.keys(inventory.unmanaged_deployed);
+  assertEquals(unmanaged.length, 11);
+  for (const slug of unmanaged) {
+    assert(!inventory.authorised.includes(slug), `${slug} must not be authorised while unmanaged`);
+    assert(inventory.unmanaged_deployed[slug].action, `${slug} needs a recorded action`);
+  }
+});
+
+Deno.test("migrations: append-only publish log, singleton lock, bulk detection registered", () => {
+  assertMatch(mig184, /CREATE TABLE IF NOT EXISTS public\.ops_edge_publish_lock/);
+  assertMatch(mig184, /CREATE TABLE IF NOT EXISTS public\.ops_edge_publish_log/);
+  assertMatch(mig184, /CREATE TABLE IF NOT EXISTS public\.ops_edge_function_inventory/);
+  assertMatch(mig184, /ops_edge_publish_log_append_only/);
+  assertMatch(mig184, /CHECK \(outcome IN \('deployed', ?'dry_run', ?'failed', ?'verify_failed'\)\)/);
+  assertMatch(mig184, /FUNCTION public\.ops_detect_edge_bulk_deploy\(\)/);
+  assertMatch(mig184, /edge_bulk_deploy:/);
+  assertMatch(mig184, /edge_unlogged_financial_deploy:/);
+  assertMatch(mig184, /REVOKE ALL ON public\.ops_edge_publish_lock, public\.ops_edge_publish_log, public\.ops_edge_function_inventory FROM PUBLIC, anon, authenticated/);
+  assertMatch(mig185, /SELECT public\.ops_detect_edge_bulk_deploy\(\) INTO v_partial/);
+});
