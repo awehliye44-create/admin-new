@@ -140,7 +140,9 @@ export class OnecabTelemetry {
    * trackApiLatency — record an API call's round-trip time.
    */
   trackApiLatency(screenName: string, durationMs: number, operation?: string) {
-    this.enqueue(screenName, 'api_latency', durationMs, operation ? { operation } : undefined);
+    // `endpoint` is on the ingest-telemetry metadata allowlist; `operation` was silently dropped,
+    // leaving api_latency rows with `{}` and no way to attribute a slow sample to a request.
+    this.enqueue(screenName, 'api_latency', durationMs, operation ? { endpoint: operation } : undefined);
   }
 
   /**
@@ -194,7 +196,7 @@ export class OnecabTelemetry {
    * startApiTimer — convenience for API latency measurement.
    */
   startApiTimer(screenName: string, operation?: string) {
-    return this.startTimer(screenName, 'api_latency', operation ? { operation } : undefined);
+    return this.startTimer(screenName, 'api_latency', operation ? { endpoint: operation } : undefined);
   }
 
   /**

@@ -77,3 +77,26 @@ describe('OnecabTelemetry outage isolation', () => {
     await expect(telemetry.flush()).resolves.toBeUndefined();
   });
 });
+
+describe('OnecabTelemetry api_latency attribution', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sends the request operation under the ingest-allowlisted `endpoint` key', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const telemetry = createTelemetry();
+
+    telemetry.trackApiLatency('alert-sounds', 19_486, 'rest:alert_sound_mappings');
+    await telemetry.flush();
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
+      events: Array<{ metric_name: string; metadata?: Record<string, unknown> }>;
+    };
+    const event = body.events.find((e) => e.metric_name === 'api_latency');
+    expect(event?.metadata).toEqual({ endpoint: 'rest:alert_sound_mappings' });
+    expect(event?.metadata).not.toHaveProperty('operation');
+  });
+});
