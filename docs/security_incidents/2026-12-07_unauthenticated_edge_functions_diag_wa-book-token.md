@@ -137,6 +137,31 @@ R3 (no revocation) → closed (issuance records, `jti`, revocation enforced by a
 R4 (signature-as-verification) → closed (`phoneVerified` requires inbound-WhatsApp issuance bound to the same customer).
 The permanent architecture is **not declared complete** until the end-of-window checks at 19:59:18 UTC pass (directive §4).
 
+## 5d. First genuine production booking on the new architecture — MK-261207-001 (observed 15:52–16:10 UTC, read-only)
+
+Full audit: `docs/whatsapp_continuation_token_v2_migration_2026-12-07.md` §8. Summary for the incident record:
+
+- Genuine inbound Meta message 15:52:58 / 15:53:04 → signature verified by the v2 `whatsapp-webhook` artifact (unsigned
+  and forged POSTs are refused 403, probed 14:02); authoritative issuance row `inbound_whatsapp_message`, `kid 7c6fe22e`,
+  v2; link sent 15:53:06.
+- Every token in the journey is v2 under the current key (`k2.7c6fe22e.`); **no legacy signing fallback was used**; the
+  artifacts serving the trip are byte-identical (`ezbr_sha256`) to the published records; 0 legacy-format tokens exist.
+- **R4 closure observed in production**: the customer typed a number that belongs to an existing ONECAB account without
+  presenting a WhatsApp-issued token → `create-guest-payment-intent` refused it (409 `PHONE_ALREADY_REGISTERED`,
+  `unverified_phone_existing_account`, 15:53:51.43). Before PR #153 this exact request would have booked under the
+  existing account without proof (the vulnerability of this incident).
+- The booking then proceeded as a website guest with a different, unregistered number: session 15:54:21, Revolut
+  authorised 15:54:37, trip 15:54:38, accepted 15:54:51, completed 15:55:50, captured 15:55:51 (£5.00; commission 75p;
+  driver net 425p). No genuine record was modified by this audit.
+- Limitation: the inbound-WhatsApp **identity-binding path was not exercised** — the website never sent the WhatsApp-issued
+  token (`onecab-premium-build` drops `continuation_token` whenever a phone is typed, and the phone field is mandatory;
+  pre-existing since 2026-09-26). This is a *functional* regression for existing-account customers (they are now refused
+  where they were previously — insecurely — accepted), not a security weakness; the fix is website-side (§8.4 D1) and
+  the genuine positive-path acceptance test remains open until it is applied.
+- Side findings, not WhatsApp-related: `ops_detect_missing_commissions` false positive for every completed card trip
+  (D2, open alert 16:00:05 — commission is recorded); Management API `version` +1 for all 327 functions with unchanged
+  artifacts (D3).
+
 ## 6. Residual risks
 
 - R1 Unknown historical access (retention). Accept and record.
