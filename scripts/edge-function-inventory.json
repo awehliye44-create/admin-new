@@ -333,13 +333,6 @@
   "whatsapp-webhook"
  ],
  "unmanaged_deployed": {
-  "sw-tb-chunk-0": {
-   "deployed_version": 18,
-   "status": "NO_GIT_SOURCE",
-   "purpose": "gzip+base64 blob chunk (opaque payload served as text) — appears to be a build artifact carrier, not an API",
-   "calls_last_24h": 0,
-   "action": "owner to confirm; retire if unused"
-  },
   "sw-tb-chunk-1": {
    "deployed_version": 11,
    "status": "NO_GIT_SOURCE",
@@ -488,6 +481,24 @@
     "git": "origin/fix/password-reset-email-https-bridge (8af098d98), never merged to main; main has no reference",
     "calls_last_24h": 0,
     "action": "decide merge vs retire (auth, non-financial)"
+   }
+  },
+  "sw-tb-chunk-0": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 18,
+   "ezbr_sha256": "548211f0356fcfa575499daaa56fc9a143178377735ec745469a3526da0345bd",
+   "verify_jwt": false,
+   "function_id": "7c71008e-eee4-43d8-995f-c0a56fdd65f1",
+   "reason": "code-transfer artefact (gzip+base64 bundle of _shared/scheduledPickupWaitingFairnessSSOT.ts etc.); no consumer; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_sw-tb-chunk-0",
+   "source_manifest_sha256": "92960406e0f21820d4cf17acabf89ec774290b9896e25c7831fae52e1165e44d",
+   "prior_investigation": {
+    "deployed_version": 18,
+    "status": "NO_GIT_SOURCE",
+    "purpose": "gzip+base64 blob chunk (opaque payload served as text) — appears to be a build artifact carrier, not an API",
+    "calls_last_24h": 0,
+    "action": "owner to confirm; retire if unused"
    }
   }
  }
