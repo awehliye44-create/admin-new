@@ -334,7 +334,8 @@ serveWithEdgeTiming("get-active-trip", corsHeaders, async (req) => {
       const { data: trips, error: tripError } = await supabase
         .from("trips")
         .select("*")
-        .eq("id", customer.active_trip_id);
+        .eq("id", customer.active_trip_id)
+        .eq("passenger_id", customer.id);
 
       if (!tripError && trips?.[0]) {
         const candidate = trips[0] as TripRow;

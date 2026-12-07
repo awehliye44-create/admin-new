@@ -4,15 +4,13 @@
  * Restricted Admin action: same-order Revolut incremental authorisation.
  * Never creates a second provider order. Never called from the browser to Revolut directly.
  *
- * Permission: payments-increment-authorisation OR super_admin
+ * Permission: payments-increment-authorisation page access (owner bypass in requirePageAccess)
  */
 import {
   corsHeaders,
   jsonResponse,
   requireAdminOrStaff,
   requirePageAccess,
-  type GateResult,
-  type GateError,
 } from "../_shared/adminPaymentGate.ts";
 import { getRevolutMerchantConfig, retrieveRevolutOrder, revolutProviderAuthorisedTotalPence } from "../_shared/revolutOrders.ts";
 import { executeSameOrderIncrement } from "../_shared/executeSameOrderIncrementSSOT.ts";
@@ -21,24 +19,6 @@ import {
   REVOLUT_MAX_INCREMENTS_PER_ORDER,
   REVOLUT_MAX_INCREMENT_MULTIPLIER,
 } from "../_shared/revolutIncrementAuthorisationSSOT.ts";
-
-async function authorizeIncrement(
-  gate: GateResult,
-): Promise<GateResult | GateError> {
-  const dedicated = await requirePageAccess(gate, "payments-increment-authorisation");
-  if (dedicated.ok) return dedicated;
-
-  const { data: staffRow } = await gate.supabase
-    .from("staff_profiles")
-    .select("role")
-    .eq("user_id", gate.userId)
-    .eq("is_active", true)
-    .maybeSingle();
-
-  const role = staffRow?.role ? String(staffRow.role) : "super_admin";
-  if (role === "super_admin") return gate;
-  return dedicated;
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -51,7 +31,7 @@ Deno.serve(async (req) => {
   try {
     const baseGate = await requireAdminOrStaff(req);
     if (!baseGate.ok) return baseGate.response;
-    const gate = await authorizeIncrement(baseGate);
+    const gate = await requirePageAccess(baseGate, "payments-increment-authorisation");
     if (!gate.ok) return gate.response;
 
     const body = await req.json().catch(() => ({}));

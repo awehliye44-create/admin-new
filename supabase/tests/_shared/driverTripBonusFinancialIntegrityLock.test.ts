@@ -179,6 +179,7 @@ Deno.test("Edge progress returns settlement + credit notice contract", async () 
   );
   assertStringIncludes(edge, "settlement_status");
   assertStringIncludes(edge, "wallet_credit_notice");
-  assertStringIncludes(edge, "reconcile_driver_trip_bonus_qualified_credits");
+  // Cross-driver reconciliation is cron-only; a driver's request must never trigger it.
+  assertEquals(edge.includes("reconcile_driver_trip_bonus_qualified_credits"), false);
   assertStringIncludes(edge, "credit_pending");
 });

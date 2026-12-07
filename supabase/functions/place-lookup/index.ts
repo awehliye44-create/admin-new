@@ -297,7 +297,7 @@ function isFiniteCoord(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
-const ADDRESS_LOG_REDACT_KEYS = new Set(["query", "address", "name", "label", "full_address", "results", "top", "suggestions"]);
+const ADDRESS_LOG_REDACT_KEYS = new Set(["lat", "lng", "latitude", "longitude", "location_bias", "locationBias", "query", "address", "name", "label", "full_address", "results", "top", "suggestions"]);
 function redactAddressDetail(detail: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(detail)) {

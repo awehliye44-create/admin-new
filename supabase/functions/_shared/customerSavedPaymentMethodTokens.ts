@@ -190,7 +190,7 @@ export async function markRevolutTokenizationFailed(
   if (alreadyVerified) {
     console.info("[customerSavedPaymentMethodTokens] skip mark failed — verified token exists", {
       platformPaymentMethodId: args.platformPaymentMethodId,
-      providerPaymentMethodId: existingRef,
+      provider_pm_suffix: String(existingRef).slice(-4),
       orderId: args.orderId ?? null,
       reason: args.reason ?? null,
     });
@@ -353,7 +353,7 @@ async function persistCapturedToken(
   console.info("[customerSavedPaymentMethodTokens] Revolut token captured", {
     orderId: args.orderId,
     platformPaymentMethodId: args.platformPmId,
-    providerPaymentMethodId: args.savedPmId,
+    provider_pm_suffix: String(args.savedPmId).slice(-4),
     source: args.source,
   });
   return {

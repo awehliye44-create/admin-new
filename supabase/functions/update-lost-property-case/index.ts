@@ -127,6 +127,18 @@ Deno.serve(async (req) => {
           return jsonResponse({ error: `Can only set return method when item is found or ride was declined (current: ${existingCase.status})` }, 400);
         }
 
+        if (return_trip_id) {
+          const { data: ownTrip } = await supabase
+            .from("trips")
+            .select("id")
+            .eq("id", return_trip_id)
+            .eq("passenger_id", customer.id)
+            .maybeSingle();
+          if (!ownTrip) {
+            return jsonResponse({ error: "Return trip must be one of your own trips" }, 403);
+          }
+        }
+
         // G3: Use RETURN_RIDE_REQUESTED for book_ride, only move to BOOKED when driver accepts
         const newStatus = return_method === "collect"
           ? "AWAITING_COLLECTION"
@@ -136,11 +148,9 @@ Deno.serve(async (req) => {
           return_method,
           same_driver_requested: same_driver_requested ?? true,
           status: newStatus,
+          // Always overwrite so a previously stored trip id never lingers.
+          return_trip_id: return_trip_id ?? null,
         };
-
-        if (return_trip_id) {
-          updateData.return_trip_id = return_trip_id;
-        }
 
         statusNote = return_method === "collect"
           ? "Customer chose to collect the item"

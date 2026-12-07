@@ -1,3 +1,4 @@
+import { requirePageAccess } from "../_shared/adminPaymentGate.ts";
 /**
  * apply-offer
  * Validates and computes the discount for a customer offer at estimate-time
@@ -95,6 +96,19 @@ Deno.serve(async (req) => {
       }
       // Override any body-supplied customer_id with the authenticated one
       customer_id = authedCustomerId;
+      // Separation of duties: staff who can edit offers may not redeem them.
+      const { data: staffRow } = await supabase
+        .from("staff_profiles")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (staffRow) {
+        const offersAccess = await requirePageAccess({ ok: true, supabase, userId: user_id }, "offers");
+        if (offersAccess.ok) {
+          return json({ ok: false, reason: "OFFER_MANAGER_NOT_ELIGIBLE" }, 403);
+        }
+      }
     }
 
 

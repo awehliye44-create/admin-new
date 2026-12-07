@@ -6,7 +6,9 @@
 import { z } from "https://esm.sh/zod@3.23.8";
 import {
   jsonResponse,
+  FINANCE_EXECUTION_PAGE_SLUGS,
   requireAdminOrStaff,
+  requireFinanceExecutionAuth,
   type GateError,
   type GateResult,
 } from "../_shared/adminPaymentGate.ts";
@@ -194,6 +196,12 @@ export async function handleAdminPaymentSessions(
     }
 
     if (parsed.data.reconcile_release_evidence === true) {
+      // Writes payment evidence: finance roles with Payment Sessions page access only.
+      const financeGate = await requireFinanceExecutionAuth(req, {
+        pageSlug: FINANCE_EXECUTION_PAGE_SLUGS.PAYMENT_SESSIONS,
+        requireStaffFinanceProfile: true,
+      });
+      if (!financeGate.ok) return await gateFailureJsonResponse(financeGate);
       const result = await reconcileHistoricalReleaseEvidence({
         supabase: gate.supabase,
         limit: parsed.data.reconcile_release_evidence_limit,

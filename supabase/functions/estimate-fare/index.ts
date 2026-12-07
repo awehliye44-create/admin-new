@@ -118,6 +118,26 @@ type CalculateFareVehicleRow = {
   breakdown?: Record<string, unknown> | null;
 };
 
+/** Commission terms are internal: only verified drivers, staff or service callers receive them. */
+async function callerMaySeeCommission(
+  req: Request,
+  supabase: ReturnType<typeof createClient>,
+  serviceKey: string,
+): Promise<boolean> {
+  const auth = req.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return false;
+  const token = auth.slice(7);
+  if (token === serviceKey) return true;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) return false;
+  const uid = data.user.id;
+  const [{ data: driver }, { data: staff }] = await Promise.all([
+    supabase.from("drivers").select("id").eq("user_id", uid).maybeSingle(),
+    supabase.from("staff_profiles").select("id").eq("user_id", uid).eq("is_active", true).maybeSingle(),
+  ]);
+  return Boolean(driver || staff);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -127,6 +147,8 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, serviceKey);
+
+    const includeCommission = await callerMaySeeCommission(req, supabase, serviceKey);
 
     const body = await req.json();
     const {
@@ -322,9 +344,9 @@ Deno.serve(async (req) => {
         baseFarePence,
         airportChargePence,
         totalFarePence,
-        driverKeepPence,
-        commissionPence,
-        driverTierCommissionPercent: commissionPct,
+        ...(includeCommission
+          ? { driverKeepPence, commissionPence, driverTierCommissionPercent: commissionPct }
+          : {}),
         chips,
         fareDetails,
         quotedFarePence: totalFarePence,
@@ -359,7 +381,7 @@ Deno.serve(async (req) => {
           total_fare_pence: totalFarePence,
           trip_fare_pence: tripFarePence,
           zone_surcharge: fare.surcharge ?? breakdown.surcharge ?? 0,
-          commission_pct: commissionPct,
+          ...(includeCommission ? { commission_pct: commissionPct } : {}),
           currency_code: currencyCode,
           source: "calculate-fare",
           snapshot_at: new Date().toISOString(),

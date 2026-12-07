@@ -58,15 +58,6 @@ Deno.serve(async (req) => {
     if (driverErr) throw driverErr;
     if (!driver) return json({ error: "DRIVER_PROFILE_REQUIRED" }, 403);
 
-    // Best-effort durable recovery while Driver is online (idempotent).
-    try {
-      await admin.rpc("reconcile_driver_trip_bonus_qualified_credits", {
-        p_limit: 10,
-      });
-    } catch {
-      // Cron remains authoritative; never fail the Home card on reconcile hiccup.
-    }
-
     let areaActive = false;
     let driverRegionId: string | null = null;
     if (driver.service_area_id) {

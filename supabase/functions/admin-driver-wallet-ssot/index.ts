@@ -5,6 +5,7 @@ import type { AnySupabaseClient } from "../_shared/supabaseClientTypes.ts";
  * PIPELINE 1 only: PLATFORM_COLLECTED service-area membership.
  */
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
+import { requireAdminOrStaff, requireAnyPageAccess } from "../_shared/adminPaymentGate.ts";
 import { fetchDriverWalletPayoutSnapshot } from "../_shared/fetchDriverWalletPayoutSnapshot.ts";
 import { fetchDriverWalletSummary } from "./lib/fetchDriverWalletSummary.ts";
 import { FINANCIAL_MODEL, resolveServiceAreaFinancialScope } from "../_shared/financialModelScopeGate.ts";
@@ -56,40 +57,11 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, serviceKey);
 
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user }, error: authErr } = await supabase.auth.getUser(token);
-    if (authErr || !user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { data: adminRole } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", user.id)
-      .eq("role", "admin")
-      .maybeSingle();
-    if (!adminRole) {
-      const { data: staffRow } = await supabase
-        .from("staff_profiles")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .maybeSingle();
-      if (!staffRow) {
-        return new Response(JSON.stringify({ error: "Forbidden — admin or staff role required" }), {
-          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-    }
+    // Private driver wallet data: staff need Driver Wallet Ledger or Financial Reconciliation page access.
+    const baseGate = await requireAdminOrStaff(req);
+    if (!baseGate.ok) return baseGate.response;
+    const pageGate = await requireAnyPageAccess(baseGate, ["driver-wallet-ledger", "financial-reconciliation"]);
+    if (!pageGate.ok) return pageGate.response;
 
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const url = new URL(req.url);

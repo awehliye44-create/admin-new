@@ -84,9 +84,11 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 
+  let callerUserId: string | null = null;
   if (assertServiceRole(req) !== null) {
     const auth = await requireUser(req);
     if (auth instanceof Response) return json({ success: false, error: "AUTH_REQUIRED" }, 401);
+    callerUserId = auth.userId;
   }
 
   try {
@@ -108,6 +110,21 @@ Deno.serve(async (req) => {
 
     if (events.length === 0) {
       return json({ success: true, ingested: 0 });
+    }
+    if (events.length > 50) {
+      return json({ success: false, error: "TOO_MANY_EVENTS" }, 400);
+    }
+
+    // Signed-in app callers may only report about themselves and their own trips.
+    let callerDriverId: string | null = null;
+    let callerCustomerId: string | null = null;
+    if (callerUserId) {
+      const [{ data: d }, { data: c }] = await Promise.all([
+        supabase.from("drivers").select("id").eq("user_id", callerUserId).maybeSingle(),
+        supabase.from("customers").select("id").eq("user_id", callerUserId).maybeSingle(),
+      ]);
+      callerDriverId = d?.id ?? null;
+      callerCustomerId = c?.id ?? null;
     }
 
     const ingested: string[] = [];
@@ -139,14 +156,43 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const severity = e.severity ?? "warning";
+      let driverId = e.driver_id ?? null;
+      let customerId = e.customer_id ?? null;
+      let severity = e.severity ?? "warning";
+      if (callerUserId) {
+        if (driverId && driverId !== callerDriverId) {
+          errors.push(`Event ${i}: driver_id does not match caller`);
+          continue;
+        }
+        if (customerId && customerId !== callerCustomerId) {
+          errors.push(`Event ${i}: customer_id does not match caller`);
+          continue;
+        }
+        if (e.trip_id) {
+          const { data: trip } = await supabase
+            .from("trips")
+            .select("passenger_id, driver_id")
+            .eq("id", e.trip_id)
+            .maybeSingle();
+          const own = trip && (
+            (callerCustomerId && trip.passenger_id === callerCustomerId) ||
+            (callerDriverId && trip.driver_id === callerDriverId)
+          );
+          if (!own) {
+            errors.push(`Event ${i}: trip_id not linked to caller`);
+            continue;
+          }
+        }
+        // App reports cannot raise top-severity alerts.
+        if (severity === "fatal" || severity === "critical") severity = "error";
+      }
       const { data: eventId, error } = await supabase.rpc("ops_ingest_workflow_event", {
         p_event_type: e.event_type,
         p_app_name: appName,
         p_severity: severity,
         p_trip_id: e.trip_id ?? null,
-        p_driver_id: e.driver_id ?? null,
-        p_customer_id: e.customer_id ?? null,
+        p_driver_id: driverId,
+        p_customer_id: customerId,
         p_error_code: e.error_code ?? null,
         p_duration_ms: e.duration_ms ?? null,
         p_app_version: e.app_version ?? null,
@@ -154,7 +200,7 @@ Deno.serve(async (req) => {
         p_device_model: e.device_model ?? null,
         p_os_version: e.os_version ?? null,
         p_session_id: e.session_id ?? null,
-        p_message: e.message ?? null,
+        p_message: e.message ? String(e.message).slice(0, 1000) : null,
         p_metadata: e.metadata ?? {},
         p_create_alert: e.create_alert !== false,
       });

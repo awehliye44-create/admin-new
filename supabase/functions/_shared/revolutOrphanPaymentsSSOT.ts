@@ -377,6 +377,11 @@ export async function recoverRevolutOrphanPayment(
     };
   }
 
+  // Only orders this platform already recorded (orphan row or payment session) may be acted on.
+  if (!orphanRow && !session) {
+    throw new Error("ORDER_NOT_RECORDED: provider order is not a recorded orphan or payment session");
+  }
+
   const merchant = await resolveRevolutMerchantContext(supabase, "live");
   const order = await retrieveRevolutOrder(merchant.environment, merchant.secretKey, orderId);
   const state = String(order.state ?? "").toUpperCase();

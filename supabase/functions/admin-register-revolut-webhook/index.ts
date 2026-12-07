@@ -96,9 +96,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const environment = (body.environment === "test" ? "test" : "live") as ProviderEnvironment;
-    const webhookUrl = typeof body.url === "string" && body.url.trim()
-      ? body.url.trim()
-      : resolveOnecabRevolutWebhookUrl(supabaseUrl);
+    // Callback URL is always server-resolved; callers cannot redirect payment events.
+    const webhookUrl = resolveOnecabRevolutWebhookUrl(supabaseUrl);
 
     const merchant = await resolveRevolutMerchantContext(supabase, environment);
     const existingWebhookId =

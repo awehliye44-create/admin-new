@@ -82,36 +82,18 @@ Deno.serve(async (req) => {
       }, 400);
     }
 
+    // Same reply whether or not an account matches, so the phone's account status is never revealed.
+    const genericAccepted = () => jsonResponse({ ok: true, phone: normalizedPhone });
+
     const authUser = await findAuthUserByPhone(supabaseUrl, serviceKey, normalizedPhone);
-    if (!authUser) {
-      return jsonResponse({
-        error: AUTH_ERROR.NO_ACCOUNT_PHONE,
-        code: "ACCOUNT_NOT_FOUND",
-      }, 404);
-    }
+    if (!authUser) return genericAccepted();
 
     const userAppType = String(authUser.raw_user_meta_data?.app_type ?? "customer");
-    if (userAppType !== appType) {
-      return jsonResponse({
-        error: AUTH_ERROR.NO_ACCOUNT_PHONE,
-        code: "ACCOUNT_NOT_FOUND",
-      }, 404);
-    }
-
-    if (!authUser.phone_confirmed_at) {
-      return jsonResponse({
-        error: AUTH_ERROR.PASSWORD_RESET_PHONE_UNAVAILABLE,
-        code: "PHONE_NOT_VERIFIED",
-      }, 403);
-    }
+    if (userAppType !== appType) return genericAccepted();
+    if (!authUser.phone_confirmed_at) return genericAccepted();
 
     const registeredPhone = normalizeOnboardingPhone(String(authUser.phone ?? ""));
-    if (!phonesMatch(registeredPhone, normalizedPhone)) {
-      return jsonResponse({
-        error: AUTH_ERROR.NO_ACCOUNT_PHONE,
-        code: "ACCOUNT_NOT_FOUND",
-      }, 404);
-    }
+    if (!phonesMatch(registeredPhone, normalizedPhone)) return genericAccepted();
 
     const anon = createClient(supabaseUrl, supabaseAnonKey);
     const { error: otpError } = await anon.auth.signInWithOtp({
@@ -132,7 +114,7 @@ Deno.serve(async (req) => {
       phone_suffix: registeredPhone.slice(-4),
     }));
 
-    return jsonResponse({ ok: true, phone: registeredPhone });
+    return genericAccepted();
   } catch (err) {
     console.error("send-password-reset-otp error:", err);
     return jsonResponse({ error: AUTH_ERROR.OTP_SEND_FAILED }, 500);

@@ -17,6 +17,9 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
+const IDENTITY_CONFLICT_MESSAGE =
+  "An account with these details may already exist. Please sign in or reset your password.";
+
 function isDuplicateAuthError(message: string): boolean {
   const msg = message.toLowerCase();
   return msg.includes("already") || msg.includes("registered") || msg.includes("exists");
@@ -26,13 +29,8 @@ function isDuplicateAuthError(message: string): boolean {
 function mapCreateUserFailure(message: string): { status: number; error: string } {
   const msg = message.toLowerCase();
   if (isDuplicateAuthError(message)) {
-    if (msg.includes("phone")) {
-      return { status: 409, error: "This phone number is already registered." };
-    }
-    return {
-      status: 409,
-      error: "An account with this email already exists. Please sign in instead.",
-    };
+    // One generic reply: never reveal whether the email or the phone matched.
+    return { status: 409, error: IDENTITY_CONFLICT_MESSAGE };
   }
   if (msg.includes("password") && (msg.includes("weak") || msg.includes("short") || msg.includes("least"))) {
     return { status: 400, error: "Choose a stronger password (at least 8 characters)." };
@@ -151,11 +149,8 @@ Deno.serve(async (req) => {
       }, 500);
     }
     const row = identity as { phone_exists?: boolean; email_exists?: boolean } | null;
-    if (row?.email_exists) {
-      return jsonResponse({ error: "An account with this email already exists. Please sign in instead." }, 409);
-    }
-    if (row?.phone_exists) {
-      return jsonResponse({ error: "This phone number is already registered." }, 409);
+    if (row?.email_exists || row?.phone_exists) {
+      return jsonResponse({ error: IDENTITY_CONFLICT_MESSAGE }, 409);
     }
 
     const userMetadata = {
