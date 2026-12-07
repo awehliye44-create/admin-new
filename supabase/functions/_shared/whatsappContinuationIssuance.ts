@@ -46,23 +46,10 @@ export async function recordWhatsAppContinuationIssuance(
     claims: WhatsAppContinuationClaims;
     issuedBy: string;
     basis: WhatsAppContinuationIssuanceBasis;
-    /** Mark earlier non-revoked tokens of the same wa_id + purpose + basis as superseded (latest link wins). */
-    supersedePrevious?: boolean;
   },
 ): Promise<{ ok: boolean; error?: string }> {
   const c = input.claims;
   if (c.format !== "v2" || !c.jti || c.iat == null) return { ok: false, error: "only v2 tokens are recorded" };
-  if (input.supersedePrevious) {
-    const { error: supErr } = await client
-      .from("whatsapp_continuation_tokens")
-      .update({ superseded_at: new Date().toISOString() })
-      .eq("wa_id", c.waId)
-      .eq("purpose", c.purpose)
-      .eq("basis", input.basis)
-      .is("revoked_at", null)
-      .is("superseded_at", null);
-    if (supErr) console.warn("[wa-continuation] supersede failed", supErr.message);
-  }
   const { error } = await client.from("whatsapp_continuation_tokens").insert({
     jti: c.jti,
     kid: c.kid,
@@ -76,6 +63,57 @@ export async function recordWhatsAppContinuationIssuance(
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true };
+}
+
+/**
+ * Mark earlier, still-live tokens of the same wa_id + purpose + basis as superseded (latest delivered link wins).
+ * Called by the producer only AFTER the new link was actually delivered, so a failed send never strands the
+ * customer's previous working link. Supersession only withdraws the phone-verification authority; exact
+ * stored-token session access is unaffected.
+ */
+export async function supersedeOtherWhatsAppContinuationTokens(
+  client: AnyClient,
+  claims: WhatsAppContinuationClaims,
+  basis: WhatsAppContinuationIssuanceBasis,
+): Promise<number> {
+  if (claims.format !== "v2" || !claims.jti) return 0;
+  const { data, error } = await client
+    .from("whatsapp_continuation_tokens")
+    .update({ superseded_at: new Date().toISOString() })
+    .eq("wa_id", claims.waId)
+    .eq("purpose", claims.purpose)
+    .eq("basis", basis)
+    .neq("jti", claims.jti)
+    .is("revoked_at", null)
+    .is("superseded_at", null)
+    .select("jti");
+  if (error) {
+    console.warn("[wa-continuation] supersede failed", error.message);
+    return 0;
+  }
+  return Array.isArray(data) ? data.length : 0;
+}
+
+/**
+ * Revocation enforcement for capability consumers (guest-trip-status / -action / -realtime-session).
+ * v2 tokens must have a matching, unrevoked issuance row (jti / kid / purpose / wa_id / trip identical) — a
+ * revoked or unknown jti is refused even when the signature is valid. Expiry is NOT re-checked here (the
+ * token layer owns it; book tokens may be presented expired for exact stored-token session access).
+ * Legacy-format claims carry no jti and are accepted only by the token layer's bounded window.
+ */
+export async function assertWhatsAppContinuationIssuanceLive(
+  client: AnyClient,
+  claims: WhatsAppContinuationClaims,
+): Promise<{ ok: true; row: WhatsAppContinuationIssuanceRow | null } | { ok: false; reason: string }> {
+  if (claims.format !== "v2" || !claims.jti) return { ok: true, row: null };
+  const row = await loadWhatsAppContinuationIssuance(client, claims.jti);
+  if (!row) return { ok: false, reason: "no_issuance_record" };
+  if (row.kid !== claims.kid) return { ok: false, reason: "kid_mismatch" };
+  if (row.purpose !== claims.purpose) return { ok: false, reason: "purpose_mismatch" };
+  if (row.wa_id !== claims.waId) return { ok: false, reason: "wa_id_mismatch" };
+  if ((row.trip_id ?? null) !== (claims.tripId ?? null)) return { ok: false, reason: "trip_mismatch" };
+  if (row.revoked_at) return { ok: false, reason: "revoked" };
+  return { ok: true, row };
 }
 
 export async function loadWhatsAppContinuationIssuance(

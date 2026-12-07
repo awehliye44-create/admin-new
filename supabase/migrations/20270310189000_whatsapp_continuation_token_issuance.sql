@@ -35,13 +35,20 @@ CREATE INDEX IF NOT EXISTS whatsapp_continuation_tokens_expires_idx
 ALTER TABLE public.whatsapp_continuation_tokens ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.whatsapp_continuation_tokens FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.whatsapp_continuation_tokens TO service_role;
+-- Supabase default privileges grant service_role ALL; strip the destructive/structural ones explicitly so the
+-- only delete path is the SECURITY DEFINER purge function (TRUNCATE would bypass the row guard).
+REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.whatsapp_continuation_tokens FROM service_role;
 
 -- Immutable identity columns: a row may only gain revoked/superseded/bound/use fields.
 CREATE OR REPLACE FUNCTION public.whatsapp_continuation_tokens_guard()
 RETURNS trigger LANGUAGE plpgsql AS $fn$
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    RAISE EXCEPTION 'whatsapp_continuation_tokens rows are never deleted (use the retention job)';
+    -- Only the retention function may delete (it sets a transaction-local GUC; no ACCESS EXCLUSIVE lock needed).
+    IF current_setting('onecab.whatsapp_continuation_purge', true) IS DISTINCT FROM 'on' THEN
+      RAISE EXCEPTION 'whatsapp_continuation_tokens rows are never deleted (use the retention job)';
+    END IF;
+    RETURN OLD;
   END IF;
   IF NEW.jti <> OLD.jti OR NEW.kid <> OLD.kid OR NEW.purpose <> OLD.purpose OR NEW.wa_id <> OLD.wa_id
      OR NEW.trip_id IS DISTINCT FROM OLD.trip_id OR NEW.issued_at <> OLD.issued_at OR NEW.expires_at <> OLD.expires_at
@@ -72,18 +79,36 @@ $fn$;
 REVOKE ALL ON FUNCTION public.whatsapp_continuation_touch(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.whatsapp_continuation_touch(text) TO service_role;
 
--- Retention: rows older than 30 days past expiry are purged by the existing 03:00 UTC operations cleanup
--- (add to ops cleanup list in a follow-up; purge is the only permitted delete path and bypasses the guard).
+-- Retention: rows whose token expired more than p_keep ago (default 30 days — long enough for incident
+-- reconstruction beyond the provider's 7-day log retention, short enough to limit personal-data retention of
+-- wa_id). The purge is the ONLY delete path; it opens the guard with a transaction-local GUC (no table lock).
 CREATE OR REPLACE FUNCTION public.whatsapp_continuation_tokens_purge(p_keep interval DEFAULT interval '30 days')
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_n integer;
 BEGIN
-  ALTER TABLE public.whatsapp_continuation_tokens DISABLE TRIGGER whatsapp_continuation_tokens_guard;
+  IF p_keep < interval '7 days' THEN
+    RAISE EXCEPTION 'whatsapp_continuation_tokens_purge: p_keep must be at least 7 days';
+  END IF;
+  PERFORM set_config('onecab.whatsapp_continuation_purge', 'on', true);
   DELETE FROM public.whatsapp_continuation_tokens WHERE expires_at < now() - p_keep;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  ALTER TABLE public.whatsapp_continuation_tokens ENABLE TRIGGER whatsapp_continuation_tokens_guard;
+  PERFORM set_config('onecab.whatsapp_continuation_purge', 'off', true);
   RETURN v_n;
 END;
 $fn$;
 REVOKE ALL ON FUNCTION public.whatsapp_continuation_tokens_purge(interval) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.whatsapp_continuation_tokens_purge(interval) TO service_role;
+
+-- Daily retention job (after the 03:00 UTC ops cleanup; separate job so ops_cleanup_old_data is untouched).
+DO $do$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'whatsapp-continuation-tokens-purge-daily';
+    PERFORM cron.schedule('whatsapp-continuation-tokens-purge-daily', '10 3 * * *',
+      $cron$SELECT public.whatsapp_continuation_tokens_purge(interval '30 days');$cron$);
+  END IF;
+END
+$do$;
+
+COMMENT ON TABLE public.whatsapp_continuation_tokens IS
+  'Authoritative issuance records for WhatsApp continuation tokens (SEC-2026-12-07-01). Service-role only; RLS enabled with no policies (no anon/authenticated access). Identity columns immutable; revocation permanent; bound_customer_id write-once; deletes only via whatsapp_continuation_tokens_purge (30-day retention after expiry).';

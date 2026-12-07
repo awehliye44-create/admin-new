@@ -14,6 +14,7 @@
 #
 # Gates (all mandatory, in order)
 #   1. clean working tree, HEAD == origin/main after fetch (unless --rollback-to)
+#   2b. security floor: slugs in inventory security_floor may only be published from a tree whose markers hold
 #   2. every slug exists in scripts/edge-function-inventory.json "authorised"
 #   3. GitHub Actions for HEAD concluded "success" (or --ci-override, recorded)
 #   4. financial slugs (#92E FIN_RE) need --approve-financial
@@ -87,6 +88,23 @@ for s in "${SLUG_LIST[@]}"; do
   python3 -c 'import json,sys; inv=json.load(open(sys.argv[1])); sys.exit(2 if sys.argv[2] in inv.get("retired",{}) else (0 if sys.argv[2] in inv["authorised"] else 1))' "$INVENTORY" "$s" \
     || { rc=$?; [ "$rc" = 2 ] && fail "slug '$s' is RETIRED (scripts/edge-function-inventory.json) — retired functions are never republished"; fail "slug '$s' is not in scripts/edge-function-inventory.json authorised list"; }
   [ -d "$WORKDIR/supabase/functions/$s" ] || fail "supabase/functions/$s missing at $SRC_SHA"
+done
+
+# ── Gate 2b: security floor (no rollback to retired insecure code) ───────────
+for s in "${SLUG_LIST[@]}"; do
+  python3 - "$INVENTORY" "$s" "$WORKDIR" <<'PY' || fail "slug '$s' fails the security floor at $SRC_SHA (scripts/edge-function-inventory.json security_floor) — this source tree still contains retired insecure code and must never be published"
+import json, sys, os
+inv = json.load(open(sys.argv[1])); slug = sys.argv[2]; root = sys.argv[3]
+floor = inv.get("security_floor", {})
+if slug not in floor.get("slugs", []): sys.exit(0)
+for m in floor.get("markers", []):
+    path = os.path.join(root, m["file"])
+    if not os.path.exists(path): sys.exit(1)
+    src = open(path, encoding="utf-8").read()
+    if any(x not in src for x in m.get("must_contain", [])): sys.exit(1)
+    if any(x in src for x in m.get("must_not_contain", [])): sys.exit(1)
+sys.exit(0)
+PY
 done
 
 # ── Gate 3: CI ────────────────────────────────────────────────────────────────

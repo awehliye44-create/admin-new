@@ -20,7 +20,10 @@ import {
   resolveWhatsAppContinuationSigning,
   WhatsAppContinuationSigningUnavailableError,
 } from "./whatsappContinuationToken.ts";
-import { recordWhatsAppContinuationIssuance } from "./whatsappContinuationIssuance.ts";
+import {
+  recordWhatsAppContinuationIssuance,
+  supersedeOtherWhatsAppContinuationTokens,
+} from "./whatsappContinuationIssuance.ts";
 import type { WhatsAppInboundMessage } from "./whatsappInboundParse.ts";
 import {
   readWhatsAppSendCredentials,
@@ -452,7 +455,6 @@ async function sendBookContinuation(
     claims: minted.claims,
     issuedBy: "whatsapp-webhook",
     basis: "inbound_whatsapp_message",
-    supersedePrevious: true,
   });
   if (!issuance.ok) {
     console.error("[whatsapp-webhook] continuation issuance record failed — book link not sent", issuance.error);
@@ -467,6 +469,8 @@ async function sendBookContinuation(
     { previewUrl: false },
   );
   if (!sent.ok) return "book_link_send_failed";
+  // Latest DELIVERED link wins the phone-verification authority; earlier links keep stored-token session access.
+  await supersedeOtherWhatsAppContinuationTokens(client, minted.claims, "inbound_whatsapp_message");
 
   const nowIso = new Date().toISOString();
   await markConversationOutbound(client, waId, {

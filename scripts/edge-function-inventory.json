@@ -533,5 +533,44 @@
     "action": "retire after confirming the one-shot is complete"
    }
   }
+ },
+ "security_floor": {
+  "_purpose": "Publisher gate 2b: a slug listed here may only be published (HEAD or --rollback-to) from a source tree where every marker holds. Prevents rollback to the retired verifyToken:phoneNumberId continuation signing (SEC-2026-12-07-01).",
+  "markers": [
+   {
+    "file": "supabase/functions/_shared/whatsappContinuationToken.ts",
+    "must_contain": [
+     "WHATSAPP_CONTINUATION_SIGNING_KEY",
+     "WhatsAppContinuationSigningUnavailableError"
+    ],
+    "must_not_contain": [
+     "buildWhatsAppContinuationSigningMaterial"
+    ]
+   },
+   {
+    "file": "supabase/functions/_shared/whatsappWorkflow.ts",
+    "must_not_contain": [
+     "continuation token signing is degraded",
+     "buildWhatsAppContinuationSigningMaterial"
+    ]
+   },
+   {
+    "file": "supabase/functions/create-guest-payment-intent/index.ts",
+    "must_contain": [
+     "issuanceAllowsVerifiedPhone"
+    ],
+    "must_not_contain": [
+     "phoneVerified"
+    ]
+   }
+  ],
+  "slugs": [
+   "whatsapp-webhook",
+   "guest-trip-status",
+   "guest-trip-action",
+   "guest-trip-realtime-session",
+   "create-guest-payment-intent",
+   "whatsapp-booking-out-of-area-notify"
+  ]
  }
 }

@@ -261,7 +261,7 @@ function issuanceMatchesForBooking(row: WhatsAppContinuationIssuanceRow, claims:
     && !row.revoked_at && Math.floor(Date.parse(row.expires_at) / 1000) > nowSec;
 }
 
-function buildPhoneOwnershipVerifier(
+export function buildPhoneOwnershipVerifier(
   supabase: any,
   claims: WhatsAppContinuationClaims,
   issuance: WhatsAppContinuationIssuanceRow,
@@ -312,7 +312,8 @@ function existingAccountNeedsVerifiedBooking(): GuestIdentity {
   };
 }
 
-async function ensureWhatsAppGuestCustomer(
+/** Exported for isolated integration tests (identity gate); behaviour unchanged. */
+export async function ensureWhatsAppGuestCustomer(
   supabase: any,
   supabaseUrl: string,
   serviceRoleKey: string,

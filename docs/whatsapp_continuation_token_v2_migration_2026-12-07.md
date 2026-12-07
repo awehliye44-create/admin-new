@@ -64,21 +64,76 @@ There is no legitimate stored legacy token that a customer could still need.
   webhook issue a fresh v2 link bound to the sender's `wa_id` only. Track links: `guest-trip-status` returns 401 for an
   unknown/expired token and the page asks the customer to request a new link on WhatsApp.
 
-## 5. Rollout order (for approval — nothing executed)
+## 4a. Hardening added after review (2026-12-07, same PR)
 
-1. Apply migration `20270310189000` (guarded per-file apply; creates table, guard trigger, touch/purge functions).
-2. Set `WHATSAPP_CONTINUATION_SIGNING_KEY` (generated offline, never printed) and
-   `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL = <cutover + 6 h>` as Edge secrets.
-3. Publish via the controlled publisher (slugs with changed bundles: `whatsapp-webhook`, `guest-trip-status`,
-   `guest-trip-action`, `guest-trip-realtime-session`, `create-guest-payment-intent`,
-   `whatsapp-booking-out-of-area-notify`; `create-guest-payment-intent` matches the financial pattern →
-   `--approve-financial`).
-4. Verification matrix (§6) on staging-equivalent flows with a test WhatsApp number.
-5. After the window: unset `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` (no redeploy needed — read at request time).
-6. Add `whatsapp_continuation_tokens_purge()` to the 03:00 UTC operations cleanup (separate change).
+- **Previous-key acceptance is bounded**: `WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS` is only honoured together with
+  `WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL` (ISO-8601, in the future, ≤ 7 days ahead). A missing, past,
+  malformed or >7-day value disables the previous key — it cannot silently persist.
+- **Legacy window has a code ceiling**: `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL` is clamped to
+  `WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING = 2026-12-09T00:00:00Z`. After the ceiling no secret value can
+  re-enable legacy acceptance without a code change (which the publisher security floor and lock test govern).
+- **Revocation enforced by every consumer**: `guest-trip-status`, `guest-trip-action`, `guest-trip-realtime-session`
+  now call `assertWhatsAppContinuationIssuanceLive` after signature verification — a v2 token with no issuance row,
+  or whose row is revoked / mismatched (kid, purpose, wa_id, trip), is refused 401. `create-guest-payment-intent`
+  and `whatsapp-booking-out-of-area-notify` already required a live issuance row.
+- **Supersession ordering**: the webhook records the new book-link issuance, sends it, and supersedes the older
+  links only after Graph accepts the send — a failed send never strands the customer without a valid link.
+- **Rotation migrates links**: `guest-trip-status` only reuses a presented track token when it is v2 **and** signed by
+  the current key; tokens verified under the previous key are re-minted under the current key.
+- **Issuance table** (`whatsapp_continuation_tokens`): RLS enabled, **0 policies** (no anon/authenticated access);
+  `service_role` grants reduced to `INSERT, SELECT, UPDATE` (DELETE/TRUNCATE/REFERENCES/TRIGGER revoked); guard
+  trigger makes `bound_customer_id` write-once, revocation permanent, identity columns immutable, and DELETE allowed
+  only inside `whatsapp_continuation_tokens_purge()` (GUC `onecab.whatsapp_continuation_purge`, `set_config` local,
+  minimum keep 7 days); daily pg_cron purge `10 3 * * *`; indexes on `wa_id`, `trip_id`, `expires_at`.
+- **Publisher security floor (Gate 2b)**: `scripts/edge-function-inventory.json` `security_floor` requires the
+  fail-closed signing implementation and forbids the retired oracle / degraded fallback strings in the published tree.
+  `--rollback-to` any SHA that fails the floor is refused — rollback cannot restore the insecure code. Verified:
+  `origin/main` tree → refused (rc 1); branch tree → allowed.
+- **Harness-only hook**: `WHATSAPP_GRAPH_BASE_URL` (unset in production → `https://graph.facebook.com`).
 
-Rollback: republish previous `main` SHA for the same slugs (legacy material still exists in secrets); the table is
-additive and harmless.
+## 4b. Isolated end-to-end regression (local stack, 2026-12-07)
+
+Environment: Supabase CLI 2.109.0 local stack loaded with the **production schema only** (no production data),
+migration 189000 applied, six functions served from the branch tree with `--no-verify-jwt`, a mock Graph API on
+`host.docker.internal:8099` capturing outbound messages, synthetic service area / region / customers / sessions /
+trips (`/tmp/deploy/wa_e2e/fixtures.sql`), test keys that are not production. No paid booking, no Revolut call, no
+customer charge, no production write.
+
+| Phase | Checks | Result |
+|---|---|---|
+| baseline (key A) | webhook GET challenge (correct / wrong token); POST without signature → 403; wrong signature → 403; valid Meta signature → 200; "book"/"track" messages mint v2 links recorded as `inbound_whatsapp_message`; `guest-trip-status` with valid track token 200 / forged 401 / expired 401 / revoked 401 / unissued 401 / other-trip 401 / legacy outside window 401; `guest-trip-action` cancel with book token exact-stored-token binding; realtime-session token minted; out-of-area notify: inbound token sent, website-basis token 403, forged 401; `create-guest-payment-intent` token gate: legacy 401, forged 401, expired 401, unissued 401, track-purpose 401, valid inbound & website tokens pass the token gate (reach the later fare gate — external routing/pricing not available locally); 12 concurrent binding attempts → exactly 1 winner | **35/35** |
+| identity gate (`ensureWhatsAppGuestCustomer` direct) | existing account + typed number refused; website-basis token refused for existing account; inbound token allowed and bound to customer A; same-customer retry allowed; token A presented for customer B refused; token A with phone B refused; revoked / superseded / derived refused; new guest created for unknown number; retyped number on existing account refused | **13/13** |
+| legacy-window (`LEGACY_VERIFY_UNTIL` = now + 6 h) | legacy track token accepted only via exact stored binding; legacy book never accepted on financial path or out-of-area; phone-id-only material never accepted; window end → refused | **7/7** |
+| rotated (key B current, key A previous, `PREVIOUS_UNTIL` + 6 h) | previous-key token verifies; re-minted under current kid; current-key token verifies | **3/3** |
+| rolled-back (key A current, key B previous) | mirror of rotated | **3/3** |
+| no-key | all five token consumers/producers → 503; webhook still answers 200 to Meta but sends **no** book/track link (`book link not sent` / `track link not sent`), no issuance row created | **pass** |
+
+Pre-existing Deno type errors (10, identical on `main`): `guest-trip-action/lib/whatsappPassengerInvoke.ts`
+never-typed select, `guest-trip-action/index.ts` SupabaseClient generic ×4, `_shared/guardedProviderCaptureSSOT.ts`
+`ProviderEnvironment` re-export. All are type-level and outside the token / issuance / signature paths; the paths
+above were exercised at runtime by the harness. Tracked separately — not fixed in this PR, type safety not weakened.
+
+## 5. Rollout order (mixed-version safe)
+
+Compatibility during deployment: consumers accept legacy tokens inside the bounded window and v2 tokens; producers
+mint only v2. Any ordering of the six publications is therefore safe, but all six are published in **one** publisher
+run so the window of mixed bundles is seconds.
+
+1. Apply migration `20270310189000` with the guarded procedure (dry run with `ROLLBACK`, then apply).
+2. Set Edge secrets from a 600-permission temporary file (never printed): `WHATSAPP_CONTINUATION_SIGNING_KEY`
+   (`openssl rand -base64 48`, 384 bits), `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL = <activation + 6 h>`.
+   Confirm `WHATSAPP_APP_SECRET` is already set (webhook signature verification is live on `main`).
+3. Merge PR #153 fast-forward only after CI passes on the exact merge candidate; wait for `main` CI.
+4. Publish `whatsapp-webhook guest-trip-status guest-trip-action guest-trip-realtime-session
+   create-guest-payment-intent whatsapp-booking-out-of-area-notify` in one controlled-publisher run with
+   `--approve-financial`. Record activation time = publisher completion.
+5. Verify live artifact checksums (`ops_edge_publish_log`, `docs/edge_publish_log/publish-log.jsonl`), detection
+   `ops_detect_edge_bulk_deploy()` → 0 alerts (authorised publication), webhook GET challenge unchanged.
+6. At activation + 6 h: verify legacy acceptance ended, expired legacy cannot create bookings / phone verification,
+   current tokens operate, no fallback remains; unset `WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL`.
+
+Rollback: `--rollback-to` a SHA that satisfies the security floor only (any SHA at or after this PR). The
+pre-PR `main` is refused by Gate 2b. The table is additive and harmless.
 
 ## 6. Verification matrix
 
@@ -86,18 +141,19 @@ additive and harmless.
 |---|---|---|
 | Fail closed without key / short key / no phone-id-only fallback | `whatsappContinuationTokenV2Lock` test 1 | pass (unit) |
 | Mint/verify, kid, jti, iat/exp, max TTL, tamper, forged key, kid spoof | test 2 | pass |
-| Key rotation (previous verifies), rollback | test 3 | pass |
+| Key rotation (previous verifies only with bounded UNTIL), rollback, legacy ceiling clamp | test 3 | pass |
 | Legacy rejected by default / only in window / phone-id-only never built / legacy never satisfies issuance | test 4 | pass |
 | Phone verification needs inbound basis + same customer; revoked / superseded / expired / other-customer refused | test 5 | pass |
 | Source lock: all producers/consumers on v2, financial path no legacy/expired, out-of-area needs issuance, session consumers keep exact-token binding | test 6 | pass |
 | Existing tests (`whatsappWebhookLock` 80, `guestTripCancelFixturesLock`, `h3AllowExpiredBookTokenBound`) | updated to v2 API | pass |
 | Migration DDL, guard trigger (rebind / delete refused), touch, purge | local Postgres BEGIN/ROLLBACK | pass |
 | Deno type check | same 10 pre-existing errors as `main` (guest-trip-action lib, revolutOrders), none new | pass |
-| Existing customer booking via WhatsApp link → books under own account | end-to-end with test number after deploy | **pending deploy** |
-| New guest booking (typed number) → new guest account only | end-to-end | pending |
-| Webhook GET challenge unchanged | curl hub.challenge after deploy | pending |
-| Booking continuation → Revolut return → track page | end-to-end | pending |
-| Trip tracking / cancellation / realtime session with v2 token | end-to-end | pending |
-| Out-of-area notification with v2 token; forged/legacy rejected | end-to-end | pending |
-| Cross-customer denial (token A on booking B) | end-to-end | pending (unit-covered by exact-token binding tests in `guestTripCancelFixturesLock`) |
-| Missing signing configuration → 503 on all six functions | end-to-end on staging | pending |
+| Existing customer booking via WhatsApp link → books under own account | isolated e2e identity gate (§4b) | pass (local); production smoke after deploy with test number, no charge |
+| New guest booking (typed number) → new guest account only | §4b identity gate | pass (local) |
+| Webhook GET challenge unchanged; signature required for POST | §4b baseline | pass (local); re-check after deploy |
+| Booking continuation → Revolut return → track page | token gate + session binding §4b; Revolut leg not reproducible locally | pass (token/session); production smoke without charge |
+| Trip tracking / cancellation / realtime session with v2 token | §4b baseline | pass (local) |
+| Out-of-area notification with v2 token; forged/legacy rejected | §4b baseline | pass (local) |
+| Cross-customer denial (token A on booking B) | §4b identity gate + exact-token binding | pass (local) |
+| Missing signing configuration → 503 / no link | §4b no-key | pass (local) |
+| Revocation enforced in all 5 consumers; previous-key UNTIL bound; legacy ceiling; publisher floor | V2Lock tests 5–7 + e2e | pass |

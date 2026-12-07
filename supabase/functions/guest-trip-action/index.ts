@@ -13,6 +13,7 @@ import {
   verifyWhatsAppContinuationToken,
   WhatsAppContinuationSigningUnavailableError,
 } from "../_shared/whatsappContinuationToken.ts";
+import { assertWhatsAppContinuationIssuanceLive } from "../_shared/whatsappContinuationIssuance.ts";
 import { phonesExactlyMatch } from "../_shared/whatsappGuestBookingSSOT.ts";
 import { invokeAsTripPassenger } from "./lib/whatsappPassengerInvoke.ts";
 
@@ -102,6 +103,12 @@ Deno.serve(async (req) => {
     return json({ error: "Invalid or expired tracking link" }, 401);
   }
   if (!claims) return json({ error: "Invalid or expired tracking link" }, 401);
+  // Revocation enforcement: a v2 token must still have a live (unrevoked) issuance record.
+  const issuanceLive = await assertWhatsAppContinuationIssuanceLive(supabase, claims);
+  if (!issuanceLive.ok) {
+    console.warn(JSON.stringify({ event: "WA_CONTINUATION_REFUSED", fn: "guest-trip-action", reason: issuanceLive.reason }));
+    return json({ error: "Invalid or expired tracking link" }, 401);
+  }
 
   const tripId = claims.tripId || "";
   let trip: Record<string, unknown> | null = null;

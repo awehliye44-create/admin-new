@@ -71,7 +71,9 @@ async function postWhatsAppMessage(
   creds: WhatsAppCredentials,
   body: Record<string, unknown>,
 ): Promise<WhatsAppSendResult> {
-  const url = `https://graph.facebook.com/v21.0/${creds.phoneNumberId}/messages`;
+  // WHATSAPP_GRAPH_BASE_URL is for isolated regression harnesses only (mock Graph); unset in production.
+  const graphBase = (Deno.env.get("WHATSAPP_GRAPH_BASE_URL")?.trim() || "https://graph.facebook.com").replace(/\/+$/, "");
+  const url = `${graphBase}/v21.0/${creds.phoneNumberId}/messages`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WHATSAPP_OUTBOUND_TIMEOUT_MS);
   let response: Response;

@@ -8,15 +8,17 @@
  *   - Dedicated high-entropy key WHATSAPP_CONTINUATION_SIGNING_KEY (≥ 32 chars). Completely separate
  *     from WHATSAPP_WEBHOOK_VERIFY_TOKEN / WHATSAPP_PHONE_NUMBER_ID.
  *   - kid = first 8 hex of sha256(key); WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS is accepted for
- *     verification only (bounded key rotation + rollback).
+ *     verification only, and ONLY while WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL (ISO-8601) is in
+ *     the future and at most 7 days away (bounded key rotation + rollback; never an open-ended second key).
  *   - Fail closed: no key (or too short) → WhatsAppContinuationSigningUnavailableError. There is NO
  *     phone-number-id-only fallback.
  *   - Explicit iat / exp (max lifetime 6 h) and a unique jti so issuance can be recorded and revoked
  *     selectively (see whatsappContinuationIssuance.ts).
  *   - Legacy format "<base64url payload>.<hex>" signed with "<verifyToken>:<phoneNumberId>" is verified
  *     ONLY when the caller opts in (acceptLegacy) AND the deployment is inside the bounded migration
- *     window (WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL, ISO-8601, in the future) AND the verify token is
- *     non-empty. Legacy claims are flagged format:"legacy" so consumers can refuse them for anything
+ *     window (WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL, ISO-8601, in the future, and never later than the
+ *     code-level ceiling WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING — the window cannot be renewed by
+ *     configuration alone) AND the verify token is non-empty. Legacy claims are flagged format:"legacy" so consumers can refuse them for anything
  *     stronger than exact stored-token capability lookups.
  */
 
@@ -51,12 +53,29 @@ export type WhatsAppContinuationSigning = {
   /** "<verifyToken>:<phoneNumberId>" — present only inside the bounded legacy window. */
   legacyMaterial: string | null;
   legacyVerifyUntil: number | null;
+  /** epoch seconds until which `previous` is honoured; null when no bounded previous key is configured */
+  previousUntil: number | null;
 };
 
 export const WHATSAPP_CONTINUATION_MIN_KEY_LENGTH = 32;
 export const WHATSAPP_CONTINUATION_MAX_TTL_SECONDS = 6 * 60 * 60;
 export const WHATSAPP_CONTINUATION_MIN_TTL_SECONDS = 60;
 export const WHATSAPP_CONTINUATION_TOKEN_PREFIX = "k2";
+/** Previous-key acceptance may never be configured further out than this (seconds). */
+export const WHATSAPP_CONTINUATION_PREVIOUS_KEY_MAX_WINDOW_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * Hard ceiling for legacy-format acceptance (SEC-2026-12-07-01 migration). After this instant legacy tokens are
+ * refused regardless of WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL; extending requires a reviewed code change.
+ */
+export const WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING = "2026-12-09T00:00:00Z";
+const LEGACY_ABSOLUTE_CEILING_SECONDS = Math.floor(Date.parse(WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING) / 1000);
+
+function parseIsoSeconds(raw: string | undefined): number | null {
+  const v = (raw ?? "").trim();
+  if (!v) return null;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
 
 function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -126,24 +145,31 @@ export async function resolveWhatsAppContinuationSigning(
   if (currentSecret.length < WHATSAPP_CONTINUATION_MIN_KEY_LENGTH) {
     throw new WhatsAppContinuationSigningUnavailableError();
   }
+  // Previous key: verification-only, and only inside an explicit, bounded window.
   const previousSecret = env("WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS")?.trim() ?? "";
-  const previous = previousSecret.length >= WHATSAPP_CONTINUATION_MIN_KEY_LENGTH && previousSecret !== currentSecret
-    ? { kid: await whatsAppContinuationKeyId(previousSecret), secret: previousSecret }
-    : null;
+  const previousUntilRaw = parseIsoSeconds(env("WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL"));
+  let previous: WhatsAppContinuationSigningKey | null = null;
+  let previousUntil: number | null = null;
+  if (
+    previousSecret.length >= WHATSAPP_CONTINUATION_MIN_KEY_LENGTH && previousSecret !== currentSecret &&
+    previousUntilRaw !== null && previousUntilRaw > nowSeconds &&
+    previousUntilRaw <= nowSeconds + WHATSAPP_CONTINUATION_PREVIOUS_KEY_MAX_WINDOW_SECONDS
+  ) {
+    previous = { kid: await whatsAppContinuationKeyId(previousSecret), secret: previousSecret };
+    previousUntil = previousUntilRaw;
+  }
 
+  // Legacy material: only inside the configured window, capped by the code-level absolute ceiling, and never
+  // phone-number-id-only (the verify token must be present too).
   let legacyMaterial: string | null = null;
   let legacyVerifyUntil: number | null = null;
-  const untilRaw = env("WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL")?.trim() ?? "";
-  if (untilRaw) {
-    const untilMs = Date.parse(untilRaw);
-    if (Number.isFinite(untilMs)) {
-      legacyVerifyUntil = Math.floor(untilMs / 1000);
-      const verifyToken = env("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-      const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-      // Never phone-number-id-only: legacy verification requires the verify token too.
-      if (legacyVerifyUntil > nowSeconds && verifyToken && phoneNumberId) {
-        legacyMaterial = `${verifyToken}:${phoneNumberId}`;
-      }
+  const untilRaw = parseIsoSeconds(env("WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL"));
+  if (untilRaw !== null) {
+    legacyVerifyUntil = Math.min(untilRaw, LEGACY_ABSOLUTE_CEILING_SECONDS);
+    const verifyToken = env("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
+    const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
+    if (legacyVerifyUntil > nowSeconds && verifyToken && phoneNumberId) {
+      legacyMaterial = `${verifyToken}:${phoneNumberId}`;
     }
   }
 
@@ -152,6 +178,7 @@ export async function resolveWhatsAppContinuationSigning(
     previous,
     legacyMaterial,
     legacyVerifyUntil,
+    previousUntil,
   };
 }
 

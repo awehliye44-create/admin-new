@@ -12,11 +12,13 @@ import {
   createWhatsAppContinuationToken,
   resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING,
   WHATSAPP_CONTINUATION_MAX_TTL_SECONDS,
   WhatsAppContinuationSigningUnavailableError,
   whatsAppContinuationKeyId,
 } from "../../functions/_shared/whatsappContinuationToken.ts";
 import {
+  assertWhatsAppContinuationIssuanceLive,
   issuanceAllowsVerifiedPhone,
   issuanceMatchesClaims,
   type WhatsAppContinuationIssuanceRow,
@@ -93,13 +95,27 @@ Deno.test("v2 mint/verify: kid, jti, iat/exp, purpose + identity binding, tamper
 Deno.test("bounded key rotation: previous key verifies, current signs; rollback verifies tokens from the new key", async () => {
   const a = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_A }), NOW);
   const tokA = (await createWhatsAppContinuationToken({ purpose: "track", waId: "447700900003", tripId: "trip-9", ttlSeconds: 3600 }, a, NOW)).token;
-  // rotate: B current, A previous
-  const rotated = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_A }), NOW);
+  const iso = (sec: number) => new Date(sec * 1000).toISOString();
+  // previous key WITHOUT an explicit bounded window is ignored (fail closed)
+  const unbounded = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_A }), NOW);
+  assertEquals(unbounded.previous, null);
+  assertEquals(await verifyWhatsAppContinuationToken(tokA, unbounded, NOW + 5), null);
+  // window in the past or further than 7 days away → ignored
+  for (const until of [iso(NOW - 1), iso(NOW + 8 * 24 * 3600), "not-a-date"]) {
+    const bad = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_A, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL: until }), NOW);
+    assertEquals(bad.previous, null, `previous must be ignored for UNTIL=${until}`);
+  }
+  // rotate: B current, A previous, bounded 6 h
+  const rotated = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_A, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL: iso(NOW + 6 * 3600) }), NOW);
+  assertEquals(rotated.previousUntil, NOW + 6 * 3600);
   assertEquals((await verifyWhatsAppContinuationToken(tokA, rotated, NOW + 5))?.tripId, "trip-9");
+  // after the previous-key window elapses the same configuration no longer verifies A tokens
+  const elapsed = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_A, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL: iso(NOW + 6 * 3600) }), NOW + 6 * 3600 + 1);
+  assertEquals(elapsed.previous, null);
   const tokB = (await createWhatsAppContinuationToken({ purpose: "track", waId: "447700900003", tripId: "trip-9", ttlSeconds: 3600 }, rotated, NOW)).token;
   assert(tokB.startsWith(`k2.${rotated.current.kid}.`));
   // rollback: A current, B previous → tokens minted under B still verify
-  const rolledBack = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_A, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_B }), NOW);
+  const rolledBack = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_A, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS: KEY_B, WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS_UNTIL: iso(NOW + 3600) }), NOW);
   assertEquals((await verifyWhatsAppContinuationToken(tokB, rolledBack, NOW + 5))?.tripId, "trip-9");
   // after retiring A entirely, A tokens are dead
   const bOnly = await resolveWhatsAppContinuationSigning(env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_B }), NOW);
@@ -107,6 +123,9 @@ Deno.test("bounded key rotation: previous key verifies, current signs; rollback 
 });
 
 Deno.test("legacy tokens: rejected by default; accepted only with acceptLegacy inside the bounded window; oracle-shaped tokens never reach non-capability paths", async () => {
+  // The fixed test clock (NOW) is after the code ceiling; the legacy window is exercised at a clock before it.
+  const ceilingSec = Math.floor(Date.parse(WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING) / 1000);
+  const NOW = ceilingSec - 24 * 3600;
   const legacyMaterial = "verify-tok:phone-id";
   const oracleShaped = await legacyToken(legacyMaterial, `book:447700900004::${NOW + 7200}`);
   const legacyTrack = await legacyToken(legacyMaterial, `track:447700900004:trip-7:${NOW + 3600}`);
@@ -127,6 +146,15 @@ Deno.test("legacy tokens: rejected by default; accepted only with acceptLegacy i
     env({ ...base, WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL: new Date((NOW - 1) * 1000).toISOString() }), NOW);
   assertEquals(after.legacyMaterial, null);
   assertEquals(await verifyWhatsAppContinuationToken(legacyTrack, after, NOW, { acceptLegacy: true }), null);
+  // Code-level ceiling: a window configured beyond WHATSAPP_CONTINUATION_LEGACY_ABSOLUTE_CEILING is clamped, so the
+  // window cannot be silently renewed by configuration once the ceiling has passed.
+  const farFuture = await resolveWhatsAppContinuationSigning(
+    env({ ...base, WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL: "2099-01-01T00:00:00Z" }), ceilingSec - 60);
+  assertEquals(farFuture.legacyVerifyUntil, ceilingSec);
+  assert(farFuture.legacyMaterial !== null);
+  const pastCeiling = await resolveWhatsAppContinuationSigning(
+    env({ ...base, WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL: "2099-01-01T00:00:00Z" }), ceilingSec);
+  assertEquals(pastCeiling.legacyMaterial, null);
   // Phone-id-only legacy material is never constructed.
   const noVerifyTok = await resolveWhatsAppContinuationSigning(
     env({ WHATSAPP_CONTINUATION_SIGNING_KEY: KEY_A, WHATSAPP_PHONE_NUMBER_ID: "phone-id", WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL: new Date((NOW + 3600) * 1000).toISOString() }), NOW);
@@ -163,6 +191,25 @@ Deno.test("phone verification requires an authoritative inbound-WhatsApp issuanc
   assertEquals(issuanceMatchesClaims(row({ purpose: "track" }), CLAIMS, NOW), { ok: false, reason: "purpose_mismatch" });
 });
 
+Deno.test("revocation enforcement: capability consumers refuse revoked / unknown / mismatched v2 issuance; legacy claims pass through to the token layer", async () => {
+  const fake = (rows: WhatsAppContinuationIssuanceRow[]) => ({
+    from: () => ({
+      select: () => ({
+        eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: rows.find((r) => r.jti === v) ?? null }) }),
+      }),
+    }),
+  });
+  assertEquals((await assertWhatsAppContinuationIssuanceLive(fake([row({})]), CLAIMS)).ok, true);
+  assertEquals(await assertWhatsAppContinuationIssuanceLive(fake([]), CLAIMS), { ok: false, reason: "no_issuance_record" });
+  assertEquals(await assertWhatsAppContinuationIssuanceLive(fake([row({ revoked_at: new Date().toISOString() })]), CLAIMS), { ok: false, reason: "revoked" });
+  assertEquals(await assertWhatsAppContinuationIssuanceLive(fake([row({ wa_id: "447700900099" })]), CLAIMS), { ok: false, reason: "wa_id_mismatch" });
+  assertEquals(await assertWhatsAppContinuationIssuanceLive(fake([row({ trip_id: "11111111-1111-1111-1111-111111111111" })]), CLAIMS), { ok: false, reason: "trip_mismatch" });
+  // superseded tokens keep session access (only phone-verification authority is withdrawn)
+  assertEquals((await assertWhatsAppContinuationIssuanceLive(fake([row({ superseded_at: new Date().toISOString() })]), CLAIMS)).ok, true);
+  // legacy claims (no jti) are not blocked here — the token layer's bounded window governs them
+  assertEquals((await assertWhatsAppContinuationIssuanceLive(fake([]), { ...CLAIMS, jti: null, iat: null, kid: "legacy", format: "legacy" })).ok, true);
+});
+
 Deno.test("source lock: producers/consumers use the v2 resolver; no shared-secret signing; strict paths never accept legacy or signature-only", () => {
   const files = [
     "_shared/whatsappWorkflow.ts",
@@ -183,7 +230,15 @@ Deno.test("source lock: producers/consumers use the v2 resolver; no shared-secre
   const workflow = read("_shared/whatsappWorkflow.ts");
   assertEquals((workflow.match(/recordWhatsAppContinuationIssuance\(/g) ?? []).length, 2);
   assertStringIncludes(workflow, 'basis: "inbound_whatsapp_message"');
-  assertStringIncludes(workflow, "supersedePrevious: true");
+  // supersession only after the new link was delivered (never strand the previous working link)
+  assert(workflow.indexOf('if (!sent.ok) return "book_link_send_failed";') < workflow.indexOf("supersedeOtherWhatsAppContinuationTokens(client, minted.claims"));
+  assert(!workflow.includes("supersedePrevious"));
+  // genuine inbound authenticity = Meta X-Hub-Signature-256 with the App Secret; the challenge verify token is GET-only
+  const webhook = read("whatsapp-webhook/index.ts");
+  assertStringIncludes(webhook, "verifyWhatsAppWebhookSignature(rawBody, signatureHeader, appSecret)");
+  assertStringIncludes(webhook, 'return json(503, { error: "signature_unconfigured" })');
+  assertStringIncludes(webhook, 'return json(403, { error: "invalid_signature" })');
+  assert(!/WHATSAPP_WEBHOOK_VERIFY_TOKEN[\s\S]{0,400}handleInbound|processInbound[\s\S]{0,400}WHATSAPP_WEBHOOK_VERIFY_TOKEN/.test(webhook.replace(/\/\/.*$/gm, "")));
   const cgpi = read("create-guest-payment-intent/index.ts");
   assert(!cgpi.includes("phoneVerified"), "boolean phoneVerified removed");
   assertStringIncludes(cgpi, "verifyPhoneOwnership");
@@ -200,15 +255,32 @@ Deno.test("source lock: producers/consumers use the v2 resolver; no shared-secre
   for (const f of ["guest-trip-action/index.ts", "guest-trip-realtime-session/index.ts", "guest-trip-status/index.ts"]) {
     const src = read(f);
     assertStringIncludes(src, "acceptLegacy: true", f);
+    assertStringIncludes(src, "assertWhatsAppContinuationIssuanceLive(supabase, claims)", f); // revocation enforced
     assertStringIncludes(src, 'stale?.purpose === "book"', f);
     assertStringIncludes(src, 'contains("booking_snapshot", { continuation_token: token })'.replace("token", f.includes("status") ? "token" : "token"), f);
   }
   const status = read("guest-trip-status/index.ts");
   assertStringIncludes(status, 'basis: "derived_from_verified_token"');
   assertStringIncludes(status, 'claims.format === "v2" &&'); // legacy tokens are always upgraded
+  assertStringIncludes(status, "claims.kid === signing.current.kid &&"); // previous-key tokens migrate to the current key
   // Migration: issuance table with immutable identity + write-once binding + no blanket delete.
   const mig = read("../migrations/20270310189000_whatsapp_continuation_token_issuance.sql");
   assertStringIncludes(mig, "CREATE TABLE IF NOT EXISTS public.whatsapp_continuation_tokens");
+  assertStringIncludes(mig, "ENABLE ROW LEVEL SECURITY");
+  assertStringIncludes(mig, "REVOKE ALL ON public.whatsapp_continuation_tokens FROM PUBLIC, anon, authenticated");
+  assertStringIncludes(mig, "REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.whatsapp_continuation_tokens FROM service_role");
+  assert(!mig.includes("DISABLE TRIGGER"), "purge must not take an ACCESS EXCLUSIVE lock");
+  assertStringIncludes(mig, "whatsapp-continuation-tokens-purge-daily");
+  assert(!/CREATE POLICY/.test(mig), "no client-facing policies on issuance records");
+  // publisher security floor: rollback can never republish the retired insecure signing
+  const inv = JSON.parse(read("../../scripts/edge-function-inventory.json"));
+  for (const slug of ["whatsapp-webhook", "guest-trip-status", "guest-trip-action", "guest-trip-realtime-session", "create-guest-payment-intent", "whatsapp-booking-out-of-area-notify"]) {
+    assert(inv.security_floor.slugs.includes(slug), `${slug} must be under the security floor`);
+  }
+  assert(inv.security_floor.markers.some((m: { must_not_contain?: string[] }) => (m.must_not_contain ?? []).includes("buildWhatsAppContinuationSigningMaterial")));
+  const publisher = read("../../scripts/publish-edge-functions.sh");
+  assertStringIncludes(publisher, "Gate 2b: security floor");
+  assertStringIncludes(publisher, 'floor.get("slugs", [])');
   assertStringIncludes(mig, "bound_customer_id is write-once");
   assertStringIncludes(mig, "revocation is permanent");
   const issuance = read("_shared/whatsappContinuationIssuance.ts");

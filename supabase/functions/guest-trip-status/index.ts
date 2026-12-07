@@ -16,7 +16,10 @@ import {
   WhatsAppContinuationSigningUnavailableError,
   type WhatsAppContinuationClaims,
 } from "../_shared/whatsappContinuationToken.ts";
-import { recordWhatsAppContinuationIssuance } from "../_shared/whatsappContinuationIssuance.ts";
+import {
+  assertWhatsAppContinuationIssuanceLive,
+  recordWhatsAppContinuationIssuance,
+} from "../_shared/whatsappContinuationIssuance.ts";
 import {
   releaseRevolutPreauthForTrip,
   resolveRevolutOrderIdFromTrip,
@@ -599,6 +602,12 @@ Deno.serve(async (req) => {
     if (stale?.purpose === "book") claims = stale;
   }
   if (!claims) return json({ error: "Invalid or expired tracking link" }, 401);
+  // Revocation enforcement: a v2 token must still have a live (unrevoked) issuance record.
+  const issuanceLive = await assertWhatsAppContinuationIssuanceLive(supabase, claims);
+  if (!issuanceLive.ok) {
+    console.warn(JSON.stringify({ event: "WA_CONTINUATION_REFUSED", fn: "guest-trip-status", reason: issuanceLive.reason }));
+    return json({ error: "Invalid or expired tracking link" }, 401);
+  }
 
   let trip = await resolveOwnedTrip(supabase, claims, trackingToken);
   if (!trip) return json({ error: "No live booking found for this link" }, 404);
@@ -720,8 +729,11 @@ Deno.serve(async (req) => {
   const nowSec = Math.floor(nowMs / 1000);
   // Legacy-format tokens are always upgraded to v2 so the customer's link stops depending on the
   // legacy window; the same ownership check above already passed for this trip.
+  // Tokens under the previous key are re-minted under the current key so links migrate before the
+  // bounded previous-key window closes.
   const reuseTrackToken =
     claims.format === "v2" &&
+    claims.kid === signing.current.kid &&
     claims.purpose === "track" &&
     claims.tripId === String(trip.id) &&
     Number.isFinite(claims.exp) &&
