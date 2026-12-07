@@ -152,3 +152,33 @@ Deno.test("expanded detection (2026-12-07 §5): single-function, retired-restore
   assert(!/DELETE FROM public\.ops_edge_function_inventory\s+WHERE snapshot_at/.test(mig191));
   assert(!/functions (deploy|delete)|database\/query/.test(mig191));
 });
+
+Deno.test("D3 (2026-12-07): deployment detection is artifact/config based — provider version counter alone never alerts", () => {
+  const mig194 = Deno.readTextFileSync(root + "supabase/migrations/20270310194000_ops_edge_deploy_detection_artifact_based.sql");
+  // Change classifier: artifact (checksum) → config (verify_jwt / entrypoint) → redeploy (updated_at) → counter_only → none.
+  assertMatch(mig194, /CREATE OR REPLACE FUNCTION public\.ops_edge_classify_change\(/);
+  assertMatch(mig194, /WHEN p_cur_ezbr IS DISTINCT FROM p_prev_ezbr\s+AND p_cur_ezbr IS NOT NULL AND p_prev_ezbr IS NOT NULL THEN 'artifact'/);
+  assertMatch(mig194, /\(p_cur_ezbr IS NULL OR p_prev_ezbr IS NULL\)[\s\S]*THEN 'artifact'\s+-- checksum unavailable: fail closed/);
+  assertMatch(mig194, /p_cur_verify_jwt IS DISTINCT FROM p_prev_verify_jwt\s+OR p_cur_entrypoint IS DISTINCT FROM p_prev_entrypoint THEN 'config'/);
+  assertMatch(mig194, /p_cur_updated_at\) IS DISTINCT FROM date_trunc\('second', p_prev_updated_at\) THEN 'redeploy'/);
+  assertMatch(mig194, /WHEN p_cur_version IS DISTINCT FROM p_prev_version THEN 'counter_only'/);
+  // Publisher record matches by artifact checksum; version only when the checksum is unavailable.
+  assertMatch(mig194, /CREATE OR REPLACE FUNCTION public\.ops_edge_publisher_record_matches\(p_slug text, p_ezbr text, p_version integer\)/);
+  assertMatch(mig194, /\(p_ezbr IS NOT NULL AND l\.post_ezbr_sha256 = p_ezbr\)\s+OR \(p_ezbr IS NULL AND l\.post_version = p_version\)/);
+  // (b)+(c) alert only on artifact/config changes without a matching publisher record.
+  assertMatch(mig194, /\) IN \('artifact', 'config'\)\s+AND NOT public\.ops_edge_publisher_record_matches\(cur\.slug, cur\.ezbr_sha256, cur\.version\)/);
+  assert(!/cur\.version IS DISTINCT FROM prev\.version\s+AND NOT EXISTS/.test(mig194), "version-only comparison must not drive unlogged-deploy alerts");
+  // Same-artifact redeploy is a warning; counter-only is a non-alerting event (p_create_alert = false), once per snapshot.
+  assertMatch(mig194, /= 'redeploy'\s+AND NOT public\.ops_edge_publisher_record_matches/);
+  assertMatch(mig194, /'edge_unlogged_redeploy_same_artifact:'/);
+  assertMatch(mig194, /'edge_version_counter_drift', 'backend', 'info', 'backend',[\s\S]*?\n\s+false\s*\n\s+\);/);
+  assertMatch(mig194, /e\.event_type = 'edge_version_counter_drift'\s+AND e\.metadata->>'snapshot_id' = v_latest::text/);
+  // Preserved rules.
+  for (const fp of [
+    "edge_bulk_deploy:", "edge_unlogged_financial_deploy:", "edge_unlogged_deploy:", "edge_retired_slug_restored:",
+    "edge_unmanaged_slug_present:", "edge_verify_jwt_changed:", "edge_artifact_checksum_drift:",
+  ]) assert(mig194.includes(fp), `missing rule ${fp}`);
+  // Detect only.
+  assert(!/functions (deploy|delete)|DELETE FROM public\.ops_edge_function_inventory|database\/query/.test(mig194));
+  assertMatch(mig194, /REVOKE ALL ON FUNCTION public\.ops_detect_edge_bulk_deploy\(\) FROM PUBLIC, anon, authenticated;/);
+});
