@@ -461,3 +461,8 @@ enable_confirmations = false
 template = "Your code is {{ .Code }}"
 max_frequency = "5s"
 
+
+[functions.send-customer-notification]
+# Default (true). Explicit so deploys never silently flip JWT verification;
+# the function also enforces requireAdminOrService internally.
+verify_jwt = true
