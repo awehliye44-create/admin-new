@@ -1,0 +1,112 @@
+INVOICE PAYMENT-GATE BLOCK STATE — PHASE BRIEF (read-only reconciliation + prepared correction)
+==========================================================================================
+
+1. Read-only authoritative reconciliation (production, 2026-12-07 06:0x UTC)
+-----------------------------------------------------------------------------
+Sources compared per trip: trips (fare / waiting / tip / airport / discount /
+modification / refund columns, invoice_* columns), payment_sessions (Revolut
+order id, capture id, provider_state, authorised / captured / refunded pence),
+payments (0 rows for all five), payment_authorization_ledger,
+payment_session_refunds (0 rows), processed_revolut_events (0 rows for these
+orders), driver_wallet_ledger, driver_earning_settlement (0 rows).
+
+trip 0e582a2e MK-260925-003 (2026-09-25, CARD)
+  Revolut order 6ab64b28-ceb5… capture 6ab64b28-be62… COMPLETED
+  authorised 740p, captured 740p, refunded 0
+  final_customer_fare 704p = final_fare 704p = gross 704p, waiting 0, tip 0,
+  airport 0, discounts 0, modifications 0
+  commission 106p = 15 % × 704p, driver TRIP_EARNING_NET 598p = 704p − 106p
+  → GENUINE OVERCOLLECTION of 36p (740p captured vs 704p payable). Legacy
+    September lifecycle captured the full pre-authorisation instead of the
+    final fare. No refund recorded. Remediation (36p customer refund) is a
+    financial action → requires separate approval. The invoice gate is
+    correctly blocking this trip.
+
+trip 40fee609 MK-261125-002 (2026-11-25, CARD)
+  Revolut order 6b067cd9-d8c1… capture 6b067cd9-cee3… COMPLETED
+  authorised 880p (ledger initial_auth 880 succeeded), captured 935p
+  quoted 903p = final_customer_fare 903p; pickup waiting 32p;
+  final_fare 935p = gross 935p = 903p + 32p; tip 0; airport 0; discounts 0
+  commission 94p = 10 % × 935p; driver TRIP_EARNING_NET 841p = 935p − 94p
+  → ACCOUNTING REPRESENTATION. Captured amount equals the authoritative
+    payable (fare + waiting). Gate false-positive: resolveFinalFarePence()
+    prefers final_customer_fare_pence (903p) which by design EXCLUDES waiting
+    (see migration 20270301140000 "waiting columns not already in
+    final_customer"). No money is wrong.
+  Note: captured 935p > authorised 880p with no increment row in
+    payment_authorization_ledger — evidence gap, not a customer impact.
+
+trip 9c2aa313 MK-261128-003 (2026-11-28, APPLE_PAY)
+  Revolut order 6b0af12b-084d… capture 6b0af132-6cff… COMPLETED
+  authorised 3287p (initial_auth 3287 succeeded, buffer 200p), captured 3095p
+  estimated_total 3087p = final_customer_fare 3087p; pickup waiting 8p;
+  final_fare 3095p = gross 3095p = 3087p + 8p; tip window expired (0)
+  commission 464p = 15 % × 3095p; driver TRIP_EARNING_NET 2631p
+  → ACCOUNTING REPRESENTATION (same cause as 40fee609). Captured < authorised
+    (buffer released). No money is wrong.
+
+trip 612a8fcf MK-261206-001 (2026-12-06, CARD)
+  Revolut order 6b157b06-039c… capture 6b157b06-c111… COMPLETED
+  session authorised 749p (initial_auth 749 succeeded); trips.authorised 839p;
+  modification +390p → quoted 1229p = final_customer_fare 1229p;
+  pickup waiting 16p; final_fare 1245p = gross 1245p = 1229p + 16p;
+  tip 100p (tip window closed, DRIVER_TIP_CREDIT 100p on wallet);
+  captured 1345p = 1245p + 100p
+  commission 187p = 15 % × 1245p; driver TRIP_EARNING_NET 1058p + tip 100p
+  → ACCOUNTING REPRESENTATION. Capture = fare + waiting + tip exactly. Gate
+    false-positive for the same reason (1229p + tip 100p explained = 1329p,
+    captured 1345p, tolerance 2p).
+
+trip a4305381 MK-260923-011 (2026-09-23, CARD)
+  financial_outcome = CERTIFICATION_NON_PAYABLE, payment_state draft,
+  payment_status 'authorized', no payment_session, no provider order,
+  final / gross / final_customer fare 0 or null, commission 0, driver net 0
+  → LIFECYCLE DEFECT. A certification (non-payable) trip is a sweep candidate
+    because the candidate filter only looks at status/completed_at/invoice
+    columns. "Final fare could not be resolved" is the correct gate outcome;
+    the defect is that the trip is re-submitted every 5 minutes at all.
+
+Summary: 1 genuine overcollection (36p, legacy, Sep-25), 3 accounting
+representation false-positives (resolver ignores waiting charges), 1 lifecycle
+defect (non-payable certification trip swept). 0 refunds, 0 captures, 0 ledger
+changes performed. Customer-facing impact today: none of the five has an
+invoice PDF; no emails were sent.
+
+2. Prepared correction (NOT applied / NOT deployed)
+---------------------------------------------------
+A. Invoice-specific blocked state with bounded revalidation
+   20270310177000_trip_invoice_payment_block_state.draft.sql adds to trips:
+     invoice_payment_block_state      text      ('payment_gate' | NULL)
+     invoice_payment_block_reason     text
+     invoice_payment_block_first_at   timestamptz
+     invoice_payment_block_checked_at timestamptz
+     invoice_payment_block_attempts   integer   default 0
+     invoice_payment_block_next_check_at timestamptz
+   + partial index for the sweep. invoice_email_status is NOT used.
+   tripInvoiceBlockState.draft.ts: pure schedule 15 m → 1 h → 6 h → 24 h
+   (capped at 24 h, never terminal); build/clear update payloads.
+   Handler (tripInvoice.ts, payment_gate branch): on block → write block
+   state (attempts+1, next_check); on eligible → clear block state (targeted
+   recovery, same request). Sweep: skip rows with
+   invoice_payment_block_next_check_at > now(). Effect: 5 trips × 288
+   invocations/day → ≤ 5 × ~4/day, with automatic recovery when evidence
+   changes (refund, re-capture, fare correction).
+
+B. Resolver representation correction (financial-facing — approval needed)
+   resolveFinalFarePence(): payable = final_customer_fare_pence + pickup/stop
+   waiting charges when final_customer_fare_pence is present (matches the
+   completion gate in 20270301140000 and the invoice line layout which already
+   renders "Waiting time" from total_waiting_charge_pence). Draft in
+   tripInvoicePaymentStateSSOT.resolveFinalFarePence.draft.ts with tests
+   against the three production rows above. Unblocks 40fee609, 9c2aa313,
+   612a8fcf as FULLY_PAID with correct totals; leaves 0e582a2e blocked
+   (genuine 36p overcollection) and a4305381 blocked (no fare).
+
+C. Lifecycle filter (policy — approval needed)
+   Sweep candidate filter: exclude financial_outcome =
+   'CERTIFICATION_NON_PAYABLE' (non-payable trips are never invoiceable).
+
+3. Approval required before any of:
+   - applying the draft migration (guarded procedure)
+   - deploying trip-invoice-process / sweep-pending-trip-invoices with A/B/C
+   - refunding 36p on trip 0e582a2e (customer financial remediation)
