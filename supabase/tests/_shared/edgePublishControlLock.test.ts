@@ -81,5 +81,5 @@ Deno.test("migrations: append-only publish log, singleton lock, bulk detection r
   assertMatch(mig184, /edge_bulk_deploy:/);
   assertMatch(mig184, /edge_unlogged_financial_deploy:/);
   assertMatch(mig184, /REVOKE ALL ON public\.ops_edge_publish_lock, public\.ops_edge_publish_log, public\.ops_edge_function_inventory FROM PUBLIC, anon, authenticated/);
-  assertMatch(mig185, /SELECT public\.ops_detect_edge_bulk_deploy\(\) INTO v_partial/);
+  assertMatch(mig185, /SELECT (public\.)?ops_detect_edge_bulk_deploy\(\) INTO v_partial; v_results := v_results \|\| v_partial/);
 });
