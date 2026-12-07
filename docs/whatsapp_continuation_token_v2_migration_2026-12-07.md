@@ -170,11 +170,11 @@ pre-PR `main` is refused by Gate 2b. The table is additive and harmless.
 | **Legacy acceptance deadline** | **2026-12-07T19:59:18Z** |
 | Checksums verified against live inventory; `ops_detect_edge_bulk_deploy()` 0 alerts; negative probes pass (incident record §5c) | 14:00–14:04 |
 
-Mixed-version exposure: 13:57:19 → 13:59:18 (new webhook minting v2 while older consumers still live) — safe by
-design: old consumers verify the v2 signature with the current key? **No** — old consumers only know legacy material,
-so a v2 link opened in that 2-minute window would have been refused with 401 until the consumer was published; no
-such request occurred (edge logs: only operator probes since 13:57:19). Legacy links minted before 13:57:19 remain
-valid on the new consumers until 19:59:18.
+Mixed-version exposure: 13:57:19 → 13:59:18 — the new webhook minted v2 links while older consumers (legacy-only
+verification) were still live. A v2 link opened inside that window would have been refused with 401 until the
+consumer's publication completed seconds later; the edge logs show no such request (operator probes only since
+13:57:19). Legacy links minted before 13:57:19 remain valid on the new consumers until 19:59:18, so no legitimate
+customer link was invalidated by the cutover.
 
 End-of-window checks (due ≥ 19:59:18 UTC): legacy token refused by all session consumers; expired legacy cannot
 create bookings or phone verification; current v2 tokens operate; no fallback material in code (`security_floor`);
