@@ -1406,8 +1406,10 @@ export async function createRevolutPreauthResponse(
       order.token.trim()
     ) {
       try {
+        // Must live in `_shared` — plain create-preauth deploys do not include
+        // sibling function folders (Module not found → GOOGLE_PAY_ATTEMPT_BIND_FAILED).
         const { buildGooglePayAttemptSnapshot } = await import(
-          "../submit-revolut-google-pay/lib/googlePayPaymentAttemptContract.ts"
+          "./googlePayPaymentAttemptContract.ts"
         );
         const attempt = await buildGooglePayAttemptSnapshot({
           paymentSessionId,
