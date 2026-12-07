@@ -120,6 +120,7 @@
   "confirm-revolut-payment",
   "confirm-trip-modification-payment",
   "corporate-service-area-options",
+  "corporate-trip-invoice",
   "create-active-trip",
   "create-corporate-book",
   "create-guest-payment-intent",
@@ -159,6 +160,7 @@
   "driver-invoices",
   "driver-negotiation-decision",
   "driver-negotiation-sync",
+  "driver-passenger-fare-records",
   "driver-payout-settings",
   "driver-pending-offers",
   "driver-send-preset-offer",
@@ -348,13 +350,6 @@
    "calls_last_24h": 0,
    "action": "decide merge vs retire (auth, non-financial)"
   },
-  "driver-passenger-fare-records": {
-   "deployed_version": 16,
-   "status": "UNMERGED_FEATURE",
-   "git": "origin/feat/driver-portal-passenger-fare-adapter (c96ad108a); read-only fare records (#92E classified)",
-   "calls_last_24h": 0,
-   "action": "decide merge vs retire"
-  },
   "wa-book-token": {
    "deployed_version": 84,
    "status": "NO_GIT_SOURCE",
@@ -390,13 +385,6 @@
    "purpose": "#CUST-PAY-1 owner-approved one-shot stuck AUTHORISED→CANCELLED reconcile (verify_jwt=true)",
    "calls_last_24h": 0,
    "action": "retire after confirming the one-shot is complete"
-  },
-  "corporate-trip-invoice": {
-   "deployed_version": 17,
-   "status": "NO_GIT_SOURCE",
-   "purpose": "corporate invoice PDF read delegate (#92E remote_only_non_mutation)",
-   "calls_last_24h": 0,
-   "action": "owner to confirm corporate portal usage; import or retire"
   }
  },
  "imported_from_deployment": {
@@ -411,6 +399,42 @@
    ],
    "invocations_7d_at_import": 0,
    "deployment_unchanged": true
+  },
+  "corporate-trip-invoice": {
+   "deployed_version": 17,
+   "function_id": "9b864ca4-6a31-4066-a7e8-ab44efb4664f",
+   "imported_at": "2026-12-07",
+   "method": "supabase functions download (exact deployed source: index.ts + access.ts)",
+   "consumers": [
+    "onecab-central-hub src/hooks/useCorporateReportInvoices.ts (Corporate Reports invoice download)"
+   ],
+   "invocations_7d_at_import": 0,
+   "deployment_unchanged": true,
+   "prior_investigation": {
+    "deployed_version": 17,
+    "status": "NO_GIT_SOURCE",
+    "purpose": "corporate invoice PDF read delegate (#92E remote_only_non_mutation)",
+    "calls_last_24h": 0,
+    "action": "owner to confirm corporate portal usage; import or retire"
+   }
+  },
+  "driver-passenger-fare-records": {
+   "deployed_version": 16,
+   "function_id": "6c701cc3-1719-44f6-8083-491a8acc3656",
+   "imported_at": "2026-12-07",
+   "method": "supabase functions download (exact deployed source: index.ts + authz.ts; differs from origin/feat/driver-portal-passenger-fare-adapter)",
+   "consumers": [
+    "onecab-premium-build src/features/driver-portal/data/driverPortalApi.ts (driver portal passenger fare records)"
+   ],
+   "invocations_7d_at_import": 0,
+   "deployment_unchanged": true,
+   "prior_investigation": {
+    "deployed_version": 16,
+    "status": "UNMERGED_FEATURE",
+    "git": "origin/feat/driver-portal-passenger-fare-adapter (c96ad108a); read-only fare records (#92E classified)",
+    "calls_last_24h": 0,
+    "action": "decide merge vs retire"
+   }
   }
  },
  "retired": {

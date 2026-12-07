@@ -65,8 +65,8 @@ Deno.test("authorised inventory = main-branch function directories; unmanaged sl
   assertEquals(inventory.authorised, dirs);
   const unmanaged = Object.keys(inventory.unmanaged_deployed);
   const retired = Object.keys(inventory.retired ?? {});
-  // 11 investigated 2026-12-07: app-support-chat imported; the rest are either still unmanaged or retired.
-  assertEquals(unmanaged.length + retired.length, 10);
+  // 11 investigated 2026-12-07: app-support-chat, corporate-trip-invoice, driver-passenger-fare-records imported (live consumers); the rest are unmanaged or retired.
+  assertEquals(unmanaged.length + retired.length, 8);
   for (const slug of unmanaged) {
     assert(!inventory.authorised.includes(slug), `${slug} must not be authorised while unmanaged`);
     assert(inventory.unmanaged_deployed[slug].action, `${slug} needs a recorded action`);
