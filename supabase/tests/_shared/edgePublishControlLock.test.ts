@@ -64,11 +64,36 @@ Deno.test("authorised inventory = main-branch function directories; unmanaged sl
     .sort();
   assertEquals(inventory.authorised, dirs);
   const unmanaged = Object.keys(inventory.unmanaged_deployed);
-  assertEquals(unmanaged.length, 10);
+  const retired = Object.keys(inventory.retired ?? {});
+  // 11 investigated 2026-12-07: app-support-chat imported; the rest are either still unmanaged or retired.
+  assertEquals(unmanaged.length + retired.length, 10);
   for (const slug of unmanaged) {
     assert(!inventory.authorised.includes(slug), `${slug} must not be authorised while unmanaged`);
     assert(inventory.unmanaged_deployed[slug].action, `${slug} needs a recorded action`);
   }
+  for (const slug of retired) {
+    assert(!inventory.authorised.includes(slug), `${slug} retired must never be authorised`);
+    assert(!dirs.includes(slug), `${slug} retired must have no supabase/functions dir (tree deploys cannot restore it)`);
+    const r = inventory.retired[slug];
+    assert(r.approval && r.evidence_dir && r.source_manifest_sha256, `${slug} retirement needs approval + evidence`);
+    assert(Deno.statSync(root + r.evidence_dir + "/metadata.json").isFile, `${slug} evidence metadata.json missing`);
+    assert(Deno.statSync(root + r.evidence_dir + "/source.sha256").isFile, `${slug} evidence source.sha256 missing`);
+  }
+});
+
+Deno.test("controlled retirement: dedicated script, evidence before delete, publisher refuses retired slugs", () => {
+  const retire = Deno.readTextFileSync(root + "scripts/retire-edge-function.sh");
+  assertMatch(retire, /supabase functions download "\$SLUG"/);
+  assertMatch(retire, /supabase functions delete "\$SLUG"/);
+  assert(retire.indexOf('supabase functions download "$SLUG"') < retire.indexOf('supabase functions delete "$SLUG"'), "evidence must be captured before delete");
+  assertMatch(retire, /\[ ! -e "\$ROOT\/supabase\/functions\/\$SLUG" \] \|\| fail/);
+  assertMatch(retire, /slug is authorised \(managed\)/);
+  assertMatch(retire, /case "\$API_POST" in 404\)/);
+  assertMatch(retire, /-o \/dev\/null -w '%\{http_code\} %\{size_download\}'/); // probes never print bodies
+  assert(!/functions deploy/.test(retire));
+  assertMatch(publisher, /is RETIRED \(scripts\/edge-function-inventory\.json\)/);
+  const mig187 = Deno.readTextFileSync(root + "supabase/migrations/20270310187000_ops_edge_publish_log_retired_outcome.sql");
+  assertMatch(mig187, /CHECK \(outcome IN \('deployed', 'dry_run', 'failed', 'verify_failed', 'retired', 'retire_failed'\)\)/);
 });
 
 Deno.test("migrations: append-only publish log, singleton lock, bulk detection registered", () => {

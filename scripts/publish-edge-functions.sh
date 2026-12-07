@@ -84,8 +84,8 @@ fi
 
 # ── Gate 2: authorised inventory ─────────────────────────────────────────────
 for s in "${SLUG_LIST[@]}"; do
-  python3 -c 'import json,sys; inv=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in inv["authorised"] else 1)' "$INVENTORY" "$s" \
-    || fail "slug '$s' is not in scripts/edge-function-inventory.json authorised list"
+  python3 -c 'import json,sys; inv=json.load(open(sys.argv[1])); sys.exit(2 if sys.argv[2] in inv.get("retired",{}) else (0 if sys.argv[2] in inv["authorised"] else 1))' "$INVENTORY" "$s" \
+    || { rc=$?; [ "$rc" = 2 ] && fail "slug '$s' is RETIRED (scripts/edge-function-inventory.json) — retired functions are never republished"; fail "slug '$s' is not in scripts/edge-function-inventory.json authorised list"; }
   [ -d "$WORKDIR/supabase/functions/$s" ] || fail "supabase/functions/$s missing at $SRC_SHA"
 done
 
