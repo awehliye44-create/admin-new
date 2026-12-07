@@ -13,7 +13,7 @@
  * old realtime-session mint expire naturally; there is no mass-revoke API.
  */
 
-import { createClient } from "npm:@supabase/supabase-js@2.57.2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { whatsAppWaIdToE164 } from "../../_shared/whatsappGuestBookingSSOT.ts";
 import { resolveAuthSessionIdFromClaims } from "../../_shared/sessionAccessRoleSSOT.ts";
 
@@ -52,7 +52,7 @@ export type MintPassengerAccessResult =
  * (same upsert as bind-onecab-access-role) so it is customer-scoped.
  */
 export async function mintTripPassengerAccessToken(
-  service: ReturnType<typeof createClient>,
+  service: SupabaseClient,
   passengerId: string,
 ): Promise<MintPassengerAccessResult> {
   const { data: customer } = await service
@@ -158,7 +158,7 @@ export async function mintTripPassengerAccessToken(
 }
 
 export async function invokeAsTripPassenger(
-  service: ReturnType<typeof createClient>,
+  service: SupabaseClient,
   passengerId: string,
   functionName: string,
   body: Record<string, unknown>,

@@ -8,9 +8,9 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import {
   captureRevolutOrder,
   retrieveRevolutOrder,
-  type ProviderEnvironment,
   type RevolutOrder,
 } from "./revolutOrders.ts";
+import type { ProviderEnvironment } from "./paymentProviders/types.ts";
 import { loadPaymentSsotCutoverConfig } from "./paymentSsotCutoverSSOT.ts";
 import {
   claimFinancialOperationForPost,

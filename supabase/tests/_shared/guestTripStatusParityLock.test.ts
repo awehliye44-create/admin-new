@@ -54,7 +54,7 @@ Deno.test("#60 guest-trip-action cancel requires confirm and returns terminal tr
 });
 
 Deno.test("#60 passenger invoke supports phone-only guests without weakening #57", async () => {
-  const src = await Deno.readTextFile(`${ROOT}/_shared/whatsappPassengerInvoke.ts`);
+  const src = await Deno.readTextFile(`${ROOT}/guest-trip-action/lib/whatsappPassengerInvoke.ts`);
   assertStringIncludes(src, "whatsAppWaIdToE164");
   assertStringIncludes(src, "generateLink");
   assertStringIncludes(src, "verifyOtp");

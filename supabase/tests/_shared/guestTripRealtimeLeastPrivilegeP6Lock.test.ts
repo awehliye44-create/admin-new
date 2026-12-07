@@ -9,7 +9,7 @@ import { assert, assertEquals, assertStringIncludes } from "https://deno.land/st
 
 const read = (rel: string) => Deno.readTextFile(new URL(rel, import.meta.url));
 const realtime = await read("../../functions/guest-trip-realtime-session/index.ts");
-const invoke = await read("../../functions/_shared/whatsappPassengerInvoke.ts");
+const invoke = await read("../../functions/guest-trip-action/lib/whatsappPassengerInvoke.ts");
 const action = await read("../../functions/guest-trip-action/index.ts");
 
 /** Strip comments so docs may mention the forbidden names. */
