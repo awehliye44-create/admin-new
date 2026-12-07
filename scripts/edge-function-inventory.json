@@ -333,16 +333,6 @@
   "whatsapp-webhook"
  ],
  "unmanaged_deployed": {
-  "app-support-notify": {
-   "deployed_version": 18,
-   "status": "LIVE_CONSUMER_ADMIN",
-   "consumers": [
-    "Admin Live Chat (Close & notify) — not referenced in current src/, verify UI"
-   ],
-   "git": "only on origin/wip/admin-new-checkout-20261003 (identical to deployed)",
-   "calls_last_24h": 0,
-   "action": "import from wip branch (needs approval)"
-  },
   "password-recovery-link": {
    "deployed_version": 15,
    "status": "UNMERGED_FEATURE",
@@ -466,6 +456,27 @@
     "purpose": "WhatsApp booking signing token (HMAC) for WhatsApp integration",
     "calls_last_24h": 0,
     "action": "owner to confirm; import or retire"
+   }
+  },
+  "app-support-notify": {
+   "retired_at": "2026-12-07",
+   "deployed_version_at_retirement": 18,
+   "ezbr_sha256": "bd6cc9df84196ab4fd5d6b1ac06c20a1a1da76ac78990eb77845ba7d33c1ac45",
+   "verify_jwt": false,
+   "function_id": "abf63a22-972c-47f9-beba-9a58ef2080b1",
+   "reason": "no consumer: Admin support close-notify is WhatsApp-only; source identical to _shared/callerGate pattern on main but never referenced; 0 invocations/7d",
+   "approval": "Owner directive 2026-12-07 10:53 §2: retirement APPROVED",
+   "evidence_dir": "docs/edge_retirements/2026-12-07_app-support-notify",
+   "source_manifest_sha256": "85970961df845fb231f66b69aa97e74ab204e48a260882e54e2ec58769b44492",
+   "prior_investigation": {
+    "deployed_version": 18,
+    "status": "LIVE_CONSUMER_ADMIN",
+    "consumers": [
+     "Admin Live Chat (Close & notify) — not referenced in current src/, verify UI"
+    ],
+    "git": "only on origin/wip/admin-new-checkout-20261003 (identical to deployed)",
+    "calls_last_24h": 0,
+    "action": "import from wip branch (needs approval)"
    }
   }
  }

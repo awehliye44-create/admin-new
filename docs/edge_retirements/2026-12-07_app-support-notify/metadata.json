@@ -1,0 +1,13 @@
+{
+    "id": "abf63a22-972c-47f9-beba-9a58ef2080b1",
+    "slug": "app-support-notify",
+    "name": "app-support-notify",
+    "status": "ACTIVE",
+    "version": 18,
+    "created_at": 1793125924400,
+    "updated_at": 1794343279674,
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_thazislrdkjpvvghtvzo_abf63a22-972c-47f9-beba-9a58ef2080b1_5/source/supabase/functions/app-support-notify/index.ts",
+    "ezbr_sha256": "bd6cc9df84196ab4fd5d6b1ac06c20a1a1da76ac78990eb77845ba7d33c1ac45"
+}
