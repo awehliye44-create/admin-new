@@ -144,4 +144,11 @@ Deno.test("expanded detection (2026-12-07 §5): single-function, retired-restore
   assertMatch(mig190, /'scheduled'/);
   assertMatch(mig190, /REVOKE ALL ON FUNCTION public\.ops_edge_inventory_token\(\) FROM PUBLIC, anon, authenticated, service_role/);
   assert(!/functions (deploy|delete)|DELETE FROM public\.ops_edge_function_inventory|database\/query/.test(mig190));
+  // Recovery + retention follow-up: successful ingest clears the collection alerts; only *scheduled*
+  // snapshots age out (publisher / retire / manual snapshots are publish-log evidence and are kept).
+  const mig191 = Deno.readTextFileSync(root + "supabase/migrations/20270310191000_ops_edge_inventory_recovery_and_retention.sql");
+  assertMatch(mig191, /'edge_inventory_ingest_recovered'/);
+  assertMatch(mig191, /WHERE source = 'scheduled' AND snapshot_at < now\(\) - interval '30 days'/);
+  assert(!/DELETE FROM public\.ops_edge_function_inventory\s+WHERE snapshot_at/.test(mig191));
+  assert(!/functions (deploy|delete)|database\/query/.test(mig191));
 });

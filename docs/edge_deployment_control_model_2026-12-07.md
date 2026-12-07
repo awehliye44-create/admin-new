@@ -150,6 +150,25 @@ rows, so that is the only external credential.
    Do not paste the token into chat, tickets, GitHub or the repository.
 3. Reply "Vault secret set"; the operator then runs the live verification below (no secret value is read back).
 
+Access verification (production, observed 2026-12-07 15:04 UTC)
+
+| Surface | Finding |
+|---|---|
+| `vault.secrets` / `vault.decrypted_secrets` | `anon` / `authenticated`: no USAGE on schema `vault`, no table privilege. `service_role` and `supabase_read_only_user`: SELECT (platform default; `vault` is not in PostgREST `db_schema = public,graphql_public`, so the API key cannot reach it — only direct SQL as those roles). Pre-existing for the three existing Vault secrets. |
+| `public.ops_edge_inventory_token()` | EXECUTE revoked from PUBLIC, anon, authenticated, service_role, supabase_read_only_user → only `postgres` (cron owner). The token never leaves the request function. |
+| `public.ops_edge_inventory_request()` / `_ingest()` | EXECUTE revoked from PUBLIC, anon, authenticated, service_role. |
+| `net.http_request_queue` (holds the Authorization header until the pg_net worker sends it) / `net._http_response` | ACL `=arwdDxtm/supabase_admin` — **PUBLIC has all privileges by pg_net default**. `postgres` cannot revoke it (REVOKE is a silent no-op: grantor is `supabase_admin`; verified locally and `postgres` is not superuser). Mitigations: `net` is not exposed by PostgREST, API roles cannot run arbitrary SQL, the queue row is deleted when sent (queue count 0 at rest), responses carry inventory JSON only (no request headers). **Note**: the same default already applies to every existing cron job that posts a Bearer header through `net.http_post` (service-role / internal tokens) — a platform limitation to record, not introduced here. |
+| `public.ops_edge_inventory_fetch` | RLS on, no policies, `service_role` SELECT only (audit read); `postgres` owner. Rows contain status / HTTP code / error text — never the token. |
+| Request retention | queue row: until sent (ms). Response: `pg_net.ttl = 6 hours`, then deleted by pg_net. Snapshot rows (`source='scheduled'`): 30 days (migration `20270310191000`); publisher / retire / manual snapshots kept as publish-log evidence. Fetch audit: 90 days. |
+| Secret rotation | Create the new scoped PAT (same steps), then **update the existing Vault row in place** (Dashboard → Vault → edit `edge_inventory_readonly_token`, or `select vault.update_secret(id, '<new>')`). Do not create a second row with the same name — `ops_edge_inventory_token()` fails closed on duplicates (`EDGE_INVENTORY_READONLY_TOKEN_DUPLICATE`). Next request (≤ 6 h) uses the new token; then revoke the old PAT in the Dashboard. |
+| Failure recovery | Any failure raises a critical `ops_alerts` row (`…collection_failed:config`, `…collection_failed:<minute>`, `edge_inventory_stale`). The first successful ingest afterwards resolves them with `resolved_reason = edge_inventory_ingest_recovered` (migration `20270310191000`, verified locally: 3 open → 3 resolved). Until the token is configured the `config` alert is re-raised each cycle by design. |
+
+Cadence review (evidence, no change made)
+
+- Authorised changes are snapshotted immediately (`publisher_pre` / `publisher_post`, `retire_pre` / `retire_post`), so detection latency only matters for **unauthorised** deployments (Lovable, Dashboard, a stray CLI): worst case = one scheduled interval + 3 min ingest = **6 h 3 min** today.
+- Cost of hourly: 24 GET/day against a Management API limit of 120 req/min (observed `x-ratelimit-limit: 120`); 24 × 327 rows/day ≈ 7.8 k rows/day — with 30-day scheduled retention ≈ 235 k rows / ~90 MB upper bound (today: 11 587 rows = 4.4 MB for 35 snapshots). Detection (`ops_run_all_detections`) already runs every 5 min and compares the two latest snapshots regardless of cadence.
+- Recommendation: move the request job to hourly (`17 * * * *`, ingest `20,23 * * * *`) **after** the token is configured and the first scheduled cycle has landed cleanly. For the security-sensitive class (financial + `verify_jwt` + WhatsApp slugs) 6 h is too long a blind window; 1 h keeps traffic negligible. Not changed — awaiting your approval.
+
 Verification after configuration (operator, read-only SQL): `select public.ops_edge_inventory_request();` then after
 ≥ 10 s `select public.ops_edge_inventory_ingest();` → expect one `ingested` fetch with `functions ≈ 327`; latest
 `ops_edge_function_inventory` row `source = 'scheduled'`; `ops_detect_edge_bulk_deploy()` → 0 alerts for the
