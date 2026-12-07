@@ -2,6 +2,8 @@
  * Customer trip invoice payload types (recovered for Slice A tip-window capture deps).
  */
 
+import type { BrandingSettings, CompanyInfo } from "./companyBranding.ts";
+
 export type InvoiceLineItem = {
   index: number;
   description: string;
@@ -40,6 +42,6 @@ export type TripInvoicePayload = {
   refundStatus: string | null;
   refundedAt: string | null;
   providerRefundId: string | null;
-  company: Record<string, unknown>;
-  branding: Record<string, unknown>;
+  company: CompanyInfo;
+  branding: BrandingSettings;
 };
