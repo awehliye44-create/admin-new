@@ -10,11 +10,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { corsHeaders } from "../_shared/corsHeaders.ts";
 import {
-  buildWhatsAppContinuationSigningMaterial,
   createWhatsAppContinuationToken,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WhatsAppContinuationSigningUnavailableError,
   type WhatsAppContinuationClaims,
 } from "../_shared/whatsappContinuationToken.ts";
+import { recordWhatsAppContinuationIssuance } from "../_shared/whatsappContinuationIssuance.ts";
 import {
   releaseRevolutPreauthForTrip,
   resolveRevolutOrderIdFromTrip,
@@ -576,20 +578,23 @@ Deno.serve(async (req) => {
     "";
   if (!trackingToken) return json({ error: "tracking_token is required" }, 400);
 
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-  if (!verifyToken || !phoneNumberId) {
-    return json({ error: "Tracking unavailable" }, 503);
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) return json({ error: "Tracking unavailable" }, 503);
+    throw err;
   }
-
-  const signingMaterial = buildWhatsAppContinuationSigningMaterial({ verifyToken, phoneNumberId });
-  let claims = await verifyWhatsAppContinuationToken(trackingToken, signingMaterial);
+  // acceptLegacy: bounded migration window; resolveOwnedTrip binds book tokens to the EXACT stored
+  // checkout credential and track tokens to the trip owner's wa_id.
+  let claims = await verifyWhatsAppContinuationToken(trackingToken, signing, undefined, { acceptLegacy: true });
   // Revolut returns the book token. If that token later expires, the same
   // stored checkout credential may still open its own trip. Signature must
   // still match. An expired token that is not that session is rejected.
   if (!claims) {
-    const stale = await verifyWhatsAppContinuationToken(trackingToken, signingMaterial, undefined, {
+    const stale = await verifyWhatsAppContinuationToken(trackingToken, signing, undefined, {
       allowExpired: true,
+      acceptLegacy: true,
     });
     if (stale?.purpose === "book") claims = stale;
   }
@@ -713,17 +718,29 @@ Deno.serve(async (req) => {
   // poll (that forced remount / scroll-to-top). Mint only when upgrading from
   // book → track or when fewer than 30 minutes remain.
   const nowSec = Math.floor(nowMs / 1000);
+  // Legacy-format tokens are always upgraded to v2 so the customer's link stops depending on the
+  // legacy window; the same ownership check above already passed for this trip.
   const reuseTrackToken =
+    claims.format === "v2" &&
     claims.purpose === "track" &&
     claims.tripId === String(trip.id) &&
     Number.isFinite(claims.exp) &&
     claims.exp - nowSec >= 30 * 60;
-  const trackingTokenOut = reuseTrackToken
-    ? trackingToken
-    : await createWhatsAppContinuationToken(
+  let trackingTokenOut = trackingToken;
+  if (!reuseTrackToken) {
+    const minted = await createWhatsAppContinuationToken(
       { purpose: "track", waId: claims.waId, tripId: String(trip.id), ttlSeconds: 6 * 60 * 60 },
-      signingMaterial,
+      signing,
     );
+    const issuance = await recordWhatsAppContinuationIssuance(supabase, {
+      claims: minted.claims,
+      issuedBy: "guest-trip-status",
+      basis: "derived_from_verified_token",
+    });
+    // If the record cannot be written, keep serving the presented token rather than handing out an
+    // unrecorded one (status read is still owner-bound above).
+    if (issuance.ok) trackingTokenOut = minted.token;
+  }
 
   return json({
     tripId: trip.id,

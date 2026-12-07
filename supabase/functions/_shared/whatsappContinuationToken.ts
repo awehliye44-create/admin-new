@@ -1,6 +1,23 @@
 /**
  * Signed WhatsApp web continuation tokens (book / track links).
  * Verified server-side only — never embed secrets in onecab.net frontend.
+ *
+ * v2 (2026-12-07, SEC-2026-12-07-01):
+ *   k2.<kid>.<base64url payload>.<hex hmac-sha256>
+ *   payload = "2:<purpose>:<waId>:<tripId|''>:<iat>:<exp>:<jti>"
+ *   - Dedicated high-entropy key WHATSAPP_CONTINUATION_SIGNING_KEY (≥ 32 chars). Completely separate
+ *     from WHATSAPP_WEBHOOK_VERIFY_TOKEN / WHATSAPP_PHONE_NUMBER_ID.
+ *   - kid = first 8 hex of sha256(key); WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS is accepted for
+ *     verification only (bounded key rotation + rollback).
+ *   - Fail closed: no key (or too short) → WhatsAppContinuationSigningUnavailableError. There is NO
+ *     phone-number-id-only fallback.
+ *   - Explicit iat / exp (max lifetime 6 h) and a unique jti so issuance can be recorded and revoked
+ *     selectively (see whatsappContinuationIssuance.ts).
+ *   - Legacy format "<base64url payload>.<hex>" signed with "<verifyToken>:<phoneNumberId>" is verified
+ *     ONLY when the caller opts in (acceptLegacy) AND the deployment is inside the bounded migration
+ *     window (WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL, ISO-8601, in the future) AND the verify token is
+ *     non-empty. Legacy claims are flagged format:"legacy" so consumers can refuse them for anything
+ *     stronger than exact stored-token capability lookups.
  */
 
 export type WhatsAppContinuationPurpose = "book" | "track";
@@ -10,7 +27,36 @@ export type WhatsAppContinuationClaims = {
   waId: string;
   tripId: string | null;
   exp: number;
+  /** null for legacy tokens */
+  iat: number | null;
+  /** null for legacy tokens */
+  jti: string | null;
+  /** key id the token verified under; "legacy" for legacy material */
+  kid: string;
+  format: "v2" | "legacy";
 };
+
+export class WhatsAppContinuationSigningUnavailableError extends Error {
+  constructor(message = "WhatsApp continuation signing key is not configured") {
+    super(message);
+    this.name = "WhatsAppContinuationSigningUnavailableError";
+  }
+}
+
+export type WhatsAppContinuationSigningKey = { kid: string; secret: string };
+
+export type WhatsAppContinuationSigning = {
+  current: WhatsAppContinuationSigningKey;
+  previous: WhatsAppContinuationSigningKey | null;
+  /** "<verifyToken>:<phoneNumberId>" — present only inside the bounded legacy window. */
+  legacyMaterial: string | null;
+  legacyVerifyUntil: number | null;
+};
+
+export const WHATSAPP_CONTINUATION_MIN_KEY_LENGTH = 32;
+export const WHATSAPP_CONTINUATION_MAX_TTL_SECONDS = 6 * 60 * 60;
+export const WHATSAPP_CONTINUATION_MIN_TTL_SECONDS = 60;
+export const WHATSAPP_CONTINUATION_TOKEN_PREFIX = "k2";
 
 function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -38,6 +84,10 @@ async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
   return hexFromBytes(sig);
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  return hexFromBytes(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+
 function base64UrlEncode(value: string): string {
   const bytes = new TextEncoder().encode(value);
   let binary = "";
@@ -57,66 +107,173 @@ function base64UrlDecode(value: string): string | null {
   }
 }
 
-function canonicalPayload(claims: WhatsAppContinuationClaims): string {
-  const trip = claims.tripId ?? "";
-  return `${claims.purpose}:${claims.waId}:${trip}:${claims.exp}`;
+/** Derive the public key id from a secret (first 8 hex of sha256). */
+export async function whatsAppContinuationKeyId(secret: string): Promise<string> {
+  return (await sha256Hex(secret)).slice(0, 8);
 }
 
-export function buildWhatsAppContinuationSigningMaterial(input: {
-  verifyToken: string;
-  phoneNumberId: string;
-}): string {
-  return `${input.verifyToken}:${input.phoneNumberId}`;
-}
+export type EnvReader = (name: string) => string | undefined;
 
-export async function createWhatsAppContinuationToken(
-  claims: Omit<WhatsAppContinuationClaims, "exp"> & { ttlSeconds?: number },
-  signingMaterial: string,
+/**
+ * Resolve signing keys from the environment. Throws WhatsAppContinuationSigningUnavailableError when
+ * the dedicated key is missing or too short — callers must fail closed (503), never degrade.
+ */
+export async function resolveWhatsAppContinuationSigning(
+  env: EnvReader = (n) => Deno.env.get(n),
   nowSeconds = Math.floor(Date.now() / 1000),
-): Promise<string> {
-  const exp = nowSeconds + Math.max(60, claims.ttlSeconds ?? 3600);
-  const fullClaims: WhatsAppContinuationClaims = {
-    purpose: claims.purpose,
-    waId: claims.waId,
-    tripId: claims.tripId ?? null,
-    exp,
+): Promise<WhatsAppContinuationSigning> {
+  const currentSecret = env("WHATSAPP_CONTINUATION_SIGNING_KEY")?.trim() ?? "";
+  if (currentSecret.length < WHATSAPP_CONTINUATION_MIN_KEY_LENGTH) {
+    throw new WhatsAppContinuationSigningUnavailableError();
+  }
+  const previousSecret = env("WHATSAPP_CONTINUATION_SIGNING_KEY_PREVIOUS")?.trim() ?? "";
+  const previous = previousSecret.length >= WHATSAPP_CONTINUATION_MIN_KEY_LENGTH && previousSecret !== currentSecret
+    ? { kid: await whatsAppContinuationKeyId(previousSecret), secret: previousSecret }
+    : null;
+
+  let legacyMaterial: string | null = null;
+  let legacyVerifyUntil: number | null = null;
+  const untilRaw = env("WHATSAPP_CONTINUATION_LEGACY_VERIFY_UNTIL")?.trim() ?? "";
+  if (untilRaw) {
+    const untilMs = Date.parse(untilRaw);
+    if (Number.isFinite(untilMs)) {
+      legacyVerifyUntil = Math.floor(untilMs / 1000);
+      const verifyToken = env("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
+      const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
+      // Never phone-number-id-only: legacy verification requires the verify token too.
+      if (legacyVerifyUntil > nowSeconds && verifyToken && phoneNumberId) {
+        legacyMaterial = `${verifyToken}:${phoneNumberId}`;
+      }
+    }
+  }
+
+  return {
+    current: { kid: await whatsAppContinuationKeyId(currentSecret), secret: currentSecret },
+    previous,
+    legacyMaterial,
+    legacyVerifyUntil,
   };
-  const payload = canonicalPayload(fullClaims);
-  const sig = await hmacSha256Hex(signingMaterial, payload);
-  return `${base64UrlEncode(payload)}.${sig}`;
 }
 
-export async function verifyWhatsAppContinuationToken(
-  token: string,
-  signingMaterial: string,
+function canonicalPayloadV2(c: {
+  purpose: WhatsAppContinuationPurpose;
+  waId: string;
+  tripId: string | null;
+  iat: number;
+  exp: number;
+  jti: string;
+}): string {
+  return `2:${c.purpose}:${c.waId}:${c.tripId ?? ""}:${c.iat}:${c.exp}:${c.jti}`;
+}
+
+export function clampWhatsAppContinuationTtl(ttlSeconds: number | undefined, fallback = 3600): number {
+  const raw = Number.isFinite(ttlSeconds as number) ? Number(ttlSeconds) : fallback;
+  return Math.min(WHATSAPP_CONTINUATION_MAX_TTL_SECONDS, Math.max(WHATSAPP_CONTINUATION_MIN_TTL_SECONDS, Math.floor(raw)));
+}
+
+export type CreatedWhatsAppContinuationToken = {
+  token: string;
+  claims: WhatsAppContinuationClaims;
+};
+
+/** Mint a v2 token with the current key. Returns the token and its claims (for the issuance record). */
+export async function createWhatsAppContinuationToken(
+  claims: { purpose: WhatsAppContinuationPurpose; waId: string; tripId?: string | null; ttlSeconds?: number },
+  signing: WhatsAppContinuationSigning,
   nowSeconds = Math.floor(Date.now() / 1000),
-  options?: { allowExpired?: boolean },
+): Promise<CreatedWhatsAppContinuationToken> {
+  const waId = claims.waId.trim();
+  if (!/^\d{6,20}$/.test(waId)) throw new Error("waId must be digits");
+  if (claims.purpose !== "book" && claims.purpose !== "track") throw new Error("invalid purpose");
+  const tripId = claims.tripId ? String(claims.tripId) : null;
+  if (tripId && tripId.includes(":")) throw new Error("invalid tripId");
+  const iat = nowSeconds;
+  const exp = iat + clampWhatsAppContinuationTtl(claims.ttlSeconds);
+  const jti = crypto.randomUUID().replace(/-/g, "");
+  const payload = canonicalPayloadV2({ purpose: claims.purpose, waId, tripId, iat, exp, jti });
+  const sig = await hmacSha256Hex(signing.current.secret, payload);
+  return {
+    token: `${WHATSAPP_CONTINUATION_TOKEN_PREFIX}.${signing.current.kid}.${base64UrlEncode(payload)}.${sig}`,
+    claims: { purpose: claims.purpose, waId, tripId, exp, iat, jti, kid: signing.current.kid, format: "v2" },
+  };
+}
+
+export type VerifyWhatsAppContinuationOptions = {
+  /** Return expired claims (caller must then bind to an exact stored token). */
+  allowExpired?: boolean;
+  /**
+   * Accept the legacy single-dot format signed with verifyToken:phoneNumberId. Only honoured inside the
+   * bounded migration window and only meaningful for exact stored-token capability lookups.
+   */
+  acceptLegacy?: boolean;
+};
+
+async function verifyLegacy(
+  token: string,
+  legacyMaterial: string,
+  nowSeconds: number,
+  allowExpired: boolean,
 ): Promise<WhatsAppContinuationClaims | null> {
   const dot = token.indexOf(".");
-  if (dot <= 0) return null;
+  if (dot <= 0 || token.indexOf(".", dot + 1) !== -1) return null;
   const encoded = token.slice(0, dot);
   const sig = token.slice(dot + 1).toLowerCase();
   const decoded = base64UrlDecode(encoded);
   if (!decoded) return null;
-
-  const expectedSig = await hmacSha256Hex(signingMaterial, decoded);
+  const expectedSig = await hmacSha256Hex(legacyMaterial, decoded);
   if (!timingSafeEqualHex(sig, expectedSig)) return null;
-
   const parts = decoded.split(":");
   if (parts.length !== 4) return null;
   const [purpose, waId, tripIdRaw, expRaw] = parts;
   if (purpose !== "book" && purpose !== "track") return null;
   const exp = Number(expRaw);
   if (!Number.isFinite(exp)) return null;
-  if (exp <= nowSeconds && !options?.allowExpired) return null;
+  if (exp <= nowSeconds && !allowExpired) return null;
   if (!waId.trim()) return null;
+  return { purpose, waId, tripId: tripIdRaw ? tripIdRaw : null, exp, iat: null, jti: null, kid: "legacy", format: "legacy" };
+}
 
-  return {
-    purpose,
-    waId,
-    tripId: tripIdRaw ? tripIdRaw : null,
-    exp,
-  };
+export async function verifyWhatsAppContinuationToken(
+  token: string,
+  signing: WhatsAppContinuationSigning,
+  nowSeconds = Math.floor(Date.now() / 1000),
+  options?: VerifyWhatsAppContinuationOptions,
+): Promise<WhatsAppContinuationClaims | null> {
+  const raw = (token ?? "").trim();
+  if (!raw || raw.length > 1024) return null;
+
+  if (!raw.startsWith(`${WHATSAPP_CONTINUATION_TOKEN_PREFIX}.`)) {
+    if (!options?.acceptLegacy || !signing.legacyMaterial) return null;
+    return await verifyLegacy(raw, signing.legacyMaterial, nowSeconds, options?.allowExpired === true);
+  }
+
+  const parts = raw.split(".");
+  if (parts.length !== 4) return null;
+  const [, kid, encoded, sigRaw] = parts;
+  const key = signing.current.kid === kid
+    ? signing.current
+    : signing.previous && signing.previous.kid === kid
+    ? signing.previous
+    : null;
+  if (!key) return null;
+  const decoded = base64UrlDecode(encoded);
+  if (!decoded) return null;
+  const expectedSig = await hmacSha256Hex(key.secret, decoded);
+  if (!timingSafeEqualHex(sigRaw.toLowerCase(), expectedSig)) return null;
+
+  const fields = decoded.split(":");
+  if (fields.length !== 7 || fields[0] !== "2") return null;
+  const [, purpose, waId, tripIdRaw, iatRaw, expRaw, jti] = fields;
+  if (purpose !== "book" && purpose !== "track") return null;
+  if (!/^\d{6,20}$/.test(waId)) return null;
+  const iat = Number(iatRaw);
+  const exp = Number(expRaw);
+  if (!Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat) return null;
+  if (exp - iat > WHATSAPP_CONTINUATION_MAX_TTL_SECONDS + 1) return null;
+  if (iat > nowSeconds + 300) return null; // not yet valid (clock skew tolerance 5 min)
+  if (exp <= nowSeconds && !options?.allowExpired) return null;
+  if (!/^[0-9a-f]{32}$/.test(jti)) return null;
+  return { purpose, waId, tripId: tripIdRaw ? tripIdRaw : null, exp, iat, jti, kid, format: "v2" };
 }
 
 export function buildWhatsAppContinuationUrl(

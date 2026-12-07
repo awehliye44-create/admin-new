@@ -9,8 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  buildWhatsAppContinuationSigningMaterial,
   createWhatsAppContinuationToken,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
 } from "../../functions/_shared/whatsappContinuationToken.ts";
 import { parseWhatsAppWebhookPayload } from "../../functions/_shared/whatsappInboundParse.ts";
@@ -139,15 +139,14 @@ Deno.test("welcome menu is sent only once per conversation", () => {
 });
 
 Deno.test("continuation tokens are signed and expire deterministically", async () => {
-  const material = buildWhatsAppContinuationSigningMaterial({
-    verifyToken: "verify",
-    phoneNumberId: "phone-id",
-  });
-  const token = await createWhatsAppContinuationToken(
+  const material = await resolveWhatsAppContinuationSigning((n) =>
+    n === "WHATSAPP_CONTINUATION_SIGNING_KEY" ? "test-signing-key-0123456789abcdef0123456789" : undefined
+  );
+  const token = (await createWhatsAppContinuationToken(
     { purpose: "book", waId: "447700900000", tripId: null, ttlSeconds: 120 },
     material,
     1_700_000_000,
-  );
+  )).token;
   const claims = await verifyWhatsAppContinuationToken(token, material, 1_700_000_000);
   assert(claims);
   assertEquals(claims?.purpose, "book");
@@ -269,9 +268,14 @@ Deno.test("passenger_phone index migration exists for WhatsApp trip lookup", () 
   assert(migration.includes("passenger_phone"));
 });
 
-Deno.test("continuation token signing warns when WHATSAPP_WEBHOOK_VERIFY_TOKEN is absent", () => {
+Deno.test("continuation token signing fails closed (no degraded signing) when the dedicated key is absent", () => {
   const workflow = readSrc("supabase/functions/_shared/whatsappWorkflow.ts");
-  assert(workflow.includes("continuation token signing is degraded"));
+  // SEC-2026-12-07-01: the old "degraded" path signed with verifyToken:phoneNumberId (or phone id only).
+  assert(!workflow.includes("continuation token signing is degraded"));
+  assert(!workflow.includes("buildWhatsAppContinuationSigningMaterial"));
+  assert(workflow.includes("WhatsAppContinuationSigningUnavailableError"));
+  assert(workflow.includes('return "book_link_unavailable"'));
+  assert(workflow.includes('return "track_link_unavailable"'));
 });
 
 Deno.test("track lookup uses narrow trackable-trip statuses, not invoice-gate statuses", () => {

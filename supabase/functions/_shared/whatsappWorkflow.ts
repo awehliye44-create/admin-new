@@ -15,10 +15,12 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import {
-  buildWhatsAppContinuationSigningMaterial,
   buildWhatsAppContinuationUrl,
   createWhatsAppContinuationToken,
+  resolveWhatsAppContinuationSigning,
+  WhatsAppContinuationSigningUnavailableError,
 } from "./whatsappContinuationToken.ts";
+import { recordWhatsAppContinuationIssuance } from "./whatsappContinuationIssuance.ts";
 import type { WhatsAppInboundMessage } from "./whatsappInboundParse.ts";
 import {
   readWhatsAppSendCredentials,
@@ -429,20 +431,34 @@ async function sendBookContinuation(
   waId: string,
   creds: NonNullable<ReturnType<typeof readWhatsAppSendCredentials>>,
 ): Promise<string> {
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  if (!verifyToken) {
-    console.warn(
-      "[whatsapp-webhook] WHATSAPP_WEBHOOK_VERIFY_TOKEN missing — continuation token signing is degraded",
-    );
+  // Fail closed: no dedicated signing key → no link (never degrade to weaker signing material).
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) {
+      console.error("[whatsapp-webhook] continuation signing unavailable — book link not sent");
+      return "book_link_unavailable";
+    }
+    throw err;
   }
-  const signingMaterial = buildWhatsAppContinuationSigningMaterial({
-    verifyToken,
-    phoneNumberId: creds.phoneNumberId,
-  });
-  const token = await createWhatsAppContinuationToken(
+  // The inbound message was authenticated by Meta's X-Hub-Signature-256 before reaching the workflow,
+  // so this issuance is the ONLY basis that may later stand in for phone ownership.
+  const minted = await createWhatsAppContinuationToken(
     { purpose: "book", waId, tripId: null, ttlSeconds: 7200 },
-    signingMaterial,
+    signing,
   );
+  const issuance = await recordWhatsAppContinuationIssuance(client, {
+    claims: minted.claims,
+    issuedBy: "whatsapp-webhook",
+    basis: "inbound_whatsapp_message",
+    supersedePrevious: true,
+  });
+  if (!issuance.ok) {
+    console.error("[whatsapp-webhook] continuation issuance record failed — book link not sent", issuance.error);
+    return "book_link_unavailable";
+  }
+  const token = minted.token;
   const url = buildWhatsAppContinuationUrl(readWhatsAppPublicOrigin(), "book", token);
   const sent = await sendWhatsAppTextMessage(
     creds,
@@ -471,20 +487,30 @@ async function sendTrackContinuation(
   creds: NonNullable<ReturnType<typeof readWhatsAppSendCredentials>>,
 ): Promise<string> {
   const activeTrip = await findActiveTripForWaId(client, waId);
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  if (!verifyToken) {
-    console.warn(
-      "[whatsapp-webhook] WHATSAPP_WEBHOOK_VERIFY_TOKEN missing — continuation token signing is degraded",
-    );
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) {
+      console.error("[whatsapp-webhook] continuation signing unavailable — track link not sent");
+      return "track_link_unavailable";
+    }
+    throw err;
   }
-  const signingMaterial = buildWhatsAppContinuationSigningMaterial({
-    verifyToken,
-    phoneNumberId: creds.phoneNumberId,
-  });
-  const token = await createWhatsAppContinuationToken(
+  const minted = await createWhatsAppContinuationToken(
     { purpose: "track", waId, tripId: activeTrip?.id ?? null, ttlSeconds: 3600 },
-    signingMaterial,
+    signing,
   );
+  const issuance = await recordWhatsAppContinuationIssuance(client, {
+    claims: minted.claims,
+    issuedBy: "whatsapp-webhook",
+    basis: "inbound_whatsapp_message",
+  });
+  if (!issuance.ok) {
+    console.error("[whatsapp-webhook] continuation issuance record failed — track link not sent", issuance.error);
+    return "track_link_unavailable";
+  }
+  const token = minted.token;
   const url = buildWhatsAppContinuationUrl(readWhatsAppPublicOrigin(), "track", token);
 
   let trackSent;

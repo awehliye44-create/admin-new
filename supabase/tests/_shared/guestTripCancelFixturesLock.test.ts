@@ -8,13 +8,12 @@ import { resolveCancelTripCallerAuthority } from "../../functions/_shared/cancel
 import {
   createWhatsAppContinuationToken,
   verifyWhatsAppContinuationToken,
-  buildWhatsAppContinuationSigningMaterial,
+  resolveWhatsAppContinuationSigning,
 } from "../../functions/_shared/whatsappContinuationToken.ts";
 
-const SIGNING = buildWhatsAppContinuationSigningMaterial({
-  verifyToken: "test-verify",
-  phoneNumberId: "test-phone",
-});
+const SIGNING = await resolveWhatsAppContinuationSigning((n) =>
+  n === "WHATSAPP_CONTINUATION_SIGNING_KEY" ? "test-signing-key-0123456789abcdef0123456789" : undefined
+);
 
 Deno.test("#60B MK-261120-004 root cause: dynamic #57 import must not recur", async () => {
   const cancelSrc = await Deno.readTextFile(
@@ -74,19 +73,19 @@ Deno.test("#60B dual-role assigned driver cannot cancel foreign trip as rider", 
 
 Deno.test("#60B expired track token rejected; expired book token recoverable", async () => {
   const now = Math.floor(Date.now() / 1000);
-  const expiredTrack = await createWhatsAppContinuationToken(
+  const expiredTrack = (await createWhatsAppContinuationToken(
     { purpose: "track", waId: "447700000001", tripId: "trip-1", ttlSeconds: 60 },
     SIGNING,
     now - 120,
-  );
+  )).token;
   const trackClaims = await verifyWhatsAppContinuationToken(expiredTrack, SIGNING, now);
   assertEquals(trackClaims, null);
 
-  const expiredBook = await createWhatsAppContinuationToken(
+  const expiredBook = (await createWhatsAppContinuationToken(
     { purpose: "book", waId: "447700000001", tripId: null, ttlSeconds: 60 },
     SIGNING,
     now - 120,
-  );
+  )).token;
   const bookFresh = await verifyWhatsAppContinuationToken(expiredBook, SIGNING, now);
   assertEquals(bookFresh, null);
   const bookRecover = await verifyWhatsAppContinuationToken(expiredBook, SIGNING, now, {
@@ -98,11 +97,11 @@ Deno.test("#60B expired track token rejected; expired book token recoverable", a
 
 Deno.test("#60B track token reuse window keeps same trip binding", async () => {
   const now = Math.floor(Date.now() / 1000);
-  const token = await createWhatsAppContinuationToken(
+  const token = (await createWhatsAppContinuationToken(
     { purpose: "track", waId: "447700000002", tripId: "trip-abc", ttlSeconds: 6 * 60 * 60 },
     SIGNING,
     now,
-  );
+  )).token;
   const claims = await verifyWhatsAppContinuationToken(token, SIGNING, now);
   assertEquals(claims?.purpose, "track");
   assertEquals(claims?.tripId, "trip-abc");

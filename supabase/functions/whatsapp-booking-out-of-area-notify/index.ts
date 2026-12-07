@@ -18,9 +18,14 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { corsHeaders } from "../_shared/corsHeaders.ts";
 import { edgeFunctionInvokeHeaders } from "../_shared/edgeFunctionInvokeHeaders.ts";
 import {
-  buildWhatsAppContinuationSigningMaterial,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WhatsAppContinuationSigningUnavailableError,
 } from "../_shared/whatsappContinuationToken.ts";
+import {
+  issuanceMatchesClaims,
+  loadWhatsAppContinuationIssuance,
+} from "../_shared/whatsappContinuationIssuance.ts";
 import {
   readWhatsAppSendCredentials,
   sendWhatsAppTextMessage,
@@ -92,21 +97,39 @@ Deno.serve(async (req) => {
       });
     }
 
-    const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-    const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-    if (!verifyToken || !phoneNumberId) {
-      return respond(503, {
+    // Fail closed without the dedicated key. v2 only, strict expiry, and the token must have an
+    // authoritative issuance record (any basis) — this endpoint sends a WhatsApp message to the wa_id,
+    // so a signature alone (e.g. from a leaked key) must never be enough.
+    let signing;
+    try {
+      signing = await resolveWhatsAppContinuationSigning();
+    } catch (err) {
+      if (err instanceof WhatsAppContinuationSigningUnavailableError) {
+        return respond(503, {
+          success: false,
+          error: "WHATSAPP_SIGNING_UNAVAILABLE",
+          sent: false,
+        });
+      }
+      throw err;
+    }
+
+    const claims = await verifyWhatsAppContinuationToken(token, signing);
+    if (!claims || claims.format !== "v2" || claims.purpose !== "book" || !claims.jti) {
+      return respond(401, {
         success: false,
-        error: "WHATSAPP_SIGNING_UNAVAILABLE",
+        error: "INVALID_CONTINUATION_TOKEN",
         sent: false,
       });
     }
-
-    const claims = await verifyWhatsAppContinuationToken(
-      token,
-      buildWhatsAppContinuationSigningMaterial({ verifyToken, phoneNumberId }),
+    const issuanceClient = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
-    if (!claims || claims.purpose !== "book") {
+    const issuance = await loadWhatsAppContinuationIssuance(issuanceClient, claims.jti);
+    const issuanceCheck = issuanceMatchesClaims(issuance, claims);
+    if (!issuanceCheck.ok) {
+      console.warn(JSON.stringify({ event: "OUT_OF_AREA_NOTIFY_ISSUANCE_REFUSED", reason: issuanceCheck.reason }));
       return respond(401, {
         success: false,
         error: "INVALID_CONTINUATION_TOKEN",

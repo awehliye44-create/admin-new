@@ -15,8 +15,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { corsHeaders } from "../_shared/corsHeaders.ts";
 import {
-  buildWhatsAppContinuationSigningMaterial,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WhatsAppContinuationSigningUnavailableError,
 } from "../_shared/whatsappContinuationToken.ts";
 import { phonesExactlyMatch } from "../_shared/whatsappGuestBookingSSOT.ts";
 
@@ -77,15 +78,20 @@ Deno.serve(async (req) => {
   const token = typeof body.tracking_token === "string" ? body.tracking_token : "";
   if (!token) return json({ error: "tracking_token is required" }, 400);
 
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-  if (!verifyToken || !phoneNumberId) return json({ error: "Tracking unavailable" }, 503);
-
-  const signing = buildWhatsAppContinuationSigningMaterial({ verifyToken, phoneNumberId });
-  let claims = await verifyWhatsAppContinuationToken(token, signing);
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) return json({ error: "Tracking unavailable" }, 503);
+    throw err;
+  }
+  // acceptLegacy: bounded migration window; exact stored-token / trip-owner binding below keeps forged
+  // tokens away from any other booking.
+  let claims = await verifyWhatsAppContinuationToken(token, signing, undefined, { acceptLegacy: true });
   if (!claims) {
     const stale = await verifyWhatsAppContinuationToken(token, signing, undefined, {
       allowExpired: true,
+      acceptLegacy: true,
     });
     if (stale?.purpose === "book") claims = stale;
   }

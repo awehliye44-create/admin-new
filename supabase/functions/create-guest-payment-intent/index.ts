@@ -48,10 +48,19 @@ import { upsertPaymentSessionPending } from "../_shared/paymentSessionSSOT.ts";
 import { evaluateCustomerOnboardingLogin } from "../_shared/onboardingLoginGuard.ts";
 import { readWhatsAppPublicOrigin } from "../_shared/whatsappWorkflow.ts";
 import {
-  buildWhatsAppContinuationSigningMaterial,
   createWhatsAppContinuationToken,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WhatsAppContinuationSigningUnavailableError,
+  type WhatsAppContinuationClaims,
 } from "../_shared/whatsappContinuationToken.ts";
+import {
+  bindWhatsAppContinuationToCustomer,
+  issuanceAllowsVerifiedPhone,
+  loadWhatsAppContinuationIssuance,
+  recordWhatsAppContinuationIssuance,
+  type WhatsAppContinuationIssuanceRow,
+} from "../_shared/whatsappContinuationIssuance.ts";
 import { edgeFunctionInvokeHeaders } from "../_shared/edgeFunctionInvokeHeaders.ts";
 import { resolveAuthoritativeFare } from "../_shared/authoritativeFare.ts";
 import {
@@ -118,8 +127,15 @@ function getClientIP(req: Request): string {
 }
 
 type GuestIdentity =
-  | { ok: true; userId: string; customerId: string; createdGuestUser: boolean }
+  | { ok: true; userId: string; customerId: string; createdGuestUser: boolean; createdCustomerRow?: boolean }
   | { ok: false; error: string; status: number; code: string };
+
+/**
+ * Proves the caller controls the phone for THIS customer. Null when the number was merely typed.
+ * Implemented by the handler from a verified v2 token + its authoritative issuance record
+ * (basis inbound_whatsapp_message) and pins the token to the customer on first use.
+ */
+type PhoneOwnershipVerifier = (customerId: string) => Promise<boolean>;
 
 function isPhoneAlreadyRegistered(message: string | undefined): boolean {
   const text = (message ?? "").toLowerCase();
@@ -235,7 +251,51 @@ async function reuseRegisteredPhoneOwner(
     event: "PHONE_ALREADY_REGISTERED",
     outcome: "reused_existing_auth_user",
   }));
-  return { ok: true, userId, customerId: resolvedCustomerId, createdGuestUser: false };
+  return { ok: true, userId, customerId: resolvedCustomerId, createdGuestUser: false, createdCustomerRow: createdCustomer };
+}
+
+/** Issuance row must vouch for exactly these claims (any basis) before the token may even carry the phone. */
+function issuanceMatchesForBooking(row: WhatsAppContinuationIssuanceRow, claims: WhatsAppContinuationClaims): boolean {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return row.jti === claims.jti && row.kid === claims.kid && row.purpose === "book" && row.wa_id === claims.waId
+    && !row.revoked_at && Math.floor(Date.parse(row.expires_at) / 1000) > nowSec;
+}
+
+function buildPhoneOwnershipVerifier(
+  supabase: any,
+  claims: WhatsAppContinuationClaims,
+  issuance: WhatsAppContinuationIssuanceRow,
+): PhoneOwnershipVerifier {
+  return async (customerId: string) => {
+    const check = issuanceAllowsVerifiedPhone(issuance, claims, customerId);
+    if (!check.ok) {
+      console.warn(JSON.stringify({ event: "WA_PHONE_VERIFY_REFUSED", reason: check.reason }));
+      return false;
+    }
+    // Identity binding + replay protection: first customer wins; a later different customer is refused.
+    const bound = await bindWhatsAppContinuationToCustomer(supabase, claims.jti as string, customerId);
+    if (!bound) console.warn(JSON.stringify({ event: "WA_PHONE_VERIFY_REFUSED", reason: "bind_failed" }));
+    return bound;
+  };
+}
+
+/** Website guests who typed a number get a v2 token recorded with basis website_phone_entry (never phone-verified). */
+async function mintWebsiteBookToken(
+  supabase: any,
+  signing: Awaited<ReturnType<typeof resolveWhatsAppContinuationSigning>>,
+  waId: string,
+): Promise<string | null> {
+  const minted = await createWhatsAppContinuationToken({ purpose: "book", waId, tripId: null, ttlSeconds: 7200 }, signing);
+  const rec = await recordWhatsAppContinuationIssuance(supabase, {
+    claims: minted.claims,
+    issuedBy: "create-guest-payment-intent",
+    basis: "website_phone_entry",
+  });
+  if (!rec.ok) {
+    console.error(JSON.stringify({ event: "WA_CONTINUATION_ISSUANCE_FAILED", code: "CONTINUATION_ISSUANCE_FAILED" }));
+    return null;
+  }
+  return minted.token;
 }
 
 /** Typed number belongs to an existing ONECAB account — the owner must book from the app or their WhatsApp link. */
@@ -261,8 +321,8 @@ async function ensureWhatsAppGuestCustomer(
     waId: string;
     displayName: string;
     clientRequestId: string;
-    /** True only when the phone came from a signed WhatsApp continuation token. */
-    phoneVerified: boolean;
+    /** Non-null only when a verified v2 token with an authoritative inbound-WhatsApp issuance backs the phone. */
+    verifyPhoneOwnership: PhoneOwnershipVerifier | null;
   },
 ): Promise<GuestIdentity> {
   const digits = input.phone.replace(/\D/g, "");
@@ -280,9 +340,11 @@ async function ensureWhatsAppGuestCustomer(
     rider_status: string | null;
   }) => phonesExactlyMatch(row.phone, input.phone));
   if (existing) {
-    // A typed-in number proves nothing about who owns it: never book under an
-    // existing account unless the number came from a signed WhatsApp link.
-    if (!input.phoneVerified) return existingAccountNeedsVerifiedBooking();
+    // A typed-in number proves nothing about who owns it: never book under an existing account unless
+    // a webhook-issued, unrevoked token for this exact number vouches for it AND binds to this customer.
+    if (!input.verifyPhoneOwnership || !(await input.verifyPhoneOwnership(existing.id))) {
+      return existingAccountNeedsVerifiedBooking();
+    }
     if (isBlockedRiderStatus(existing.rider_status)) {
       return { ok: false, error: "This account cannot book a ride", status: 403, code: "PHONE_ALREADY_REGISTERED" };
     }
@@ -322,8 +384,14 @@ async function ensureWhatsAppGuestCustomer(
   });
   if (createErr || !created.user?.id) {
     if (isPhoneAlreadyRegistered(createErr?.message)) {
-      if (!input.phoneVerified) return existingAccountNeedsVerifiedBooking();
-      return await reuseRegisteredPhoneOwner(supabase, input);
+      if (!input.verifyPhoneOwnership) return existingAccountNeedsVerifiedBooking();
+      const reused = await reuseRegisteredPhoneOwner(supabase, input);
+      if (!reused.ok) return reused;
+      if (!(await input.verifyPhoneOwnership(reused.customerId))) {
+        if (reused.createdCustomerRow) await supabase.from("customers").delete().eq("id", reused.customerId);
+        return existingAccountNeedsVerifiedBooking();
+      }
+      return reused;
     }
     console.error(JSON.stringify({
       event: "GUEST_IDENTITY_CREATE_FAILED",
@@ -440,21 +508,25 @@ Deno.serve(async (req) => {
     return json({ error: "dropoff_lat / dropoff_lng are required" }, 400);
   }
 
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-  if (!verifyToken || !phoneNumberId) {
-    return json({ error: "WhatsApp booking is unavailable" }, 503);
+  // Fail closed: the dedicated continuation signing key is required (no legacy / phone-id fallback here).
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) {
+      return json({ error: "WhatsApp booking is unavailable" }, 503);
+    }
+    throw err;
   }
-  const signingMaterial = buildWhatsAppContinuationSigningMaterial({
-    verifyToken,
-    phoneNumberId,
-  });
 
   let resolvedWaId = "";
   let passengerPhone = "";
   let activeContinuationToken = "";
-  /** Only a signed WhatsApp continuation token proves the caller controls the phone. */
-  let phoneVerified = false;
+  /**
+   * Set only from a verified v2 token whose authoritative issuance record has basis
+   * inbound_whatsapp_message. Possession of a validly signed token alone is NOT phone verification.
+   */
+  let verifyPhoneOwnership: PhoneOwnershipVerifier | null = null;
 
   const resolvePhoneFromCustomerField = ():
     | { ok: true; e164: string; waId: string }
@@ -503,14 +575,18 @@ Deno.serve(async (req) => {
   const rawContinuation =
     typeof continuation_token === "string" ? continuation_token.trim() : "";
   if (rawContinuation) {
-    const claims = await verifyWhatsAppContinuationToken(rawContinuation, signingMaterial);
-    if (claims && claims.purpose === "book" && claims.waId) {
+    // v2 only, strict expiry, no legacy: this is the financial path.
+    const claims = await verifyWhatsAppContinuationToken(rawContinuation, signing);
+    if (claims && claims.format === "v2" && claims.purpose === "book" && claims.waId && claims.jti) {
       const fromToken = whatsAppWaIdToE164(claims.waId);
-      if (fromToken) {
+      const issuance = await loadWhatsAppContinuationIssuance(supabase, claims.jti);
+      if (fromToken && issuance && issuanceMatchesForBooking(issuance, claims)) {
         resolvedWaId = claims.waId;
         passengerPhone = fromToken;
         activeContinuationToken = rawContinuation;
-        phoneVerified = true;
+        if (issuance.basis === "inbound_whatsapp_message") {
+          verifyPhoneOwnership = buildPhoneOwnershipVerifier(supabase, claims, issuance);
+        }
       }
     }
     // Stale/invalid ?wa= must not block website guests who entered a mobile number.
@@ -524,10 +600,9 @@ Deno.serve(async (req) => {
       }
       passengerPhone = fromPhone.e164;
       resolvedWaId = fromPhone.waId;
-      activeContinuationToken = await createWhatsAppContinuationToken(
-        { purpose: "book", waId: resolvedWaId, tripId: null, ttlSeconds: 7200 },
-        signingMaterial,
-      );
+      const minted = await mintWebsiteBookToken(supabase, signing, resolvedWaId);
+      if (!minted) return json({ error: "WhatsApp booking is unavailable", code: "CONTINUATION_ISSUANCE_FAILED" }, 503);
+      activeContinuationToken = minted;
     }
   } else {
     const fromPhone = resolvePhoneFromCustomerField();
@@ -536,10 +611,9 @@ Deno.serve(async (req) => {
     }
     passengerPhone = fromPhone.e164;
     resolvedWaId = fromPhone.waId;
-    activeContinuationToken = await createWhatsAppContinuationToken(
-      { purpose: "book", waId: resolvedWaId, tripId: null, ttlSeconds: 7200 },
-      signingMaterial,
-    );
+    const minted = await mintWebsiteBookToken(supabase, signing, resolvedWaId);
+    if (!minted) return json({ error: "WhatsApp booking is unavailable", code: "CONTINUATION_ISSUANCE_FAILED" }, 503);
+    activeContinuationToken = minted;
   }
 
   const redirectUrl = buildWhatsAppCheckoutRedirectUrl(
@@ -702,7 +776,7 @@ Deno.serve(async (req) => {
     waId: resolvedWaId,
     displayName: customer_name.trim(),
     clientRequestId: client_request_id,
-    phoneVerified,
+    verifyPhoneOwnership,
   });
   if (!identity.ok) {
     console.error(JSON.stringify({

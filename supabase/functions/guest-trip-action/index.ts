@@ -9,8 +9,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { corsHeaders } from "../_shared/corsHeaders.ts";
 import {
-  buildWhatsAppContinuationSigningMaterial,
+  resolveWhatsAppContinuationSigning,
   verifyWhatsAppContinuationToken,
+  WhatsAppContinuationSigningUnavailableError,
 } from "../_shared/whatsappContinuationToken.ts";
 import { phonesExactlyMatch } from "../_shared/whatsappGuestBookingSSOT.ts";
 import { invokeAsTripPassenger } from "./lib/whatsappPassengerInvoke.ts";
@@ -81,14 +82,20 @@ Deno.serve(async (req) => {
   const confirm = body.confirm === true;
   if (!token || !action) return json({ error: "tracking_token and action are required" }, 400);
 
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN")?.trim() ?? "";
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")?.trim() ?? "";
-  if (!verifyToken || !phoneNumberId) return json({ error: "Tracking unavailable" }, 503);
-
-  const signing = buildWhatsAppContinuationSigningMaterial({ verifyToken, phoneNumberId });
-  let claims = await verifyWhatsAppContinuationToken(token, signing);
+  // Fail closed when the dedicated signing key is missing (never fall back to weaker material).
+  let signing;
+  try {
+    signing = await resolveWhatsAppContinuationSigning();
+  } catch (err) {
+    if (err instanceof WhatsAppContinuationSigningUnavailableError) return json({ error: "Tracking unavailable" }, 503);
+    throw err;
+  }
+  // acceptLegacy: bounded migration window only. Safe here because a book token without trip id is
+  // resolved by EXACT match against the stored booking_snapshot.continuation_token (capability binding),
+  // and a track token must match the trip owner's wa_id — a forged token never reaches another booking.
+  let claims = await verifyWhatsAppContinuationToken(token, signing, undefined, { acceptLegacy: true });
   if (!claims) {
-    const stale = await verifyWhatsAppContinuationToken(token, signing, undefined, { allowExpired: true });
+    const stale = await verifyWhatsAppContinuationToken(token, signing, undefined, { allowExpired: true, acceptLegacy: true });
     if (stale?.purpose === "book") claims = stale;
   }
   if (!claims?.tripId && claims?.purpose !== "book") {
