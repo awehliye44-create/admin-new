@@ -65,7 +65,7 @@ CONTRACT="$(find "$TMP" -type f -path '*/_shared/googlePayPaymentAttemptContract
 rg -F -q -- "$STATIC_IMPORT" "$PREAUTH" \
   || fail "revolutPreauth.ts missing static import of googlePayPaymentAttemptContract"
 
-if rg -n -- 'import(' "$PREAUTH" | rg -q 'googlePayPaymentAttemptContract'; then
+if rg -n -F -- 'import(' "$PREAUTH" | rg -q 'googlePayPaymentAttemptContract'; then
   fail "revolutPreauth.ts still dynamically imports the attempt contract"
 fi
 
