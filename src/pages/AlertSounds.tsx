@@ -25,7 +25,9 @@ import {
 } from 'lucide-react';
 import {
   useAlertSounds, DRIVER_EVENT_TYPES, CUSTOMER_EVENT_TYPES,
+  summariseCustomerDeviceSync,
   type AlertSound,
+  type CustomerDeviceSyncSummary,
 } from '@/hooks/useAlertSounds';
 import { format } from 'date-fns';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -102,12 +104,54 @@ function AppBadge({ app }: { app: string }) {
 
 function StatusBadge({ status }: { status: 'active' | 'missing' | 'not_assigned' }) {
   if (status === 'active') {
-    return <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 gap-1"><Check className="h-3 w-3" /> Active</Badge>;
+    return (
+      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 gap-1">
+        <Check className="h-3 w-3" /> Saved
+      </Badge>
+    );
   }
   if (status === 'missing') {
     return <Badge variant="destructive" className="gap-1"><XCircle className="h-3 w-3" /> Missing</Badge>;
   }
   return <Badge variant="secondary" className="text-muted-foreground">Not assigned</Badge>;
+}
+
+function DeviceSyncBadge({
+  app,
+  summary,
+}: {
+  app: 'driver' | 'customer';
+  summary: CustomerDeviceSyncSummary | null;
+}) {
+  if (app !== 'customer') {
+    return <span className="text-muted-foreground text-xs">—</span>;
+  }
+  if (!summary || summary.applied + summary.lagging + summary.locked + summary.unknown === 0) {
+    return (
+      <Badge variant="outline" className="text-xs text-muted-foreground">
+        No device reports
+      </Badge>
+    );
+  }
+  if (summary.locked > 0 && summary.applied === 0) {
+    return (
+      <Badge variant="outline" className="text-xs bg-amber-50 text-amber-800 border-amber-200">
+        Device override ({summary.locked})
+      </Badge>
+    );
+  }
+  if (summary.lagging > 0 || summary.unknown > 0) {
+    return (
+      <Badge variant="outline" className="text-xs bg-orange-50 text-orange-800 border-orange-200">
+        Lagging {summary.lagging + summary.unknown} / applied {summary.applied}
+      </Badge>
+    );
+  }
+  return (
+    <Badge className="text-xs bg-sky-100 text-sky-800 border-sky-200 gap-1">
+      <Check className="h-3 w-3" /> Applied on {summary.applied} device{summary.applied === 1 ? '' : 's'}
+    </Badge>
+  );
 }
 
 interface EventRow {
@@ -121,11 +165,12 @@ interface EventRow {
   updatedAt: string | null;
   mappingId: string | null;
   alertSoundId: string | null;
+  deviceSync: CustomerDeviceSyncSummary | null;
 }
 
 export default function AlertSounds() {
   const {
-    sounds, mappings, isLoading, uploadSound, toggleSound, deleteSound,
+    sounds, mappings, deviceStatusRows, isLoading, uploadSound, toggleSound, deleteSound,
     upsertMapping, removeMapping, getPublicUrl,
   } = useAlertSounds();
 
@@ -157,6 +202,7 @@ export default function AlertSounds() {
         updatedAt: mapping?.updated_at ?? null,
         mappingId: mapping?.id ?? null,
         alertSoundId: mapping?.alert_sound_id ?? null,
+        deviceSync: null,
       };
     }),
     ...CUSTOMER_EVENT_TYPES.map(e => {
@@ -173,6 +219,7 @@ export default function AlertSounds() {
         updatedAt: mapping?.updated_at ?? null,
         mappingId: mapping?.id ?? null,
         alertSoundId: mapping?.alert_sound_id ?? null,
+        deviceSync: summariseCustomerDeviceSync(deviceStatusRows, e.value),
       };
     }),
   ];
@@ -263,7 +310,8 @@ export default function AlertSounds() {
               <TableHead>Event Type</TableHead>
               <TableHead>Current Sound</TableHead>
               <TableHead>File</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>Saved assignment</TableHead>
+              <TableHead>Device application</TableHead>
               <TableHead>Last Updated</TableHead>
               <TableHead className="text-center">Preview</TableHead>
               <TableHead className="text-right">Action</TableHead>
@@ -276,6 +324,9 @@ export default function AlertSounds() {
                 <TableCell>{r.soundName ?? <span className="text-muted-foreground italic">Not assigned</span>}</TableCell>
                 <TableCell className="text-muted-foreground text-xs font-mono">{r.fileName ?? '—'}</TableCell>
                 <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell>
+                  <DeviceSyncBadge app={r.app} summary={r.deviceSync} />
+                </TableCell>
                 <TableCell className="text-muted-foreground text-xs">
                   {r.updatedAt ? format(new Date(r.updatedAt), 'dd MMM yyyy HH:mm') : '—'}
                 </TableCell>
@@ -308,7 +359,7 @@ export default function AlertSounds() {
   );
 
   return (
-    <AdminLayout title="Alert Sounds" description="Central control for all alert sounds across Driver and Customer apps. Admin is the sole source of truth.">
+    <AdminLayout title="Alert Sounds" description="Admin is the sole source of saved assignments. Device application is reported separately — Saved does not mean every handset already plays that WAV.">
       <Tabs defaultValue="alerts" className="space-y-6">
         <TabsList>
           <TabsTrigger value="alerts" className="gap-2">

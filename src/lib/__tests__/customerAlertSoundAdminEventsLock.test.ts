@@ -42,7 +42,15 @@ describe('customerAlertSoundAdminEventsLock', () => {
     // Existing uploads (customer or global) must be offered for every Customer row.
     expect(page).toMatch(/s\.target_app === changeTarget\.app \|\| s\.target_app === 'global'/);
     expect(page).toContain('CUSTOMER_EVENT_TYPES.map(');
+    // Saved assignment ≠ device application (Admin visibility lock).
+    expect(page).toContain('Saved assignment');
+    expect(page).toContain('Device application');
+    expect(page).toContain('DeviceSyncBadge');
+    expect(page).toContain('Saved');
+    expect(page).toContain('Saved does not mean every handset already plays that WAV');
     const hook = read('src/hooks/useAlertSounds.ts');
     expect(hook).toMatch(/onConflict:\s*'target_app,event_type'/);
+    expect(hook).toContain('customer_alert_sound_device_status');
+    expect(hook).toContain('summariseCustomerDeviceSync');
   });
 });

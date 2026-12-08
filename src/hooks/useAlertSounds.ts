@@ -77,6 +77,36 @@ export function useAlertSounds() {
     },
   });
 
+  /** Fleet device sync — never equate Saved mapping with applied-on-device. */
+  const deviceStatusQuery = useQuery({
+    queryKey: ['customer-alert-sound-device-status'],
+    queryFn: async () => {
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const { data, error } = await supabase
+        .from('customer_alert_sound_device_status')
+        .select(
+          'event_key, effective_source, outcome, locked_sound, last_synced_at, configured_version, installed_version, failure_reason',
+        )
+        .gte('last_synced_at', since);
+      if (error) {
+        // Table may not exist yet on older environments — soft-fail.
+        console.warn('customer_alert_sound_device_status', error.message);
+        return [] as Array<{
+          event_key: string;
+          effective_source: string;
+          outcome: string;
+          locked_sound: boolean;
+          last_synced_at: string;
+          configured_version: string | null;
+          installed_version: string | null;
+          failure_reason: string | null;
+        }>;
+      }
+      return data ?? [];
+    },
+    staleTime: 30_000,
+  });
+
   const uploadSound = useMutation({
     mutationFn: async ({ file, name, targetApp }: { file: File; name: string; targetApp: string }) => {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -177,6 +207,7 @@ export function useAlertSounds() {
   return {
     sounds: soundsQuery.data ?? [],
     mappings: mappingsQuery.data ?? [],
+    deviceStatusRows: deviceStatusQuery.data ?? [],
     isLoading: soundsQuery.isLoading || mappingsQuery.isLoading,
     uploadSound,
     toggleSound,
@@ -185,4 +216,43 @@ export function useAlertSounds() {
     removeMapping,
     getPublicUrl,
   };
+}
+
+export type CustomerDeviceSyncSummary = {
+  applied: number;
+  lagging: number;
+  locked: number;
+  unknown: number;
+  lastSyncedAt: string | null;
+};
+
+/** Aggregate recent device reports for one Customer event key. */
+export function summariseCustomerDeviceSync(
+  rows: Array<{
+    event_key: string;
+    effective_source: string;
+    locked_sound: boolean;
+    last_synced_at: string;
+  }>,
+  eventKey: string,
+): CustomerDeviceSyncSummary {
+  const mine = rows.filter((r) => r.event_key === eventKey);
+  let applied = 0;
+  let lagging = 0;
+  let locked = 0;
+  let unknown = 0;
+  let lastSyncedAt: string | null = null;
+  for (const row of mine) {
+    if (!lastSyncedAt || row.last_synced_at > lastSyncedAt) lastSyncedAt = row.last_synced_at;
+    if (row.locked_sound || row.effective_source === 'device_override') locked += 1;
+    else if (row.effective_source === 'admin') applied += 1;
+    else if (
+      row.effective_source === 'bundled_unassigned' ||
+      row.effective_source === 'fallback_or_unknown' ||
+      row.effective_source === 'admin_stale_or_unverified'
+    ) {
+      lagging += 1;
+    } else unknown += 1;
+  }
+  return { applied, lagging, locked, unknown, lastSyncedAt };
 }
