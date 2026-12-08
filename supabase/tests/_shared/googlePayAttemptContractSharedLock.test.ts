@@ -1,11 +1,12 @@
 /**
  * Google Pay attempt binding must ship with every create-preauth deploy.
  *
- * create-preauth loads the contract via `_shared/revolutPreauth.ts`. A sibling
- * path under submit-revolut-google-pay/lib is missing from plain
- * `supabase functions deploy create-preauth-payment-intent` bundles and
- * returns GOOGLE_PAY_ATTEMPT_BIND_FAILED (Module not found) before the Wallet
- * sheet can open.
+ * create-preauth loads the contract via `_shared/revolutPreauth.ts`. Two
+ * packing failures both surface as GOOGLE_PAY_ATTEMPT_BIND_FAILED before the
+ * Wallet sheet can open:
+ *   1. Sibling path under submit-revolut-google-pay/lib (not in the bundle)
+ *   2. Dynamic `await import("./googlePayPaymentAttemptContract.ts")` — the
+ *      deploy packager omits that file unless it is a static import
  *
  * If this fails, fix the import — never delete or soften the lock.
  */
@@ -29,11 +30,15 @@ Deno.test("googlePayPaymentAttemptContract SSOT lives in _shared", async () => {
   assertStringIncludes(shared, "order_token_sha256");
 });
 
-Deno.test("revolutPreauth binds attempts from _shared, not a sibling function path", async () => {
+Deno.test("revolutPreauth statically imports the _shared attempt contract", async () => {
   const preauth = await read("supabase/functions/_shared/revolutPreauth.ts");
   assertStringIncludes(
     preauth,
-    'import(\n          "./googlePayPaymentAttemptContract.ts"\n        )',
+    'import { buildGooglePayAttemptSnapshot } from "./googlePayPaymentAttemptContract.ts";',
+  );
+  assert(
+    !/import\(\s*["']\.\/googlePayPaymentAttemptContract\.ts["']\s*\)/.test(preauth),
+    "dynamic import of googlePayPaymentAttemptContract is forbidden (omitted from create-preauth bundles)",
   );
   assert(
     !preauth.includes("submit-revolut-google-pay/lib/googlePayPaymentAttemptContract"),

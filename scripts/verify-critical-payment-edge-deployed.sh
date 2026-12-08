@@ -9,6 +9,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REQUIRED_FUNCTIONS=(
   "submit-revolut-google-pay"
   "revolut-webhook"
+  "create-preauth-payment-intent"
 )
 
 # Exact fingerprint from googlePayDeployFingerprint.ts — bump when contract changes.
@@ -189,6 +190,21 @@ if [[ "$mismatch" -ne 0 ]]; then
   echo "DEPLOY_GATE_FAILED: live Edge does not match local Bug #37 source ($LOCAL_SHA)"
   echo "Redeploy from the clean commit, then re-run this gate. Do NOT mark Bug #37 fixed."
   exit 1
+fi
+
+# create-preauth must ship the Google Pay attempt contract (static _shared file).
+# Source-only locks cannot catch a deploy packager omitting a dynamic import.
+REPO_VERIFY_GPAY_PREAUTH="$REPO_ROOT/scripts/verify-google-pay-preauth-bundle.sh"
+if [[ -x "$REPO_VERIFY_GPAY_PREAUTH" ]]; then
+  echo "VERIFYING live create-preauth Google Pay attempt-contract bundle…"
+  if ! "$REPO_VERIFY_GPAY_PREAUTH"; then
+    echo "DEPLOY_GATE_FAILED: create-preauth live bundle missing Google Pay attempt contract"
+    echo "Redeploy create-preauth-payment-intent from a commit with a STATIC _shared import, then re-run."
+    exit 1
+  fi
+else
+  echo "DEPLOY_GATE_BLOCKED: missing executable $REPO_VERIFY_GPAY_PREAUTH"
+  exit 2
 fi
 
 echo "DEPLOY_GATE_OK: critical payment functions present, fingerprint+content match local $LOCAL_SHA on $PROJECT_REF"

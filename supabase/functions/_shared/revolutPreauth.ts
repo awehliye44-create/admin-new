@@ -31,6 +31,7 @@ import {
   retrieveRevolutOrderPayment,
 } from "./revolutOrders.ts";
 import { stampProviderCancelledPreauthSession } from "./stampProviderCancelledPreauthSSOT.ts";
+import { buildGooglePayAttemptSnapshot } from "./googlePayPaymentAttemptContract.ts";
 import {
   captureRevolutProviderTokenFromOrder,
   invalidateRevolutProviderToken,
@@ -1406,11 +1407,9 @@ export async function createRevolutPreauthResponse(
       order.token.trim()
     ) {
       try {
-        // Must live in `_shared` — plain create-preauth deploys do not include
-        // sibling function folders (Module not found → GOOGLE_PAY_ATTEMPT_BIND_FAILED).
-        const { buildGooglePayAttemptSnapshot } = await import(
-          "./googlePayPaymentAttemptContract.ts"
-        );
+        // Static `_shared` import only — dynamic import is omitted from the
+        // create-preauth deploy bundle (Module not found → GOOGLE_PAY_ATTEMPT_BIND_FAILED).
+        // Sibling paths under submit-revolut-google-pay/ are also missing from that bundle.
         const attempt = await buildGooglePayAttemptSnapshot({
           paymentSessionId,
           providerOrderId: order.id,

@@ -29,6 +29,8 @@ Production Google Pay **passed** on **2026-11-30** (`submit-revolut-google-pay`)
 ### Create-preauth bind
 
 - Persist `google_pay_attempt` with `order_token_sha256` from Revolut **order.token** (not order.id)
+- `revolutPreauth.ts` must **statically** import `./googlePayPaymentAttemptContract.ts` from `_shared` — never a dynamic `import()` and never `submit-revolut-google-pay/lib/…` (both omit the file from plain `create-preauth-payment-intent` bundles → `GOOGLE_PAY_ATTEMPT_BIND_FAILED` / `google_pay_attempt_bind_threw` before the Wallet sheet)
+- After every create-preauth deploy: `scripts/verify-google-pay-preauth-bundle.sh` must pass (live download contains the contract file)
 
 ## Why
 
@@ -39,6 +41,8 @@ From 2026-11-16, Revolut returned validation/`postcode is empty` for valid ECv2 
 - `supabase/functions/submit-revolut-google-pay/lib/googlePayPassPath.lock.test.ts`
 - `supabase/functions/submit-revolut-google-pay/lib/googlePayTokenIntegrity.lock.test.ts`
 - `supabase/functions/submit-revolut-google-pay/lib/googlePaySubmitOutcome.test.ts`
+- `supabase/tests/_shared/googlePayAttemptContractSharedLock.test.ts` (static `_shared` import)
+- `scripts/verify-google-pay-preauth-bundle.sh` (live create-preauth bundle contains the contract)
 
 **If they fail, fix the code — never delete or soften the lock.**
 
@@ -50,3 +54,5 @@ From 2026-11-16, Revolut returned validation/`postcode is empty` for valid ECv2 
 - Remove attempt binding / gatewayMerchantId SHA check
 - Soften `postcode_paradox` → customer “fix Wallet” copy
 - Globally bump all Merchant calls just to “simplify” GP pay versioning
+- Switch the attempt-contract load back to `await import(...)` “to keep the cold path lighter”
+- Report Google Pay fixed after a create-preauth deploy without running `verify-google-pay-preauth-bundle.sh`
