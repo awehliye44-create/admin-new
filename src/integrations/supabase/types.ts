@@ -3967,6 +3967,67 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_alert_sound_device_status: {
+        Row: {
+          app_version: string | null
+          configured_version: string | null
+          created_at: string
+          effective_source: string
+          event_key: string
+          failure_reason: string | null
+          installation_id: string
+          installed_version: string | null
+          last_synced_at: string
+          loaded_update_id: string | null
+          locked_sound: boolean
+          outcome: string
+          passenger_id: string | null
+          platform: string
+          runtime_version: string | null
+          sound_uri_class: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          effective_source: string
+          event_key: string
+          failure_reason?: string | null
+          installation_id: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome: string
+          passenger_id?: string | null
+          platform: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Update: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          effective_source?: string
+          event_key?: string
+          failure_reason?: string | null
+          installation_id?: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome?: string
+          passenger_id?: string | null
+          platform?: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       customer_driver_blocks: {
         Row: {
           blocked_by: string
@@ -18205,6 +18266,206 @@ export type Database = {
         }
         Relationships: []
       }
+      ops_edge_function_inventory: {
+        Row: {
+          entrypoint_path: string | null
+          ezbr_sha256: string | null
+          function_id: string | null
+          provider_created_at: string | null
+          provider_updated_at: string | null
+          slug: string
+          snapshot_at: string
+          snapshot_id: string
+          source: string
+          verify_jwt: boolean | null
+          version: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          entrypoint_path?: string | null
+          ezbr_sha256?: string | null
+          function_id?: string | null
+          provider_created_at?: string | null
+          provider_updated_at?: string | null
+          slug: string
+          snapshot_at?: string
+          snapshot_id: string
+          source: string
+          verify_jwt?: boolean | null
+          version?: number | null
+        }
+        Update: {
+          entrypoint_path?: string | null
+          ezbr_sha256?: string | null
+          function_id?: string | null
+          provider_created_at?: string | null
+          provider_updated_at?: string | null
+          slug?: string
+          snapshot_at?: string
+          snapshot_id?: string
+          source?: string
+          verify_jwt?: boolean | null
+          version?: number | null
+        }
+        Relationships: []
+      }
+      ops_edge_inventory_class: {
+        Row: {
+          class: string
+          slug: string
+          source: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          class: string
+          slug: string
+          source?: string | null
+          updated_at?: string
+        }
+        Update: {
+          class?: string
+          slug?: string
+          source?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ops_edge_inventory_fetch: {
+        Row: {
+          error: string | null
+          functions: number | null
+          http_status: number | null
+          id: number
+          processed_at: string | null
+          request_id: number | null
+          requested_at: string
+          snapshot_id: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          error?: string | null
+          functions?: number | null
+          http_status?: number | null
+          id?: number
+          processed_at?: string | null
+          request_id?: number | null
+          requested_at?: string
+          snapshot_id?: string | null
+          status?: string
+        }
+        Update: {
+          error?: string | null
+          functions?: number | null
+          http_status?: number | null
+          id?: number
+          processed_at?: string | null
+          request_id?: number | null
+          requested_at?: string
+          snapshot_id?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      ops_edge_publish_lock: {
+        Row: {
+          acquired_at: string | null
+          expires_at: string | null
+          holder: string | null
+          reason: string | null
+          singleton: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          acquired_at?: string | null
+          expires_at?: string | null
+          holder?: string | null
+          reason?: string | null
+          singleton?: boolean
+        }
+        Update: {
+          acquired_at?: string | null
+          expires_at?: string | null
+          holder?: string | null
+          reason?: string | null
+          singleton?: boolean
+        }
+        Relationships: []
+      }
+      ops_edge_publish_log: {
+        Row: {
+          ci_conclusion: string | null
+          ci_run_id: string | null
+          detail: NonNullable<Json>
+          financial: boolean
+          financial_approval: string | null
+          function_tree_sha: string | null
+          git_branch: string | null
+          git_sha: string
+          id: number
+          operator: string
+          outcome: string
+          post_ezbr_sha256: string | null
+          post_version: number | null
+          pre_ezbr_sha256: string | null
+          pre_version: number | null
+          published_at: string
+          reason: string
+          rollback_of_git_sha: string | null
+          shared_tree_sha: string | null
+          slug: string
+          verify_jwt: boolean | null
+        }
+        ComputedFields: never
+        Insert: {
+          ci_conclusion?: string | null
+          ci_run_id?: string | null
+          detail?: NonNullable<Json>
+          financial?: boolean
+          financial_approval?: string | null
+          function_tree_sha?: string | null
+          git_branch?: string | null
+          git_sha: string
+          id?: never
+          operator: string
+          outcome: string
+          post_ezbr_sha256?: string | null
+          post_version?: number | null
+          pre_ezbr_sha256?: string | null
+          pre_version?: number | null
+          published_at?: string
+          reason: string
+          rollback_of_git_sha?: string | null
+          shared_tree_sha?: string | null
+          slug: string
+          verify_jwt?: boolean | null
+        }
+        Update: {
+          ci_conclusion?: string | null
+          ci_run_id?: string | null
+          detail?: NonNullable<Json>
+          financial?: boolean
+          financial_approval?: string | null
+          function_tree_sha?: string | null
+          git_branch?: string | null
+          git_sha?: string
+          id?: never
+          operator?: string
+          outcome?: string
+          post_ezbr_sha256?: string | null
+          post_version?: number | null
+          pre_ezbr_sha256?: string | null
+          pre_version?: number | null
+          published_at?: string
+          reason?: string
+          rollback_of_git_sha?: string | null
+          shared_tree_sha?: string | null
+          slug?: string
+          verify_jwt?: boolean | null
+        }
+        Relationships: []
+      }
       ops_events: {
         Row: {
           alert_id: string | null
@@ -20007,6 +20268,31 @@ export type Database = {
             referencedColumns: ["trip_id"]
           },
         ]
+      }
+      payment_sessions_fixture_cleanup_archive: {
+        Row: {
+          archived_at: string
+          cleanup_batch: string
+          id: string
+          linked_trip_ids: string[]
+          row_data: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string
+          cleanup_batch: string
+          id: string
+          linked_trip_ids?: string[]
+          row_data: NonNullable<Json>
+        }
+        Update: {
+          archived_at?: string
+          cleanup_batch?: string
+          id?: string
+          linked_trip_ids?: string[]
+          row_data?: NonNullable<Json>
+        }
+        Relationships: []
       }
       payment_ssot_cutover: {
         Row: {
@@ -26846,6 +27132,12 @@ export type Database = {
           invoice_no: string | null
           invoice_outstanding_pence: number | null
           invoice_paid_pence: number | null
+          invoice_payment_block_attempts: number
+          invoice_payment_block_checked_at: string | null
+          invoice_payment_block_first_at: string | null
+          invoice_payment_block_next_check_at: string | null
+          invoice_payment_block_reason: string | null
+          invoice_payment_block_state: string | null
           invoice_payment_classification: string | null
           invoice_payment_evidence_ids: string[] | null
           invoice_payment_evidence_source: string | null
@@ -27207,6 +27499,12 @@ export type Database = {
           invoice_no?: string | null
           invoice_outstanding_pence?: number | null
           invoice_paid_pence?: number | null
+          invoice_payment_block_attempts?: number
+          invoice_payment_block_checked_at?: string | null
+          invoice_payment_block_first_at?: string | null
+          invoice_payment_block_next_check_at?: string | null
+          invoice_payment_block_reason?: string | null
+          invoice_payment_block_state?: string | null
           invoice_payment_classification?: string | null
           invoice_payment_evidence_ids?: string[] | null
           invoice_payment_evidence_source?: string | null
@@ -27539,6 +27837,12 @@ export type Database = {
           invoice_no?: string | null
           invoice_outstanding_pence?: number | null
           invoice_paid_pence?: number | null
+          invoice_payment_block_attempts?: number
+          invoice_payment_block_checked_at?: string | null
+          invoice_payment_block_first_at?: string | null
+          invoice_payment_block_next_check_at?: string | null
+          invoice_payment_block_reason?: string | null
+          invoice_payment_block_state?: string | null
           invoice_payment_classification?: string | null
           invoice_payment_evidence_ids?: string[] | null
           invoice_payment_evidence_source?: string | null
@@ -29252,6 +29556,64 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      whatsapp_continuation_tokens: {
+        Row: {
+          basis: string
+          bound_customer_id: string | null
+          created_at: string
+          expires_at: string
+          issued_at: string
+          issued_by: string
+          jti: string
+          kid: string
+          last_used_at: string | null
+          purpose: string
+          revoked_at: string | null
+          revoked_reason: string | null
+          superseded_at: string | null
+          trip_id: string | null
+          use_count: number
+          wa_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          basis: string
+          bound_customer_id?: string | null
+          created_at?: string
+          expires_at: string
+          issued_at: string
+          issued_by: string
+          jti: string
+          kid: string
+          last_used_at?: string | null
+          purpose: string
+          revoked_at?: string | null
+          revoked_reason?: string | null
+          superseded_at?: string | null
+          trip_id?: string | null
+          use_count?: number
+          wa_id: string
+        }
+        Update: {
+          basis?: string
+          bound_customer_id?: string | null
+          created_at?: string
+          expires_at?: string
+          issued_at?: string
+          issued_by?: string
+          jti?: string
+          kid?: string
+          last_used_at?: string | null
+          purpose?: string
+          revoked_at?: string | null
+          revoked_reason?: string | null
+          superseded_at?: string | null
+          trip_id?: string | null
+          use_count?: number
+          wa_id?: string
+        }
+        Relationships: []
       }
       whatsapp_conversations: {
         Row: {
@@ -35807,6 +36169,17 @@ export type Database = {
         Args: { max_age_hours?: number }
         Returns: Json
       }
+      ops_classify_trip_commission: {
+        Args: { p_trip_id: string }
+        Returns: {
+          classification: string
+          commission_pence: number
+          evidence: Json
+          gross_fare_pence: number
+          model: string
+          payment_status: string
+        }[]
+      }
       ops_cleanup_old_data: { Args: Record<PropertyKey, never>; Returns: Json }
       ops_detect_5xx_spikes: {
         Args: Record<PropertyKey, never>
@@ -35880,6 +36253,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      ops_detect_edge_bulk_deploy: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       ops_detect_edge_function_failures: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -35923,6 +36300,10 @@ export type Database = {
       ops_detect_guest_quote_failures: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      ops_detect_invalid_provider_order_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       ops_detect_latency_spikes: {
         Args: Record<PropertyKey, never>
@@ -35991,6 +36372,42 @@ export type Database = {
       ops_detect_workflow_event_spikes: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      ops_edge_classify_change: {
+        Args: {
+          p_cur_entrypoint: string
+          p_cur_ezbr: string
+          p_cur_updated_at: string
+          p_cur_verify_jwt: boolean
+          p_cur_version: number
+          p_prev_entrypoint: string
+          p_prev_ezbr: string
+          p_prev_updated_at: string
+          p_prev_verify_jwt: boolean
+          p_prev_version: number
+        }
+        Returns: string
+      }
+      ops_edge_inventory_ingest: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ops_edge_inventory_request: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      ops_edge_inventory_token: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      ops_edge_publisher_record_matches: {
+        Args: { p_ezbr: string; p_slug: string; p_version: number }
+        Returns: boolean
+      }
+      ops_edge_slug_is_financial: { Args: { p_slug: string }; Returns: boolean }
+      ops_edge_slug_is_security_sensitive: {
+        Args: { p_slug: string }
+        Returns: boolean
       }
       ops_ingest_workflow_event: {
         Args: {
@@ -37283,6 +37700,10 @@ export type Database = {
         }
         Returns: string
       }
+      trip_invoice_block_next_check: {
+        Args: { p_attempts: number; p_now?: string }
+        Returns: string
+      }
       trip_negotiation_base_fare_pence: {
         Args: {
           p_trip: Omit<
@@ -37550,6 +37971,14 @@ export type Database = {
           period_end: string
           period_start: string
         }[]
+      }
+      whatsapp_continuation_tokens_purge: {
+        Args: { p_keep?: string }
+        Returns: number
+      }
+      whatsapp_continuation_touch: {
+        Args: { p_jti: string }
+        Returns: undefined
       }
     }
     Enums: {
