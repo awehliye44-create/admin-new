@@ -91,9 +91,9 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 | ID | Gap (vs Uber/Bolt / ONECAB bar) | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
-| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery shipped; Phase B arm-window + controls; Phase C native When-In-Use BG / FGS (see architecture SSOT) | CODE_READY (A); B/C proposal only | PHYSICAL_OPEN |
-| C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Settings privacy controls | OPEN | — |
-| C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or ~1.5–2 km buffer outside 1127 m | OPEN (architecture) | — |
+| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG / location FGS (no Always / ACCESS_BACKGROUND_LOCATION); Phase D assessment only | A: OTA_PUBLISHED; B/C: CODE committed + local native builds; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; E2E PHYSICAL_OPEN — **not resolved** |
+| C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Privacy & Security controls | CODE committed (Phase B) | PHYSICAL_OPEN |
+| C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or 2 km buffer outside 1127 m | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-BOOK-01 | Finding / assigned map reliability on Samsung (locks exist; keep regression) | P0 | Preserve samsung flash / book-sequence / pin-framing locks | PASS (locks); PHYSICAL_OPEN ongoing | — |
 | C-PAY-01 | Payment hold / capture clarity under fare change | P0 | Revolut incremental auth SSOT; no Stripe | CODE ongoing backend | PHYSICAL_OPEN |
 | C-NOTIF-01 | Heads-up / alert sound Admin remaps | P1 | Admin-authoritative channels | CODE_READY recent OTAs | PHYSICAL_OPEN |
@@ -106,7 +106,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | D-OFF-01 | Offer card lag after heads-up (MK-261208-003) | P0 | Provisional card + authoritative Accept; ghost RT repair | CODE on compat OTA `e6759ed3` lineage | PHYSICAL_OPEN |
 | D-OFF-02 | Accept stuck disabled on provisional / lock-screen | P0 | Card + lock-screen Accept gates | CODE `7392a6e` / cherry-pick | PHYSICAL_OPEN |
 | D-JOB-01 | Scheduled Jobs list flicker / multi refresh owners | P0 | Single soft-refresh SSOT | CODE on compat OTA | PHYSICAL_OPEN |
-| D-LOC-01 | Customer green marker missing (consume side) | P0 | Recovery + diagnostics on master `8fcba36`; pulse marker | CODE_READY; OTA_PENDING | PHYSICAL_OPEN |
+| D-LOC-01 | Customer green marker missing (consume side) | P0 | Recovery + diagnostics + pulse (`8fcba36` / compat `bf648c0`) | OTA published (compat); adoption PHYSICAL_OPEN | PHYSICAL_OPEN — do not declare resolved |
 | D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Mapbox step hold + safe camera | Partially on aa2a9b7 / compat | PHYSICAL_OPEN |
 | D-MEM-01 | Long-session / cached CPU (worklets idle frame) | P0 | Worklets idle frame-loop lock — never soften | PASS (lock) | Endurance PHYSICAL_OPEN |
 | D-AUTH-01 | False sign-out / device replacement UX | P0 | Single-device session lock | POLICY_LOCKED | PHYSICAL_OPEN |
@@ -151,13 +151,14 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 ## 5. Priority stack to 1 Feb 2027 (execution order)
 
-1. **Close physical P0s already coded** — offer presentation, scheduled jobs, customer live FG publish, Driver marker/pulse (compatible OTAs + device evidence).  
-2. **Customer live location Phase B then C** — Uber-near-pickup share without continuous tracking; native only with approval.  
+1. **Physical verification of Phase A OTAs** — Customer FG recovery + Driver marker/pulse; record adoption + p50/p95/p99; do not declare C-LOC-01 resolved without devices.  
+2. **Physical verification of Phase B/C** — arm window, controls, open-app prompt, locked-phone share on local native builds (store submit still gated).  
 3. **Scheduled JIT / Realtime ghost class** — zero presentation-miss / silent exclude in MK.  
 4. **Payment capture reliability** — Revolut path, no Stripe.  
 5. **Navigation + long-session endurance** — Mapbox cost/CPU within locks.  
 6. **Admin ops observability** for MK competitive ops.  
-7. **P2 differentiators** (heatmap, destination mode, Corporate/Guest) only after P0/P1 PASS.
+7. **P2 differentiators** (heatmap, destination mode, Corporate/Guest) only after P0/P1 PASS.  
+8. **Phase D** remains assessment only unless separately approved.
 
 ---
 
@@ -170,12 +171,14 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 ---
 
-## 7. Immediate next approvals needed (not executed here)
+## 7. Immediate next approvals needed
 
 | Ask | Why |
 |---|---|
-| Compatible Customer OTA including `fb3f22d` (+ later) | Ship FG live-loc recovery |
-| Compatible Driver OTA including marker diagnostics + pulse (`8fcba36`) on Hermes baseline | Ship green marker UX |
+| ~~Compatible Customer OTA (`fb3f22d` lineage)~~ | **Published** Phase A — adoption PHYSICAL_OPEN |
+| ~~Compatible Driver OTA (`8fcba36` / `bf648c0` compat)~~ | **Published** Phase A — adoption PHYSICAL_OPEN |
+| Further Customer OTA for Phase B (JS) after device smoke | Ship arm/controls without waiting for store native |
+| Customer native App Store / Play submission for Phase C | Background continuation binaries |
 | Confirm prior offer/jobs OTA adoption on MK devices | Close D-OFF / D-JOB physical |
 | Phase B product sign-off (arm window + share controls) | Uber-parity without native yet |
 | Phase C native Customer rebuild (when approved) | Locked-phone share |
