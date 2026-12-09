@@ -932,25 +932,25 @@ export async function runConfirmedJitActivationPass(input: {
         continue;
       }
 
-      // Compute created_at, offered_at, and expires_at from the same
-      // authoritative insertion-time timestamp (after pre-insert RPCs finish)
-      // so exclusive scheduled offers receive the full approved 45-second window.
-      const insertNowMs = Math.max(nowMs, Date.now());
-      const insertNowIso = new Date(insertNowMs).toISOString();
-      const ackDeadlineMs = departureAck
+      // Let Postgres stamp authoritative created_at = now() on INSERT, then
+      // align offered_at, expires_at, offer_snapshot, and trips arm state to
+      // that exact DB commit timestamp so network transit and BEFORE INSERT
+      // triggers never trim the approved 45-second exclusive countdown.
+      const preInsertNowMs = Math.max(nowMs, Date.now());
+      const initialDeadlineMs = departureAck
         ? computeDepartureAckDeadlineMs({
-          nowMs: insertNowMs,
+          nowMs: preInsertNowMs,
           countdownSeconds,
         })
-        : insertNowMs + countdownSeconds * 1000;
-      const expiresAt = new Date(ackDeadlineMs).toISOString();
+        : preInsertNowMs + countdownSeconds * 1000;
+      const initialExpiresAt = new Date(initialDeadlineMs).toISOString();
 
-      const offerSnapshot = buildExclusiveActivationOfferSnapshot({
+      const initialSnapshot = buildExclusiveActivationOfferSnapshot({
         trip: trip as any,
         confirmedDriverId,
         netPence,
         kind: decision.kind,
-        expiresAtIso: expiresAt,
+        expiresAtIso: initialExpiresAt,
         departureAcknowledgement: departureAck,
         ackNonce: departureAck ? ackNonce : null,
       });
@@ -961,15 +961,14 @@ export async function runConfirmedJitActivationPass(input: {
           trip_id: trip.id,
           driver_id: confirmedDriverId,
           status: "pending",
-          created_at: insertNowIso,
-          offered_at: insertNowIso,
-          expires_at: expiresAt,
+          offered_at: new Date(preInsertNowMs).toISOString(),
+          expires_at: initialExpiresAt,
           offered_driver_net_pence: netPence,
           is_urgent_dispatch: false,
           is_stacked: eligibility.isStacked,
-          offer_snapshot: offerSnapshot,
+          offer_snapshot: initialSnapshot,
         })
-        .select("id");
+        .select("id, created_at");
 
       if (offerErr || !offerRows?.length) {
         // Offer insert blocked is infrastructure — never permanently exclude.
@@ -990,14 +989,53 @@ export async function runConfirmedJitActivationPass(input: {
       }
 
       const offerId = String(offerRows[0].id);
+      const dbCreatedAtRaw = typeof offerRows[0].created_at === "string"
+        ? offerRows[0].created_at
+        : null;
+      const dbCreatedAtMs = dbCreatedAtRaw ? Date.parse(dbCreatedAtRaw) : NaN;
+      const authoritativeNowMs = Number.isFinite(dbCreatedAtMs)
+        ? dbCreatedAtMs
+        : preInsertNowMs;
+      const authoritativeNowIso = Number.isFinite(dbCreatedAtMs) && dbCreatedAtRaw
+        ? new Date(dbCreatedAtMs).toISOString()
+        : new Date(preInsertNowMs).toISOString();
+      const authoritativeDeadlineMs = departureAck
+        ? computeDepartureAckDeadlineMs({
+          nowMs: authoritativeNowMs,
+          countdownSeconds,
+        })
+        : authoritativeNowMs + countdownSeconds * 1000;
+      const expiresAt = new Date(authoritativeDeadlineMs).toISOString();
+
+      if (Math.abs(authoritativeDeadlineMs - initialDeadlineMs) >= 50) {
+        const syncedSnapshot = buildExclusiveActivationOfferSnapshot({
+          trip: trip as any,
+          confirmedDriverId,
+          netPence,
+          kind: decision.kind,
+          expiresAtIso: expiresAt,
+          departureAcknowledgement: departureAck,
+          ackNonce: departureAck ? ackNonce : null,
+        });
+        await supabase
+          .from("ride_offers")
+          .update({
+            offered_at: authoritativeNowIso,
+            expires_at: expiresAt,
+            offer_snapshot: syncedSnapshot,
+          })
+          .eq("id", offerId)
+          .eq("status", "pending");
+      }
+
       const armPatch = departureAck
         ? buildDepartureAckArmPatch({
-          nowIso: insertNowIso,
+          nowIso: authoritativeNowIso,
           deadlineIso: expiresAt,
           driverId: confirmedDriverId,
           nonce: ackNonce,
         })
-        : buildExclusiveActivationArmPatch({ nowIso: insertNowIso });
+        : buildExclusiveActivationArmPatch({ nowIso: authoritativeNowIso });
 
       const { data: armedRows, error: armErr } = await supabase
         .from("trips")
