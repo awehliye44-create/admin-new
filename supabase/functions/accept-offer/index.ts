@@ -313,53 +313,21 @@ Deno.serve(async (req) => {
       pickup_latitude?: number | null;
       pickup_longitude?: number | null;
     };
-    let holdTrip: HoldTripRow | null = null;
-    if (pendingOffer?.trip_id) {
-      perf.mark("lock_idempotency_start");
-      const { data: holdTripRow } = await supabase
-        .from("trips")
-        .select(
-          "status, negotiation_owner_driver_id, passenger_id, estimated_duration_minutes, dropoff_latitude, dropoff_longitude, pickup_latitude, pickup_longitude",
-        )
-        .eq("id", pendingOffer.trip_id)
-        .maybeSingle();
-      holdTrip = (holdTripRow as HoldTripRow | null) ?? null;
-      const ownerId = holdTrip?.negotiation_owner_driver_id ?? null;
-      const tripStatus = String(holdTrip?.status ?? "");
-      if (typeof holdTrip?.passenger_id === "string") {
-        knownPassengerId = holdTrip.passenger_id.trim() || null;
-      }
-      if (
-        (ownerId && ownerId !== driver_id) ||
-        (tripStatus === "negotiating" && ownerId !== driver_id)
-      ) {
-        perf.mark("lock_idempotency_end");
-        console.log("[accept-offer] BLOCKED_NEGOTIATION_HELD", {
-          offer_id,
-          driver_id,
-          owner_driver_id: ownerId,
-          trip_status: tripStatus,
-        });
-        return businessFailureResponse(
-          "NEGOTIATION_HELD",
-          "This trip is held for another driver",
-          { trip_id: pendingOffer.trip_id, owner_driver_id: ownerId },
-        );
-      }
-      perf.mark("lock_idempotency_end");
-    } else {
-      markLockIdempotencySkipped(perf);
-    }
-
     let effectiveIsStacked = Boolean(is_stacked);
     let effectiveCurrentTripId = current_trip_id ?? null;
 
-    // #69A: parallelise independent pre-RPC reads (active trip, siblings, GDS).
-    // B3 ON: also load commitments + optional stacked current-trip remaining here
-    // so commitment gate does not pay a second round-trip.
+    // #69A + P0 accept latency optimisation: parallelise ALL independent pre-RPC
+    // reads (holdTrip negotiation guard, active trip, siblings, GDS, commitments,
+    // and optional stacked current-trip remaining) in ONE Promise.all round-trip
+    // while keeping the exact fail-closed NEGOTIATION_HELD check first.
     perf.mark("pre_rpc_parallel_start");
     const tripIdForAccept =
       typeof pendingOffer?.trip_id === "string" ? pendingOffer.trip_id : null;
+    if (tripIdForAccept) {
+      perf.mark("lock_idempotency_start");
+    } else {
+      markLockIdempotencySkipped(perf);
+    }
     const authCurrentTripId =
       typeof (authDriver as { current_trip_id?: string | null }).current_trip_id ===
         "string"
@@ -381,12 +349,23 @@ Deno.serve(async (req) => {
     };
 
     const preRpcTasks: [
+      PromiseLike<HoldTripRow | null>,
       Promise<string | null>,
-      Promise<{ data: { id: string; driver_id: string }[] | null }>,
-      Promise<{ data: Record<string, unknown> | null }>,
+      PromiseLike<{ data: { id: string; driver_id: string }[] | null }>,
+      PromiseLike<{ data: Record<string, unknown> | null }>,
       Promise<Awaited<ReturnType<typeof loadDriverConfirmedScheduledCommitments>>>,
-      Promise<StackedCurrentTripRow | null>,
+      PromiseLike<StackedCurrentTripRow | null>,
     ] = [
+      tripIdForAccept
+        ? supabase
+            .from("trips")
+            .select(
+              "status, negotiation_owner_driver_id, passenger_id, estimated_duration_minutes, dropoff_latitude, dropoff_longitude, pickup_latitude, pickup_longitude",
+            )
+            .eq("id", tripIdForAccept)
+            .maybeSingle()
+            .then((r: { data: HoldTripRow | null }) => r.data ?? null)
+        : Promise.resolve(null),
       resolveDriverActiveTripId(supabase, driver_id, authCurrentTripId),
       tripIdForAccept
         ? supabase
@@ -424,6 +403,7 @@ Deno.serve(async (req) => {
     ];
 
     const [
+      holdTrip,
       activeTripId,
       siblingOffersResult,
       dispatchRowResult,
@@ -431,6 +411,32 @@ Deno.serve(async (req) => {
       preloadedStackedCurrent,
     ] = await Promise.all(preRpcTasks);
     perf.mark("pre_rpc_parallel_end");
+
+    if (tripIdForAccept) {
+      const ownerId = holdTrip?.negotiation_owner_driver_id ?? null;
+      const tripStatus = String(holdTrip?.status ?? "");
+      if (typeof holdTrip?.passenger_id === "string") {
+        knownPassengerId = holdTrip.passenger_id.trim() || null;
+      }
+      if (
+        (ownerId && ownerId !== driver_id) ||
+        (tripStatus === "negotiating" && ownerId !== driver_id)
+      ) {
+        perf.mark("lock_idempotency_end");
+        console.log("[accept-offer] BLOCKED_NEGOTIATION_HELD", {
+          offer_id,
+          driver_id,
+          owner_driver_id: ownerId,
+          trip_status: tripStatus,
+        });
+        return businessFailureResponse(
+          "NEGOTIATION_HELD",
+          "This trip is held for another driver",
+          { trip_id: tripIdForAccept, owner_driver_id: ownerId },
+        );
+      }
+      perf.mark("lock_idempotency_end");
+    }
 
     if (
       activeTripId &&

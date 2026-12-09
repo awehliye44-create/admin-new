@@ -932,10 +932,11 @@ export async function runConfirmedJitActivationPass(input: {
         continue;
       }
 
-      // Let Postgres stamp authoritative created_at = now() on INSERT, then
-      // align offered_at, expires_at, offer_snapshot, and trips arm state to
-      // that exact DB commit timestamp so network transit and BEFORE INSERT
-      // triggers never trim the approved 45-second exclusive countdown.
+      // Preferred atomic path: single Postgres RPC locks trips CAS FIRST,
+      // stamps ONE authoritative clock_timestamp() for created_at / offered_at /
+      // expires_at / offer_snapshot / trips arm state, and inserts ride_offers
+      // inside the same transaction (zero Realtime/push/expiry-sweep race,
+      // zero clock-skew dependence, zero phantom offers on CAS failure).
       const preInsertNowMs = Math.max(nowMs, Date.now());
       const initialDeadlineMs = departureAck
         ? computeDepartureAckDeadlineMs({
@@ -955,23 +956,66 @@ export async function runConfirmedJitActivationPass(input: {
         ackNonce: departureAck ? ackNonce : null,
       });
 
-      const { data: offerRows, error: offerErr } = await supabase
-        .from("ride_offers")
-        .insert({
-          trip_id: trip.id,
-          driver_id: confirmedDriverId,
-          status: "pending",
-          offered_at: new Date(preInsertNowMs).toISOString(),
-          expires_at: initialExpiresAt,
-          offered_driver_net_pence: netPence,
-          is_urgent_dispatch: false,
-          is_stacked: eligibility.isStacked,
-          offer_snapshot: initialSnapshot,
-        })
-        .select("id, created_at");
+      let offerId = "";
+      let expiresAt = initialExpiresAt;
+      let usedAtomicRpc = false;
 
-      if (offerErr || !offerRows?.length) {
-        // Offer insert blocked is infrastructure — never permanently exclude.
+      const { data: atomicResult, error: atomicErr } = await supabase.rpc(
+        "arm_scheduled_exclusive_activation",
+        {
+          p_trip_id: trip.id,
+          p_driver_id: confirmedDriverId,
+          p_countdown_seconds: countdownSeconds,
+          p_offered_driver_net_pence: netPence,
+          p_is_stacked: eligibility.isStacked,
+          p_offer_snapshot: initialSnapshot,
+          p_departure_ack: departureAck,
+          p_ack_nonce: departureAck ? ackNonce : null,
+        },
+      );
+
+      const atomicRpcMissing =
+        Boolean(atomicErr) &&
+        (String((atomicErr as { code?: string })?.code ?? "") === "42883" ||
+          String((atomicErr as { code?: string })?.code ?? "") === "PGRST202" ||
+          String(atomicErr?.message ?? "").includes("arm_scheduled_exclusive_activation"));
+
+      if (!atomicErr && atomicResult && typeof atomicResult === "object") {
+        usedAtomicRpc = true;
+        const rec = atomicResult as Record<string, unknown>;
+        if (rec.armed !== true || typeof rec.offer_id !== "string") {
+          console.error("SCHEDULED_JIT_ARM_CAS_FAILED", {
+            trip_id: trip.id,
+            offer_id: null,
+            driver_id: confirmedDriverId,
+            arm_error: typeof rec.reason === "string" ? rec.reason : "cas_not_matched",
+            armed_rows: 0,
+            scheduled_status: trip.scheduled_status,
+            trip_status: trip.status,
+            atomic_rpc: true,
+          });
+          await upsertScheduledJitOpsAlert(supabase, {
+            fingerprint: `scheduled_jit_arm_cas_failed:${trip.id}`,
+            title: "Scheduled JIT arm CAS failed (atomic — zero phantom offer)",
+            related_trip_id: trip.id,
+            severity: "critical",
+            description:
+              "Atomic JIT arm CAS matched zero rows before offer insert. Next cron retries.",
+            metadata: {
+              confirmed_driver_id: confirmedDriverId,
+              arm_error: typeof rec.reason === "string" ? rec.reason : "cas_not_matched",
+              scheduled_status: trip.scheduled_status,
+              trip_status: trip.status,
+              decision_action: decision.action,
+              deadline_iso: new Date(decision.deadlineMs).toISOString(),
+            },
+          });
+          continue;
+        }
+        offerId = rec.offer_id;
+        expiresAt = typeof rec.expires_at === "string" ? rec.expires_at : initialExpiresAt;
+      } else if (!atomicRpcMissing && atomicErr) {
+        // Atomic RPC failed with an infrastructure/guard error — convert without permanent exclude.
         await input.releaseAndRebroadcast({
           trip,
           reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
@@ -988,98 +1032,145 @@ export async function runConfirmedJitActivationPass(input: {
         continue;
       }
 
-      const offerId = String(offerRows[0].id);
-      const dbCreatedAtRaw = typeof offerRows[0].created_at === "string"
-        ? offerRows[0].created_at
-        : null;
-      const dbCreatedAtMs = dbCreatedAtRaw ? Date.parse(dbCreatedAtRaw) : NaN;
-      const authoritativeNowMs = Number.isFinite(dbCreatedAtMs)
-        ? dbCreatedAtMs
-        : preInsertNowMs;
-      const authoritativeNowIso = Number.isFinite(dbCreatedAtMs) && dbCreatedAtRaw
-        ? new Date(dbCreatedAtMs).toISOString()
-        : new Date(preInsertNowMs).toISOString();
-      const authoritativeDeadlineMs = departureAck
-        ? computeDepartureAckDeadlineMs({
-          nowMs: authoritativeNowMs,
-          countdownSeconds,
-        })
-        : authoritativeNowMs + countdownSeconds * 1000;
-      const expiresAt = new Date(authoritativeDeadlineMs).toISOString();
-
-      if (Math.abs(authoritativeDeadlineMs - initialDeadlineMs) >= 50) {
-        const syncedSnapshot = buildExclusiveActivationOfferSnapshot({
-          trip: trip as any,
-          confirmedDriverId,
-          netPence,
-          kind: decision.kind,
-          expiresAtIso: expiresAt,
-          departureAcknowledgement: departureAck,
-          ackNonce: departureAck ? ackNonce : null,
-        });
-        await supabase
+      if (!usedAtomicRpc) {
+        // Deploy-order fallback when 20261209170000 migration is not yet applied:
+        // align to Postgres created_at and fail closed if alignment UPDATE fails.
+        const { data: offerRows, error: offerErr } = await supabase
           .from("ride_offers")
-          .update({
-            offered_at: authoritativeNowIso,
-            expires_at: expiresAt,
-            offer_snapshot: syncedSnapshot,
+          .insert({
+            trip_id: trip.id,
+            driver_id: confirmedDriverId,
+            status: "pending",
+            offered_at: new Date(preInsertNowMs).toISOString(),
+            expires_at: initialExpiresAt,
+            offered_driver_net_pence: netPence,
+            is_urgent_dispatch: false,
+            is_stacked: eligibility.isStacked,
+            offer_snapshot: initialSnapshot,
           })
-          .eq("id", offerId)
-          .eq("status", "pending");
-      }
+          .select("id, created_at");
 
-      const armPatch = departureAck
-        ? buildDepartureAckArmPatch({
-          nowIso: authoritativeNowIso,
-          deadlineIso: expiresAt,
-          driverId: confirmedDriverId,
-          nonce: ackNonce,
-        })
-        : buildExclusiveActivationArmPatch({ nowIso: authoritativeNowIso });
+        if (offerErr || !offerRows?.length) {
+          // Offer insert blocked is infrastructure — never permanently exclude.
+          await input.releaseAndRebroadcast({
+            trip,
+            reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
+            now,
+            nowMs,
+            supabaseUrl,
+            supabaseServiceKey,
+            urgent: true,
+            maxFindDriverMinutes,
+            excludeDriverId: null,
+            offerPresented: false,
+          });
+          rescued++;
+          continue;
+        }
 
-      const { data: armedRows, error: armErr } = await supabase
-        .from("trips")
-        .update(armPatch)
-        .eq("id", trip.id)
-        .is("completed_at", null)
-        .not("status", "in", TERMINAL_TRIP_STATUS_POSTGREST_LIST)
-        .in("scheduled_status", ["scheduled", "driver_assigned", "scheduled_committed"])
-        .is("driver_id", null)
-        .select("id");
+        offerId = String(offerRows[0].id);
+        const dbCreatedAtRaw = typeof offerRows[0].created_at === "string"
+          ? offerRows[0].created_at
+          : null;
+        const dbCreatedAtMs = dbCreatedAtRaw ? Date.parse(dbCreatedAtRaw) : NaN;
+        const authoritativeNowMs = Number.isFinite(dbCreatedAtMs)
+          ? dbCreatedAtMs
+          : preInsertNowMs;
+        const authoritativeNowIso = Number.isFinite(dbCreatedAtMs) && dbCreatedAtRaw
+          ? new Date(dbCreatedAtMs).toISOString()
+          : new Date(preInsertNowMs).toISOString();
+        const authoritativeDeadlineMs = departureAck
+          ? computeDepartureAckDeadlineMs({
+            nowMs: authoritativeNowMs,
+            countdownSeconds,
+          })
+          : authoritativeNowMs + countdownSeconds * 1000;
+        expiresAt = new Date(authoritativeDeadlineMs).toISOString();
 
-      if (armErr || !armedRows?.length) {
-        // Explicit block reason — never silent (Bug #29). Next cron retries.
-        console.error("SCHEDULED_JIT_ARM_CAS_FAILED", {
-          trip_id: trip.id,
-          offer_id: offerId,
-          driver_id: confirmedDriverId,
-          arm_error: armErr?.message ?? null,
-          armed_rows: armedRows?.length ?? 0,
-          scheduled_status: trip.scheduled_status,
-          trip_status: trip.status,
-        });
-        await upsertScheduledJitOpsAlert(supabase, {
-          fingerprint: `scheduled_jit_arm_cas_failed:${trip.id}`,
-          title: "Scheduled JIT arm CAS failed — offer cancelled",
-          related_trip_id: trip.id,
-          severity: "critical",
-          description:
-            "JIT arm CAS matched zero rows; exclusive offer cancelled. Next cron retries.",
-          metadata: {
+        if (Math.abs(authoritativeDeadlineMs - initialDeadlineMs) >= 50) {
+          const syncedSnapshot = buildExclusiveActivationOfferSnapshot({
+            trip: trip as any,
+            confirmedDriverId,
+            netPence,
+            kind: decision.kind,
+            expiresAtIso: expiresAt,
+            departureAcknowledgement: departureAck,
+            ackNonce: departureAck ? ackNonce : null,
+          });
+          const { error: alignErr } = await supabase
+            .from("ride_offers")
+            .update({
+              offered_at: authoritativeNowIso,
+              expires_at: expiresAt,
+              offer_snapshot: syncedSnapshot,
+            })
+            .eq("id", offerId)
+            .eq("status", "pending");
+          if (alignErr) {
+            // Keep trips.scheduled_ack_deadline_at consistent with persisted offer
+            // rather than silently diverging on alignment UPDATE failure.
+            console.warn("[jit-activation] fallback timestamp alignment update failed", {
+              trip_id: trip.id,
+              offer_id: offerId,
+              error: alignErr.message,
+            });
+            expiresAt = initialExpiresAt;
+          }
+        }
+
+        const armPatch = departureAck
+          ? buildDepartureAckArmPatch({
+            nowIso: authoritativeNowIso,
+            deadlineIso: expiresAt,
+            driverId: confirmedDriverId,
+            nonce: ackNonce,
+          })
+          : buildExclusiveActivationArmPatch({ nowIso: authoritativeNowIso });
+
+        const { data: armedRows, error: armErr } = await supabase
+          .from("trips")
+          .update(armPatch)
+          .eq("id", trip.id)
+          .is("completed_at", null)
+          .not("status", "in", TERMINAL_TRIP_STATUS_POSTGREST_LIST)
+          .in("scheduled_status", ["scheduled", "driver_assigned", "scheduled_committed"])
+          .is("driver_id", null)
+          .select("id");
+
+        if (armErr || !armedRows?.length) {
+          // Explicit block reason — never silent (Bug #29). Next cron retries.
+          console.error("SCHEDULED_JIT_ARM_CAS_FAILED", {
+            trip_id: trip.id,
             offer_id: offerId,
-            confirmed_driver_id: confirmedDriverId,
-            arm_error: armErr?.message ?? "zero_rows",
+            driver_id: confirmedDriverId,
+            arm_error: armErr?.message ?? null,
+            armed_rows: armedRows?.length ?? 0,
             scheduled_status: trip.scheduled_status,
             trip_status: trip.status,
-            decision_action: decision.action,
-            deadline_iso: new Date(decision.deadlineMs).toISOString(),
-          },
-        });
-        await supabase
-          .from("ride_offers")
-          .update({ status: "cancelled", updated_at: now.toISOString() })
-          .eq("id", offerId);
-        continue;
+          });
+          await upsertScheduledJitOpsAlert(supabase, {
+            fingerprint: `scheduled_jit_arm_cas_failed:${trip.id}`,
+            title: "Scheduled JIT arm CAS failed — offer cancelled",
+            related_trip_id: trip.id,
+            severity: "critical",
+            description:
+              "JIT arm CAS matched zero rows; exclusive offer cancelled. Next cron retries.",
+            metadata: {
+              offer_id: offerId,
+              confirmed_driver_id: confirmedDriverId,
+              arm_error: armErr?.message ?? "zero_rows",
+              scheduled_status: trip.scheduled_status,
+              trip_status: trip.status,
+              decision_action: decision.action,
+              deadline_iso: new Date(decision.deadlineMs).toISOString(),
+            },
+          });
+          await supabase
+            .from("ride_offers")
+            .update({ status: "cancelled", updated_at: now.toISOString() })
+            .eq("id", offerId);
+          continue;
+        }
       }
 
       const logAction = departureAck

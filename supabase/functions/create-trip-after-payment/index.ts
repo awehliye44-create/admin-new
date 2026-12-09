@@ -415,11 +415,25 @@ serveWithEdgeTiming("create-trip-after-payment", corsHeaders, async (req, stages
       });
     }
 
-    const identityGate = await assertCustomerIdentityBookAllowed(
-      supabase,
-      user.id,
-      body.service_area_id,
-    );
+    // P0 booking latency optimisation: run independent read-only pre-flight gates
+    // concurrently instead of three serial Postgres/Edge round-trips while
+    // preserving exact fail-closed error precedence below.
+    const [identityGate, saFinancialResult, preloadedCustomerGateway] = await Promise.all([
+      assertCustomerIdentityBookAllowed(
+        supabase,
+        user.id,
+        body.service_area_id,
+      ),
+      supabase
+        .from("service_areas")
+        .select(
+          "id, financial_model, commission_wallet_enabled, customer_payment_policy, commission_wallet_currency, region_id",
+        )
+        .eq("id", body.service_area_id)
+        .maybeSingle(),
+      checkServiceAreaGateway(supabase, body.service_area_id, "customer"),
+    ]);
+
     if (!identityGate.ok) {
       log("Customer identity verification required", {
         userId: user.id,
@@ -436,13 +450,7 @@ serveWithEdgeTiming("create-trip-after-payment", corsHeaders, async (req, stages
       });
     }
 
-    const { data: saFinancialRow, error: saFinancialErr } = await supabase
-      .from("service_areas")
-      .select(
-        "id, financial_model, commission_wallet_enabled, customer_payment_policy, commission_wallet_currency, region_id",
-      )
-      .eq("id", body.service_area_id)
-      .maybeSingle();
+    const { data: saFinancialRow, error: saFinancialErr } = saFinancialResult;
     if (saFinancialErr) {
       return new Response(JSON.stringify({ error: saFinancialErr.message }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -492,7 +500,7 @@ serveWithEdgeTiming("create-trip-after-payment", corsHeaders, async (req, stages
 
     if (!skipPlatformPreauth) {
       const customerGatewayCheck = assertGatewayExecutable(
-        await checkServiceAreaGateway(supabase, body.service_area_id, "customer"),
+        preloadedCustomerGateway,
       );
       if (!customerGatewayCheck.ok) {
         return gatewayNotConfiguredResponse(customerGatewayCheck, corsHeaders);
