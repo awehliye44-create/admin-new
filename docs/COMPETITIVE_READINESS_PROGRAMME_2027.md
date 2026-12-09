@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-09 (12:42 UTC)
+**Last updated:** 2026-12-09 (13:15 UTC)
 
 Pointers:
 
@@ -91,13 +91,13 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 | ID | Gap (vs Uber/Bolt / ONECAB bar) | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
-| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION) + scheduled waiting guard (`>15 min` standby blocked) + immediate in-place standby→active upgrade + immediate one-shot publish; Phase D assessment only | A: OTA_PUBLISHED (12:42Z 2026-12-09: **2/6** Driver devices active on Phase A — 1 iOS `1.0.6(4)`, 1 Android `1.0.7(67)`; **0/3** Customer devices yet — cold-start-only; 0 trips since publish); B/C: standby safeguards hardened + local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
+| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION) + scheduled waiting guard (`45 min` lead matching JIT window) + native-verified in-place `setOptions` standby→active upgrade (iOS `EXLocationTaskConsumer` / Android `LocationTaskConsumer` — no duplicate session / no FGS stop) + immediate one-shot publish; Phase D assessment only | A: OTA_PUBLISHED (**2/6** Driver active on Phase A; **0/3** Customer yet — cold-start-only); B/C: standby safeguards hardened + local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
 | C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Privacy & Security controls | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or 2 km buffer outside 1127 m | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-BOOK-01 | Finding / assigned map reliability on Samsung (locks exist; keep regression) | P0 | Preserve samsung flash / book-sequence / pin-framing locks | PASS (locks); PHYSICAL_OPEN ongoing | — |
-| C-PAY-01 | Payment hold / capture clarity under fare change | P0 | Revolut incremental auth SSOT; no Stripe; Customer failure-unlock, same-screen payment-change, Google/Apple Pay & cancel-sheet locks verified PASS | CODE_READY (14d prod audit: **34/34** captures `FULLY_CAPTURED`, **8/8** increments `COVER_CONFIRMED`, 0 failure notices since Nov 29) | PHYSICAL_OPEN |
+| C-PAY-01 | Payment hold / capture clarity under fare change + Google Pay preauth bind reliability | P0 | Revolut incremental auth SSOT; no Stripe; Customer failure-unlock / same-screen payment-change / Google & Apple Pay / cancel-sheet locks PASS. **ACTIVE P0 FINDING (full 30d denominator):** 17 Google Pay sessions cancelled with `google_pay_attempt_bind_threw` (most recent **2026-12-08 04:48Z**, 2× consecutive attempts) + 7 `pending_payment` card sessions (last 2026-12-08 04:17Z) + 5 `ADDITIONAL_AUTHORISATION_FAILED_TERMINAL` & 2 `DECLINED` (Nov 20) — none surfaced in `payment_financial_operations` or `customer_payment_failure_notices` | IN_PROGRESS — **re-verify/redeploy `create-preauth-payment-intent` Google Pay attempt-bind path** (top P0 backend priority); 34/34 captures & 8/8 increments succeeded when preauth reached provider | PHYSICAL_OPEN |
 | C-NOTIF-01 | Heads-up / alert sound Admin remaps | P1 | Admin-authoritative channels | CODE_READY recent OTAs | PHYSICAL_OPEN |
-| C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Preserve cold-start activation; critical notice | POLICY_LOCKED | — |
+| C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Preserve cold-start-only lock (no `reloadAsync`); `OTA_CRITICAL=1` standard for critical P0 OTAs; non-blocking Customer `CustomerOtaPendingNoticeHost` + `otaPendingNoticePolicy` parity with Driver | CODE_READY (policy locked) | PHYSICAL_OPEN |
 
 ### 4.2 Driver
 
@@ -120,7 +120,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | ID | Gap | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
 | B-DISP-01 | Wave TTL vs search-window clarity | P1 | Keep separate contracts; document ops | DOCUMENTED | — |
-| B-JIT-01 | Scheduled exclusive activation presentation miss | P0 | Presentation ACK + ghost recovery; keep exclusions fair | CODE_READY / PHYSICAL_OPEN (prod audit since MK-261205-003: **4/4** exclusive scheduled activations accepted on 1st offer — 5.4 s–17.6 s driver response, 0 expiries, 0 instant fallbacks) | PHYSICAL_OPEN |
+| B-JIT-01 | Scheduled exclusive activation presentation miss | P0 | Presentation ACK + ghost recovery; keep exclusions fair; investigate 1.1–1.6 s pre-insert `expires_at` skew (`43.4–43.9 s` effective window vs approved `45 s` contract) without changing policy | CODE_READY / PHYSICAL_OPEN (4/4 post-MK-261205-003 exclusive activations accepted on 1st offer; `offer_created → ack_at` p50 **1.17 s**, max **1.64 s**, `n=4`; driver decision `5.4–17.6 s`; 0 expiries) | `ack_at` p50 1.17 s (n=4); card-paint/accept physical OPEN |
 | B-RT-01 | Ghost Realtime SUBSCRIBED | P0 | Never-delivered + push force repair | CODE Driver | PHYSICAL_OPEN |
 | B-PAY-01 | Capture / incremental auth edge cases | P0 | Revolut SSOT locks | CODE | PHYSICAL_OPEN |
 
