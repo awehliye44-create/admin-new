@@ -889,13 +889,6 @@ export async function runConfirmedJitActivationPass(input: {
           ),
         )
         : Math.max(1, Number(lockedDriverResponseMinutes ?? 3)) * 60;
-      const ackDeadlineMs = departureAck
-        ? computeDepartureAckDeadlineMs({
-          nowMs,
-          countdownSeconds,
-        })
-        : nowMs + countdownSeconds * 1000;
-      const expiresAt = new Date(ackDeadlineMs).toISOString();
       const ackNonce = crypto.randomUUID();
 
       let computedPreview: number | null = null;
@@ -939,6 +932,19 @@ export async function runConfirmedJitActivationPass(input: {
         continue;
       }
 
+      // Compute created_at, offered_at, and expires_at from the same
+      // authoritative insertion-time timestamp (after pre-insert RPCs finish)
+      // so exclusive scheduled offers receive the full approved 45-second window.
+      const insertNowMs = Math.max(nowMs, Date.now());
+      const insertNowIso = new Date(insertNowMs).toISOString();
+      const ackDeadlineMs = departureAck
+        ? computeDepartureAckDeadlineMs({
+          nowMs: insertNowMs,
+          countdownSeconds,
+        })
+        : insertNowMs + countdownSeconds * 1000;
+      const expiresAt = new Date(ackDeadlineMs).toISOString();
+
       const offerSnapshot = buildExclusiveActivationOfferSnapshot({
         trip: trip as any,
         confirmedDriverId,
@@ -955,7 +961,8 @@ export async function runConfirmedJitActivationPass(input: {
           trip_id: trip.id,
           driver_id: confirmedDriverId,
           status: "pending",
-          offered_at: now.toISOString(),
+          created_at: insertNowIso,
+          offered_at: insertNowIso,
           expires_at: expiresAt,
           offered_driver_net_pence: netPence,
           is_urgent_dispatch: false,
@@ -985,12 +992,12 @@ export async function runConfirmedJitActivationPass(input: {
       const offerId = String(offerRows[0].id);
       const armPatch = departureAck
         ? buildDepartureAckArmPatch({
-          nowIso: now.toISOString(),
+          nowIso: insertNowIso,
           deadlineIso: expiresAt,
           driverId: confirmedDriverId,
           nonce: ackNonce,
         })
-        : buildExclusiveActivationArmPatch({ nowIso: now.toISOString() });
+        : buildExclusiveActivationArmPatch({ nowIso: insertNowIso });
 
       const { data: armedRows, error: armErr } = await supabase
         .from("trips")
