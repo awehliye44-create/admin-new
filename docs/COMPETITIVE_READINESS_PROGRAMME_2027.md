@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-09 (14:55 UTC)
+**Last updated:** 2026-12-09 (15:15 UTC)
 
 Pointers:
 
@@ -91,13 +91,13 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 | ID | Gap (vs Uber/Bolt / ONECAB bar) | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
-| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION) + scheduled waiting guard (`45 min` lead matching JIT window) + native-verified in-place `setOptions` standby→active upgrade + immediate one-shot publish; Phase D assessment only | A: **LIVE ON GENUINE TRIP `MK-261209-001`** (Customer Android `1.0.9(67)` Phase A `01a257a1-bcaf-7b29-bb12-4d5d38ae137a`, Driver Android `1.0.7(67)` `01a25adf-7a87-74de-92d1-cd9972ef1443` — `CUSTOMER_LIVE_FIRST_PUBLISH_OK` → `CUSTOMER_MARKER_VISIBLE` in 4.4 s + 82 ms Realtime drop recovery; 4/6 Driver & 1 Customer active on Phase A+); B/C: local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | FG Phase A verified on MK-261209-001; locked-phone/suspended physical E2E remains **PHYSICAL_OPEN** — **not resolved** |
+| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published; **MK-261209-001 = `FOREGROUND_PRODUCTION_VERIFIED`** (Android Customer `1.0.9(67)` `01a257a1-…` → Driver `1.0.7(67)` `01a25adf-…`, `CUSTOMER_MARKER_VISIBLE`); **P0 Critical OTA (`OTA_CRITICAL=1`) published 2026-12-09** — Customer `cb4be33` (12 runtimes, e.g. iOS `1.0.8(35)` `01a25b51-1cb5-7c0f-a5a7-1babdbc48703`, Android `1.0.9(67)` `01a25b51-fd26-7f47-bf3f-c6017ffb3540`) + Driver `894aec22` (6 compat runtimes, incl. sub-second `SUBSCRIBED` reconcile + single-flight coalescing + 900 ms FG catch-up); Phase B/C native store submit gated | A: **FOREGROUND_PRODUCTION_VERIFIED** (`MK-261209-001`); P0 Critical OTAs LIVE (100% rollout, `OTA_CRITICAL=1`); B/C local native PASS | Foreground verified; locked-phone/suspended background continuation remains **PHYSICAL_OPEN** — **not resolved** |
 | C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Privacy & Security controls | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or 2 km buffer outside 1127 m | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-BOOK-01 | Finding / assigned map reliability on Samsung (locks exist; keep regression) | P0 | Preserve samsung flash / book-sequence / pin-framing locks | PASS (locks); PHYSICAL_OPEN ongoing | — |
 | C-PAY-01 | Payment hold / capture clarity under fare change + Google Pay preauth bind reliability | P0 | Revolut incremental auth SSOT; no Stripe; Customer failure-unlock / same-screen payment-change / Google & Apple Pay / cancel-sheet locks PASS. **Root cause confirmed for 17 `google_pay_attempt_bind_threw` sessions (up to `2026-12-08 04:48Z`):** pre-`90ac9478` dynamic import omission; `create-preauth-payment-intent` **v560** deployed `2026-12-08 19:14Z` and verified LIVE via `verify-google-pay-preauth-bundle.sh` (`GPAY_PREAUTH_BUNDLE_OK`), 0 recurrences since deploy. `MK-261209-001` card preauth + capture succeeded (`285 ms` capture RTT, `FULLY_CAPTURED`) | CODE_READY / LIVE_VERIFIED (v560); monitor first live Google Pay booking post-v560 | PHYSICAL_OPEN (live Google Pay post-v560) |
 | C-NOTIF-01 | Heads-up / alert sound Admin remaps | P1 | Admin-authoritative channels | CODE_READY recent OTAs | PHYSICAL_OPEN |
-| C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Preserve cold-start-only lock (no `reloadAsync`); `OTA_CRITICAL=1` standard for critical P0 OTAs; non-blocking Customer `CustomerOtaPendingNoticeHost` + `otaPendingNoticePolicy` parity with Driver | CODE_READY (policy locked) | PHYSICAL_OPEN |
+| C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Preserve cold-start-only lock (no `reloadAsync`); `OTA_CRITICAL=1` standard for critical P0 OTAs; non-blocking Customer `CustomerOtaPendingNoticeHost` + `otaPendingNoticePolicy` parity with Driver **published LIVE (`cb4be33`, 12 runtimes, `OTA_CRITICAL=1`)** | OTA_PUBLISHED (policy locked) | Adoption PHYSICAL_OPEN |
 
 ### 4.2 Driver
 
@@ -107,7 +107,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | D-OFF-02 | Accept stuck disabled on provisional / lock-screen | P0 | Card + lock-screen Accept gates | CODE `7392a6e` / cherry-pick | PHYSICAL_OPEN |
 | D-JOB-01 | Scheduled Jobs list flicker / multi refresh owners | P0 | Single soft-refresh SSOT | CODE on compat OTA | PHYSICAL_OPEN |
 | D-LOC-01 | Customer green marker missing (consume side) | P0 | Recovery + diagnostics + pulse (`8fcba36` / compat `bf648c0`) | OTA published (compat); adoption PHYSICAL_OPEN | PHYSICAL_OPEN — do not declare resolved |
-| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Geometry-aware Mapbox roundabout exit progression (large MK rotary arc >80 m kept until exit, clears cleanly on straight exit road, bounded by next manoeuvre for closely spaced roundabouts) + mount-generation-safe `safeSetCamera` (legitimate errors logged, not suppressed) + yellow nav branding preserved | CODE_READY (master) | PHYSICAL_OPEN |
+| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Geometry-aware Mapbox roundabout exit progression + mount-generation-safe `safeSetCamera` + zero-fade cancel sheet **published LIVE on Driver compat P0 OTA (`894aec22`, 6 runtimes, `OTA_CRITICAL=1`)**; yellow nav branding preserved | OTA_PUBLISHED (master `7b6e101` + compat `894aec22`) | PHYSICAL_OPEN |
 | D-MEM-01 | Long-session / cached CPU (worklets idle frame) | P0 | Worklets idle frame-loop lock — never soften | PASS (lock) | Endurance PHYSICAL_OPEN |
 | D-AUTH-01 | False sign-out / device replacement UX | P0 | Single-device session lock | POLICY_LOCKED | PHYSICAL_OPEN |
 | D-DOC-01 | Document gate spin / soft-blocker UX | P0 | Document gating lock | POLICY_LOCKED | — |
@@ -120,7 +120,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | ID | Gap | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
 | B-DISP-01 | Wave TTL vs search-window clarity | P1 | Keep separate contracts; document ops | DOCUMENTED | — |
-| B-JIT-01 | Scheduled exclusive activation presentation miss & full 45s countdown | P0 | Presentation ACK + ghost recovery; keep exclusions fair; **fixed 1.1–1.6 s pre-insert `expires_at` skew** in `runConfirmedJitActivationPass.ts` (`insertNowMs` stamped after pre-insert RPCs so `created_at`, `offered_at`, and `expires_at` yield exact `45.000 s` — deploy gated on approval) | CODE_READY (4/4 post-MK-261205-003 exclusive activations accepted on 1st offer; `offer_created → ack_at` p50 **1.17 s**, max **1.64 s**, `n=4`; 0 expiries; deploy pending approval) | `ack_at` p50 1.17 s (n=4); card-paint/accept physical OPEN |
+| B-JIT-01 | Scheduled exclusive activation presentation miss & full 45s countdown | P0 | Presentation ACK + ghost recovery; keep exclusions fair; **authoritative Postgres `created_at` 45 s countdown alignment (`24dfb7b6`) DEPLOYED LIVE in `scheduled-dispatch` v687** (2026-12-09) | DEPLOYED_LIVE (`scheduled-dispatch` v687); monitor next live exclusive activation | `ack_at` p50 1.17 s (n=4); post-v687 window & card-paint physical OPEN |
 | B-RT-01 | Ghost Realtime SUBSCRIBED | P0 | Never-delivered + push force repair | CODE Driver | PHYSICAL_OPEN |
 | B-PAY-01 | Capture / incremental auth edge cases | P0 | Revolut SSOT locks | CODE | PHYSICAL_OPEN |
 
