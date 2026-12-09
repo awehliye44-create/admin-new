@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-09 (12:42 UTC)
 
 Pointers:
 
@@ -91,11 +91,11 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 | ID | Gap (vs Uber/Bolt / ONECAB bar) | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
-| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION); Phase D assessment only | A: OTA_PUBLISHED (06:42Z 2026-12-09 check: 0 overnight trips, 0 Phase A activations yet due to cold-start-only OTA); B/C: standby FG-arm + reactive Pause fix + local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
+| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION) + scheduled waiting guard (`>15 min` standby blocked) + immediate in-place standby→active upgrade + immediate one-shot publish; Phase D assessment only | A: OTA_PUBLISHED (12:42Z 2026-12-09: **2/6** Driver devices active on Phase A — 1 iOS `1.0.6(4)`, 1 Android `1.0.7(67)`; **0/3** Customer devices yet — cold-start-only; 0 trips since publish); B/C: standby safeguards hardened + local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
 | C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Privacy & Security controls | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or 2 km buffer outside 1127 m | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-BOOK-01 | Finding / assigned map reliability on Samsung (locks exist; keep regression) | P0 | Preserve samsung flash / book-sequence / pin-framing locks | PASS (locks); PHYSICAL_OPEN ongoing | — |
-| C-PAY-01 | Payment hold / capture clarity under fare change | P0 | Revolut incremental auth SSOT; no Stripe | CODE ongoing backend | PHYSICAL_OPEN |
+| C-PAY-01 | Payment hold / capture clarity under fare change | P0 | Revolut incremental auth SSOT; no Stripe; Customer failure-unlock, same-screen payment-change, Google/Apple Pay & cancel-sheet locks verified PASS | CODE_READY (14d prod audit: **34/34** captures `FULLY_CAPTURED`, **8/8** increments `COVER_CONFIRMED`, 0 failure notices since Nov 29) | PHYSICAL_OPEN |
 | C-NOTIF-01 | Heads-up / alert sound Admin remaps | P1 | Admin-authoritative channels | CODE_READY recent OTAs | PHYSICAL_OPEN |
 | C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Preserve cold-start activation; critical notice | POLICY_LOCKED | — |
 
@@ -107,7 +107,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | D-OFF-02 | Accept stuck disabled on provisional / lock-screen | P0 | Card + lock-screen Accept gates | CODE `7392a6e` / cherry-pick | PHYSICAL_OPEN |
 | D-JOB-01 | Scheduled Jobs list flicker / multi refresh owners | P0 | Single soft-refresh SSOT | CODE on compat OTA | PHYSICAL_OPEN |
 | D-LOC-01 | Customer green marker missing (consume side) | P0 | Recovery + diagnostics + pulse (`8fcba36` / compat `bf648c0`) | OTA published (compat); adoption PHYSICAL_OPEN | PHYSICAL_OPEN — do not declare resolved |
-| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Full Mapbox roundabout step hold (no 80 m cap) + mount-generation-safe `safeSetCamera` + ViewTag telemetry counters on canonical Driver `master` | CODE_READY (master + compat) | PHYSICAL_OPEN |
+| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Geometry-aware Mapbox roundabout exit progression (large MK rotary arc >80 m kept until exit, clears cleanly on straight exit road, bounded by next manoeuvre for closely spaced roundabouts) + mount-generation-safe `safeSetCamera` (legitimate errors logged, not suppressed) + yellow nav branding preserved | CODE_READY (master) | PHYSICAL_OPEN |
 | D-MEM-01 | Long-session / cached CPU (worklets idle frame) | P0 | Worklets idle frame-loop lock — never soften | PASS (lock) | Endurance PHYSICAL_OPEN |
 | D-AUTH-01 | False sign-out / device replacement UX | P0 | Single-device session lock | POLICY_LOCKED | PHYSICAL_OPEN |
 | D-DOC-01 | Document gate spin / soft-blocker UX | P0 | Document gating lock | POLICY_LOCKED | — |
@@ -120,7 +120,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | ID | Gap | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
 | B-DISP-01 | Wave TTL vs search-window clarity | P1 | Keep separate contracts; document ops | DOCUMENTED | — |
-| B-JIT-01 | Scheduled exclusive activation presentation miss | P0 | Presentation ACK + ghost recovery; keep exclusions fair | IN_PROGRESS / PHYSICAL_OPEN | — |
+| B-JIT-01 | Scheduled exclusive activation presentation miss | P0 | Presentation ACK + ghost recovery; keep exclusions fair | CODE_READY / PHYSICAL_OPEN (prod audit since MK-261205-003: **4/4** exclusive scheduled activations accepted on 1st offer — 5.4 s–17.6 s driver response, 0 expiries, 0 instant fallbacks) | PHYSICAL_OPEN |
 | B-RT-01 | Ghost Realtime SUBSCRIBED | P0 | Never-delivered + push force repair | CODE Driver | PHYSICAL_OPEN |
 | B-PAY-01 | Capture / incremental auth edge cases | P0 | Revolut SSOT locks | CODE | PHYSICAL_OPEN |
 
