@@ -91,7 +91,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 | ID | Gap (vs Uber/Bolt / ONECAB bar) | Pri | Proposed repair | Impl status | Measured |
 |---|---|---|---|---|---|
-| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG / location FGS (no Always / ACCESS_BACKGROUND_LOCATION); Phase D assessment only | A: OTA_PUBLISHED; B/C: `d6deb8f` + local native **iOS sim PASS** / **Android storeDebug PASS** (FGS location present; ACCESS_BACKGROUND absent); store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
+| C-LOC-01 | Live pickup share unreliable when app backgrounded / locked (MK-261208-001/004) | P0 | Phase A FG recovery OTA published (Customer `fb3f22d`/`a4f3833`, Driver `bf648c0`); Phase B arm 2 km/ETA≤3 min + pause/privacy + open-app prompt; Phase C When-In-Use BG standby + location FGS (no Always / ACCESS_BACKGROUND_LOCATION); Phase D assessment only | A: OTA_PUBLISHED (06:42Z 2026-12-09 check: 0 overnight trips, 0 Phase A activations yet due to cold-start-only OTA); B/C: standby FG-arm + reactive Pause fix + local native **iOS sim PASS** / **Android storeDebug PASS**; store/OTA for B/C gated | Adoption PHYSICAL_OPEN; hardware E2E PHYSICAL_OPEN — **not resolved** |
 | C-LOC-02 | No Uber-like pause/settings control for “share with driver” | P1 | In-trip + Privacy & Security controls | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-LOC-03 | No proximity/ETA arm window (risk of long-approach publish / battery) | P1 | Arm ≤3 min ETA or 2 km buffer outside 1127 m | CODE committed (Phase B) | PHYSICAL_OPEN |
 | C-BOOK-01 | Finding / assigned map reliability on Samsung (locks exist; keep regression) | P0 | Preserve samsung flash / book-sequence / pin-framing locks | PASS (locks); PHYSICAL_OPEN ongoing | — |
@@ -107,7 +107,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | D-OFF-02 | Accept stuck disabled on provisional / lock-screen | P0 | Card + lock-screen Accept gates | CODE `7392a6e` / cherry-pick | PHYSICAL_OPEN |
 | D-JOB-01 | Scheduled Jobs list flicker / multi refresh owners | P0 | Single soft-refresh SSOT | CODE on compat OTA | PHYSICAL_OPEN |
 | D-LOC-01 | Customer green marker missing (consume side) | P0 | Recovery + diagnostics + pulse (`8fcba36` / compat `bf648c0`) | OTA published (compat); adoption PHYSICAL_OPEN | PHYSICAL_OPEN — do not declare resolved |
-| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Mapbox step hold + safe camera | Partially on aa2a9b7 / compat | PHYSICAL_OPEN |
+| D-NAV-01 | Roundabout hold / camera ViewTag safety | P1 | Full Mapbox roundabout step hold (no 80 m cap) + mount-generation-safe `safeSetCamera` + ViewTag telemetry counters on canonical Driver `master` | CODE_READY (master + compat) | PHYSICAL_OPEN |
 | D-MEM-01 | Long-session / cached CPU (worklets idle frame) | P0 | Worklets idle frame-loop lock — never soften | PASS (lock) | Endurance PHYSICAL_OPEN |
 | D-AUTH-01 | False sign-out / device replacement UX | P0 | Single-device session lock | POLICY_LOCKED | PHYSICAL_OPEN |
 | D-DOC-01 | Document gate spin / soft-blocker UX | P0 | Document gating lock | POLICY_LOCKED | — |
