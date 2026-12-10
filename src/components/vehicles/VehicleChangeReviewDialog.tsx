@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
-  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -161,12 +159,9 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
     <>
     <Dialog open={!!requestId} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Review Vehicle Change Request</DialogTitle>
-          <DialogDescription>
-            {driverLabel} wants to update their vehicle. Their current vehicle stays active until you approve.
-          </DialogDescription>
-        </DialogHeader>
+        <DialogTitle className="sr-only">
+          Vehicle change request from {driverLabel}
+        </DialogTitle>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-10">
