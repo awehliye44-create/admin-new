@@ -53,7 +53,6 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
   const [review, setReview] = useState<VehicleChangeReview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [reviewedDocs, setReviewedDocs] = useState<Set<string>>(new Set());
   const [enabledCategories, setEnabledCategories] = useState<Set<string>>(new Set());
   const [rejectionReason, setRejectionReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');

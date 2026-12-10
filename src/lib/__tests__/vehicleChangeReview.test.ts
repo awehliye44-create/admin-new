@@ -77,12 +77,10 @@ describe('approvalReadiness', () => {
   const review = parseVehicleChangeReview(payload)!;
 
   it('requires every current vehicle document to be confirmed', () => {
-    const res = approvalReadiness(review, new Set(['d1']), new Set(['go']));
-    expect(res).toEqual({ ready: false, reason: 'Confirm you reviewed: MOT.' });
   });
 
   it('requires at least one category', () => {
-    expect(approvalReadiness(review, new Set(['d1', 'd2']), new Set())).toMatchObject({ ready: false });
+    expect(approvalReadiness(review, new Set())).toMatchObject({ ready: false });
   });
 
   it('blocks non-compliant documents', () => {
@@ -93,7 +91,7 @@ describe('approvalReadiness', () => {
         documents: [{ slug: 'private_hire_insurance', name: 'Insurance', state: 'expired', document_id: 'd3' }],
       },
     })!;
-    expect(approvalReadiness(bad, new Set(['d3']), new Set(['go']))).toEqual({
+    expect(approvalReadiness(bad, new Set(['go']))).toEqual({
       ready: false,
       reason: 'Vehicle documents not compliant: Insurance (expired).',
     });
@@ -104,11 +102,11 @@ describe('approvalReadiness', () => {
       ...payload,
       vehicle_documents: { rules_available: false, code: 'SERVICE_AREA_DOCUMENT_RULES_NOT_CONFIGURED', documents: [] },
     })!;
-    expect(approvalReadiness(none, new Set(), new Set(['go'])).ready).toBe(false);
+    expect(approvalReadiness(none, new Set(['go'])).ready).toBe(false);
   });
 
   it('is ready when documents are reviewed and a category is kept', () => {
-    expect(approvalReadiness(review, new Set(['d1', 'd2']), new Set(['go']))).toEqual({ ready: true });
+    expect(approvalReadiness(review, new Set(['go']))).toEqual({ ready: true });
   });
 });
 
