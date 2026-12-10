@@ -1141,12 +1141,52 @@ export async function runConfirmedJitActivationPass(input: {
         if (rec.armed !== true || typeof rec.offer_id !== "string") {
           const casReason = typeof rec.reason === "string" ? rec.reason : "cas_not_matched";
           if (casReason === "already_armed") {
-            // Idempotent no-op for duplicate/concurrent cron sweeps: existing offer &
-            // notification remain authoritative; never emit duplicate offer or push.
+            // Idempotent recovery for duplicate/concurrent cron sweeps or lost HTTP
+            // responses after Postgres commit: never create a duplicate offer, but
+            // if the existing pending offer has no recorded presentation or push
+            // dispatch yet, trigger idempotent push recovery once.
+            const existingOfferId = typeof rec.offer_id === "string" ? rec.offer_id : null;
+            let pushRecovered = false;
+            if (existingOfferId) {
+              try {
+                const { data: existingOffer } = await supabase
+                  .from("ride_offers")
+                  .select("id, status, ack_at, delivered_at, delivery_trace")
+                  .eq("id", existingOfferId)
+                  .maybeSingle();
+                const trace =
+                  existingOffer?.delivery_trace &&
+                    typeof existingOffer.delivery_trace === "object" &&
+                    !Array.isArray(existingOffer.delivery_trace)
+                    ? existingOffer.delivery_trace as Record<string, unknown>
+                    : {};
+                const alreadyDispatched = Boolean(
+                  existingOffer?.ack_at ||
+                    existingOffer?.delivered_at ||
+                    trace.push_dispatched_at ||
+                    trace.push_sent_at ||
+                    trace.fcm_message_id,
+                );
+                if (existingOffer?.status === "pending" && !alreadyDispatched) {
+                  await supabase.rpc("ride_offer_dispatch_push_delivery", {
+                    p_offer_id: existingOfferId,
+                    p_force: false,
+                  });
+                  pushRecovered = true;
+                }
+              } catch (recoverErr) {
+                console.warn("SCHEDULED_JIT_ARM_ALREADY_ARMED_PUSH_RECOVER_ERR", {
+                  trip_id: trip.id,
+                  existing_offer_id: existingOfferId,
+                  error: recoverErr instanceof Error ? recoverErr.message : String(recoverErr),
+                });
+              }
+            }
             console.info("SCHEDULED_JIT_ARM_ALREADY_ARMED", {
               trip_id: trip.id,
-              existing_offer_id: typeof rec.offer_id === "string" ? rec.offer_id : null,
+              existing_offer_id: existingOfferId,
               driver_id: confirmedDriverId,
+              push_recovered: pushRecovered,
               atomic_rpc: true,
             });
             continue;

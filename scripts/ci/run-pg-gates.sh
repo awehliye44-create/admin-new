@@ -58,7 +58,8 @@ hard_missing_fn="$(psql "$DB_URL" -X -q -At -c "
     'public.offer_driver_net_split_for_trip(public.trips,integer,integer,integer,numeric,numeric)',
     'public.offer_global_offer_promotion_pence(public.trips)',
     'public.driver_cancel_before_start_rematch(uuid,uuid,text,text,jsonb)',
-    'public.release_scheduled_assignment_for_driver_cancel(uuid,uuid,text,text,boolean)']) x where to_regprocedure(x) is null")"
+    'public.release_scheduled_assignment_for_driver_cancel(uuid,uuid,text,text,boolean)',
+    'public.arm_scheduled_exclusive_activation(uuid,uuid,integer,integer,boolean,jsonb,boolean,uuid)']) x where to_regprocedure(x) is null")"
 [ -z "$hard_missing" ] || { echo "ERROR: schema missing tables: $hard_missing" >&2; exit 1; }
 [ -z "$hard_missing_fn" ] || { echo "ERROR: schema missing RPCs: $hard_missing_fn" >&2; exit 1; }
 echo "preflight OK"
@@ -192,6 +193,13 @@ if run "#108 payment_status capture regression" "$OUT/pay108.log" \
            D-reconcile-from-session E-refund-still-allowed F-anon-denied G-stage-d-untouched; do
     grep -qE "^PASS $s" "$OUT/pay108.log" || fail "pay108: missing PASS $s"
   done
+fi
+
+# --- 11. P0 arm_scheduled_exclusive_activation executable PostgreSQL regression -----------------
+if run "P0 arm_scheduled_exclusive_activation PG regression" "$OUT/arm_exclusive.log" \
+     psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/arm_scheduled_exclusive_activation_pg_regression.sql; then
+  grep -q 'ALL arm_scheduled_exclusive_activation_pg_regression CHECKS PASSED' "$OUT/arm_exclusive.log" \
+    || fail "arm_exclusive: success marker missing"
 fi
 
 echo

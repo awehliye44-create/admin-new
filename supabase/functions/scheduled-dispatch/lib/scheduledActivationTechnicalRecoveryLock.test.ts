@@ -1054,3 +1054,76 @@ Deno.test("P0-EXEC-11: transient RPC errors on assert_payment_gate or wallet eli
     "transient wallet eligibility RPC failure must NOT falsely exclude confirmed driver",
   );
 });
+
+Deno.test("P0-EXEC-12: already_armed recovers missing push notification after lost HTTP response without duplicating when already delivered", async () => {
+  // Case A: RPC committed in Postgres, HTTP response was lost on tick 1; tick 2 sees
+  // already_armed and existing pending offer has NO push_sent_at/ack_at → recovers push once.
+  const mockMissingPush = makeMockSupabase({
+    rpcHandlers: {
+      arm_scheduled_exclusive_activation: () => ({
+        data: { armed: false, reason: "already_armed", offer_id: OFFER_ID },
+        error: null,
+      }),
+      ride_offer_dispatch_push_delivery: () => ({ data: null, error: null }),
+    },
+  });
+  // Override ride_offers select to return a pending offer with no push dispatch trace
+  const origFromA = mockMissingPush.supabase.from;
+  mockMissingPush.supabase.from = (table: string) => {
+    if (table === "ride_offers") {
+      const b = origFromA(table);
+      b.maybeSingle = async () => ({
+        data: { id: OFFER_ID, status: "pending", ack_at: null, delivered_at: null, delivery_trace: {} },
+        error: null,
+      });
+      return b;
+    }
+    return origFromA(table);
+  };
+  const passA = makePassArgs({ supabase: mockMissingPush.supabase });
+  const resA = await runConfirmedJitActivationPass(passA.args);
+  assertEquals(resA.armed, 0);
+  assertEquals(resA.rescued, 0);
+  assertEquals(passA.rebroadcastCalls.length, 0);
+  assertEquals(
+    mockMissingPush.rpcCalls.filter((c) => c.fn === "ride_offer_dispatch_push_delivery").length,
+    1,
+    "must recover missing push notification when already_armed offer has no push trace",
+  );
+
+  // Case B: existing pending offer already has push_sent_at → MUST NOT duplicate push
+  const mockAlreadySent = makeMockSupabase({
+    rpcHandlers: {
+      arm_scheduled_exclusive_activation: () => ({
+        data: { armed: false, reason: "already_armed", offer_id: OFFER_ID },
+        error: null,
+      }),
+      ride_offer_dispatch_push_delivery: () => ({ data: null, error: null }),
+    },
+  });
+  const origFromB = mockAlreadySent.supabase.from;
+  mockAlreadySent.supabase.from = (table: string) => {
+    if (table === "ride_offers") {
+      const b = origFromB(table);
+      b.maybeSingle = async () => ({
+        data: {
+          id: OFFER_ID,
+          status: "pending",
+          ack_at: null,
+          delivered_at: null,
+          delivery_trace: { push_sent_at: "2026-12-10T14:18:10.500Z" },
+        },
+        error: null,
+      });
+      return b;
+    }
+    return origFromB(table);
+  };
+  const passB = makePassArgs({ supabase: mockAlreadySent.supabase });
+  await runConfirmedJitActivationPass(passB.args);
+  assertEquals(
+    mockAlreadySent.rpcCalls.filter((c) => c.fn === "ride_offer_dispatch_push_delivery").length,
+    0,
+    "must NOT duplicate push notification when already_armed offer already dispatched push",
+  );
+});
