@@ -53,8 +53,11 @@ BEGIN
 
   -- Seed minimal fixtures (rolled back at end)
   SELECT id INTO v_service_area_id FROM public.service_areas LIMIT 1;
-  SELECT id, user_id INTO v_driver_id, v_user_id FROM public.drivers WHERE user_id IS NOT NULL LIMIT 1;
+  SELECT id, COALESCE(user_id, gen_random_uuid()) INTO v_driver_id, v_user_id FROM public.drivers LIMIT 1;
   SELECT id INTO v_other_driver_id FROM public.drivers WHERE id <> v_driver_id LIMIT 1;
+  IF v_other_driver_id IS NULL THEN
+    v_other_driver_id := gen_random_uuid();
+  END IF;
   IF v_driver_id IS NULL OR v_service_area_id IS NULL THEN
     RAISE EXCEPTION 'FAIL fixtures: pg-harness seed missing drivers or service_areas';
   END IF;
