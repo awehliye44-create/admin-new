@@ -71,36 +71,36 @@ BEGIN
     id, passenger_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude,
     dropoff_latitude, dropoff_longitude, status, is_scheduled, dispatch_mode,
     scheduled_at, scheduled_status, confirmed_driver_id, service_area_id,
-    payment_method, estimated_fare
+    financial_model, payment_method, estimated_fare
   ) VALUES (
     gen_random_uuid(), v_user_id, 'CI PG Pickup 1', 'CI PG Dropoff 1', 52.0406, -0.7594,
     51.8747, -0.3683, 'searching', true, 'scheduled',
     now() + interval '30 minutes', 'scheduled_committed', v_driver_id, v_service_area_id,
-    'card', 45.00
+    'PLATFORM_COLLECTED', 'card', 45.00
   ) RETURNING id INTO v_trip1;
 
   INSERT INTO public.trips (
     id, passenger_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude,
     dropoff_latitude, dropoff_longitude, status, is_scheduled, dispatch_mode,
     scheduled_at, scheduled_status, confirmed_driver_id, service_area_id,
-    payment_method, estimated_fare
+    financial_model, payment_method, estimated_fare
   ) VALUES (
     gen_random_uuid(), v_user_id, 'CI PG Pickup 2', 'CI PG Dropoff 2', 52.0406, -0.7594,
     51.8747, -0.3683, 'searching', true, 'scheduled',
     now() + interval '4 hours', 'scheduled_committed', v_driver_id, v_service_area_id,
-    'card', 45.00
+    'PLATFORM_COLLECTED', 'card', 45.00
   ) RETURNING id INTO v_trip2;
 
   INSERT INTO public.trips (
     id, passenger_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude,
     dropoff_latitude, dropoff_longitude, status, is_scheduled, dispatch_mode,
     scheduled_at, scheduled_status, confirmed_driver_id, service_area_id,
-    payment_method, estimated_fare
+    financial_model, payment_method, estimated_fare
   ) VALUES (
     gen_random_uuid(), v_user_id, 'CI PG Pickup 3', 'CI PG Dropoff 3', 52.0406, -0.7594,
     51.8747, -0.3683, 'searching', true, 'scheduled',
     now() + interval '8 hours', 'scheduled_committed', v_driver_id, v_service_area_id,
-    'card', 45.00
+    'PLATFORM_COLLECTED', 'card', 45.00
   ) RETURNING id INTO v_trip3;
 
   -- 2) Normal departure-ack activation with explicit UUID nonce
