@@ -295,11 +295,28 @@ export async function markPaymentSessionReleased(
     );
   }
 
+  const { applyPaymentResolutionStatusToPatch } = await import(
+    "./paymentResolutionStatusSSOT.ts"
+  );
+  const resolvedReleasePatch = applyPaymentResolutionStatusToPatch(
+    { ...patch, status: "released" },
+    {
+      payment_resolution_status:
+        (session as { payment_resolution_status?: string | null } | null)
+          ?.payment_resolution_status ?? null,
+      status: (session as { status?: string | null } | null)?.status ?? null,
+      capture_confirmation_state:
+        (session as { capture_confirmation_state?: string | null } | null)
+          ?.capture_confirmation_state ?? null,
+    },
+  );
+  delete resolvedReleasePatch.status;
+
   await markPaymentSessionStatus(supabase, "released", {
     sessionId,
     clientActionId: args.clientActionId,
     providerOrderId: args.providerOrderId,
-  }, patch);
+  }, resolvedReleasePatch);
 }
 
 /**
@@ -686,7 +703,30 @@ export async function markPaymentSessionCaptured(
     } = args.resolutionFields as Record<string, unknown>;
     Object.assign(patch, resolutionSafe);
   }
-  await markPaymentSessionStatus(supabase, "captured", args, patch);
+  // Monotonic payment_resolution_status SSOT: provider-confirmed FULLY_CAPTURED
+  // (including after same-order Revolut incremental auth) MUST advance from
+  // ADDITIONAL_AUTHORISATION_PENDING → FINANCIAL_COMPLETION and never regress.
+  const { applyPaymentResolutionStatusToPatch } = await import(
+    "./paymentResolutionStatusSSOT.ts"
+  );
+  const resolvedPatch = applyPaymentResolutionStatusToPatch(
+    { ...patch, status: "captured" },
+    {
+      payment_resolution_status:
+        (session as { payment_resolution_status?: string | null } | null)
+          ?.payment_resolution_status ?? null,
+      status: (session as { status?: string | null } | null)?.status ?? null,
+      capture_confirmation_state:
+        (session as { capture_confirmation_state?: string | null } | null)
+          ?.capture_confirmation_state ?? null,
+    },
+    {
+      capturedConfirmedPence: confirmed,
+      payablePence: payableForClass,
+    },
+  );
+  delete resolvedPatch.status;
+  await markPaymentSessionStatus(supabase, "captured", args, resolvedPatch);
 
   // Settlement requires a planned receivable component (MK-260925-002 / MK-260925-003).
   // Capture of fare-only (receivable_component=0) must RELEASE reserved allocations,

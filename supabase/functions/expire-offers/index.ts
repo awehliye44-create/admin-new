@@ -404,6 +404,7 @@ Deno.serve(async (req) => {
     const { data: customerResponseExpired } = await supabase
       .from("ride_offers")
       .select("id, driver_id, trip_id, negotiation_status, customer_respond_by, responded_at")
+      .in("status", ["pending", "countered"])
       .eq("negotiation_status", "waiting_customer")
       .lt("customer_respond_by", nowIso);
 
@@ -460,6 +461,7 @@ Deno.serve(async (req) => {
     const { data: counterResponseExpired } = await supabase
       .from("ride_offers")
       .select("id, driver_id, trip_id, negotiation_status, customer_counter_fare, offer_snapshot, driver_respond_by")
+      .in("status", ["pending", "countered"])
       .eq("negotiation_status", "waiting_driver_final")
       .not("driver_respond_by", "is", null)
       .lt("driver_respond_by", nowIso);
@@ -467,6 +469,7 @@ Deno.serve(async (req) => {
     const { data: graceExpiredOffers } = await supabase
       .from("ride_offers")
       .select("id, driver_id, trip_id, negotiation_status, customer_counter_fare, offer_snapshot, grace_window_expires_at")
+      .in("status", ["pending", "countered"])
       .eq("negotiation_status", "declined_customer_awaiting_driver")
       .not("grace_window_expires_at", "is", null)
       .lt("grace_window_expires_at", nowIso);

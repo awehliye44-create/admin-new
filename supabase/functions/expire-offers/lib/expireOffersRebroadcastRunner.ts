@@ -103,10 +103,15 @@ export async function runExpireOffersRebroadcastBatch(
     const rebroadcastSource = rebroadcastSourceForTrigger(body.trigger_reason);
 
     try {
-      const allowed = await assertAllowed(deps.supabase, tripId, rebroadcastSource);
+      // Run policy gate and read-only trip context lookup concurrently (eliminates
+      // one serial Postgres RTT per rebroadcast trip while preserving fail-closed
+      // policy denial before invoking auto-dispatch).
+      const [allowed, tripContext] = await Promise.all([
+        assertAllowed(deps.supabase, tripId, rebroadcastSource),
+        deps.loadDispatchTripContext(deps.supabase, tripId),
+      ]);
       if (!allowed) return null;
 
-      const tripContext = await deps.loadDispatchTripContext(deps.supabase, tripId);
       const dispatchResult = await invoke({
         supabaseUrl: deps.supabaseUrl,
         serviceRoleKey: deps.serviceRoleKey,

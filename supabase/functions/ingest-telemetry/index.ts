@@ -406,6 +406,32 @@ const ALLOWED_METADATA_KEYS = new Set([
   "agreement_to_assigned_ms",
   "realtime_vs_fallback",
   "payment_cover_ms",
+  // Customer & Driver cancellation sheet spans (excluding human reading/decision time)
+  "open_tap_to_sheet_visible_ms",
+  "sheet_visible_to_reasons_ready_ms",
+  "reasons_ready_to_reason_selected_ms",
+  "reason_selected_to_confirm_feedback_ms",
+  "confirm_to_edge_start_ms",
+  "cancel_edge_rtt_ms",
+  "edge_end_to_dismissed_ms",
+  "dismissed_to_nav_ready_ms",
+  "open_to_dismissed_ms",
+  "open_to_failure_ms",
+  "cancel_technical_total_ms",
+  "cancel_submit_to_ack_ms",
+  "cancel_ack_to_next_screen_ms",
+  "cancel_sheet_surface",
+  "cancelled_by",
+  "trip_phase_at_cancel",
+  // B2 restore-active-trip soft-skip observability
+  "b2_cohort_enabled",
+  "b2_cohort_bucket",
+  "b2_rollout_percent",
+  "b2_skip_reason",
+  "b2_decision",
+  "consecutive_soft_skips",
+  "trip_realtime_age_ms",
+  "last_applied_age_ms",
 ]);
 
 interface TelemetryEvent {

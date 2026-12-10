@@ -1,5 +1,5 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
+import { serveWithEdgeTiming, type EdgeStageClock } from "../_shared/edgeFunctionTiming.ts";
 import {
   corsHeaders,
   checkRateLimit,
@@ -116,7 +116,7 @@ function mapTerminalDecisionToCancelFields(
   }
 }
 
-serve(async (req) => {
+serveWithEdgeTiming("cancel-trip", corsHeaders, async (req, stages?: EdgeStageClock) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -128,6 +128,7 @@ serve(async (req) => {
   try {
     // Require an authenticated caller (rider, driver, or admin)
     const authed = await requireUser(req);
+    stages?.mark("auth_end");
     if (authed instanceof Response) return authed;
     const callerUserId = authed.userId;
 
@@ -156,15 +157,45 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Fetch trip — assignment fee decisions use live driver_id / confirmed_driver_id only.
-    const { data: trip, error: tripErr } = await supabase
-      .from("trips")
-      .select(
-        "id, status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, corporate_account_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider"
-      )
-      .eq("id", trip_id)
-      .maybeSingle();
+    // Parallelise independent read-only trip + caller identity lookups
+    // (saves 3 serial Postgres RTTs on every cancellation while preserving
+    // identical #57 authority semantics and error precedence).
+    stages?.mark("preflight_reads_start");
+    const [tripRes, adminRoleRes, customerRes, driverRes] = await Promise.all([
+      supabase
+        .from("trips")
+        .select(
+          "id, status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, corporate_account_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider",
+        )
+        .eq("id", trip_id)
+        .maybeSingle(),
+      supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", callerUserId)
+        .in("role", ["admin", "super_admin"])
+        .maybeSingle(),
+      // Dual-role accounts (Customer + Driver) are valid. Prefer passenger
+      // ownership for claimed rider cancels; never use .single() which 406s on
+      // duplicates and would false-deny #57 rider authority.
+      supabase
+        .from("customers")
+        .select("id")
+        .eq("user_id", callerUserId)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("drivers")
+        .select("id")
+        .eq("user_id", callerUserId)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    stages?.mark("preflight_reads_end");
 
+    const { data: trip, error: tripErr } = tripRes;
     if (tripErr) {
       console.error("[cancel-trip] trip lookup failed", tripErr);
       return errorResponse(`Trip lookup failed: ${tripErr.message}`, 500);
@@ -176,37 +207,29 @@ serve(async (req) => {
     // #57 — verify authority BEFORE any fee / mutation / payment / notify.
     // Never fall through failed rider ownership to driver assignment.
     // Never trust body cancelled_by as proof of authority.
-    const { data: adminRole } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", callerUserId)
-      .in("role", ["admin", "super_admin"])
-      .maybeSingle();
+    const adminRole = adminRoleRes.data;
+    const customer = customerRes.data;
+    const driver = driverRes.data;
 
-    // Dual-role accounts (Customer + Driver) are valid. Prefer passenger
-    // ownership for claimed rider cancels; never use .single() which 406s on
-    // duplicates and would false-deny #57 rider authority.
-    const { data: customer } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("user_id", callerUserId)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    const { data: driver } = await supabase
-      .from("drivers")
-      .select("id")
-      .eq("user_id", callerUserId)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
+    // Fast-path: if direct passenger or assigned-driver ownership already
+    // satisfies claimedCancelledBy, skip staff/corporate admin page-gate queries
+    // (saves another 1-2 serial DB queries on normal rider/driver cancels).
+    const directPassengerMatch =
+      claimedCancelledBy === "rider"
+      && Boolean(customer?.id && trip.passenger_id && customer.id === trip.passenger_id);
+    const directDriverMatch =
+      claimedCancelledBy === "driver"
+      && Boolean(
+        driver?.id
+        && (driver.id === trip.driver_id || driver.id === trip.confirmed_driver_id),
+      );
 
     // #110 P6 H1 — corporate / staff trip managers (server-verified, never body role).
     let isCorporateMemberOfTrip = false;
     const corporateAccountId = typeof trip.corporate_account_id === "string"
       ? trip.corporate_account_id
       : null;
-    if (corporateAccountId) {
+    if (corporateAccountId && !directPassengerMatch && !directDriverMatch) {
       const [{ data: cu }, { data: cua }] = await Promise.all([
         supabase.from("corporate_users").select("id")
           .eq("user_id", callerUserId).eq("corporate_account_id", corporateAccountId).limit(1),
@@ -216,7 +239,7 @@ serve(async (req) => {
       isCorporateMemberOfTrip = (cu?.length ?? 0) > 0 || (cua?.length ?? 0) > 0;
     }
     let isStaffTripManager = false;
-    if (!adminRole) {
+    if (!adminRole && !directPassengerMatch && !directDriverMatch) {
       try {
         const { requireAnyPageAccess } = await import("../_shared/adminPaymentGate.ts");
         const staffGate = await requireAnyPageAccess(
@@ -228,6 +251,7 @@ serve(async (req) => {
         isStaffTripManager = false;
       }
     }
+    stages?.mark("authz_end");
 
     const authz = resolveCancelTripCallerAuthority({
       claimedCancelledBy,
