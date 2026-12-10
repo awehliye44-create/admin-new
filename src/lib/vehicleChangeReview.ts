@@ -167,7 +167,6 @@ export type ApprovalReadiness =
  */
 export function approvalReadiness(
   review: VehicleChangeReview,
-  reviewedDocumentIds: ReadonlySet<string>,
   enabledCategoryIds: ReadonlySet<string>,
 ): ApprovalReadiness {
   if (review.request.status !== 'pending') {
@@ -184,15 +183,6 @@ export function approvalReadiness(
     return {
       ready: false,
       reason: `Vehicle documents not compliant: ${notCompliant.map((d) => `${d.name} (${d.state})`).join(', ')}.`,
-    };
-  }
-  const unreviewed = review.documents.filter(
-    (d) => d.document_id && !reviewedDocumentIds.has(d.document_id),
-  );
-  if (unreviewed.length > 0) {
-    return {
-      ready: false,
-      reason: `Confirm you reviewed: ${unreviewed.map((d) => d.name).join(', ')}.`,
     };
   }
   if (enabledCategoryIds.size === 0) {

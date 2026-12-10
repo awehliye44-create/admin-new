@@ -71,7 +71,6 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
       setLoadError(error ? 'Could not load this request.' : vehicleChangeDecisionMessage(code));
     } else {
       setReview(parsed);
-      setReviewedDocs(new Set());
       setEnabledCategories(
         new Set(parsed.categories.filter((c) => c.enabled).map((c) => c.vehicle_type_id)),
       );
@@ -106,7 +105,7 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
     );
   }, [review]);
 
-  const readiness = review ? approvalReadiness(review, reviewedDocs, enabledCategories) : null;
+  const readiness = review ? approvalReadiness(review, enabledCategories) : null;
   const canApprove = readiness?.ready === true;
   const blockedReason = readiness && 'reason' in readiness ? readiness.reason : null;
 
@@ -134,7 +133,10 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
       p_decision: decision,
       p_rejection_reason: decision === 'reject' ? rejectionReason.trim() : undefined,
       p_admin_notes: adminNotes.trim() || undefined,
-      p_reviewed_document_ids: decision === 'approve' ? Array.from(reviewedDocs) : undefined,
+      p_reviewed_document_ids:
+        decision === 'approve'
+          ? review.documents.flatMap((d) => (d.state === 'approved' && d.document_id ? [d.document_id] : []))
+          : undefined,
       p_enabled_vehicle_type_ids: decision === 'approve' ? Array.from(enabledCategories) : undefined,
     });
     setSubmitting(null);
@@ -203,69 +205,6 @@ export function VehicleChangeReviewDialog({ requestId, driverLabel, onClose, onD
               </Alert>
             )}
 
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Vehicle documents</h3>
-              {identityChanged && pending && (
-                <p className="text-sm text-muted-foreground">
-                  The make, model or registration is changing. Only confirm a document if it covers the
-                  requested vehicle ({review.request.requested.licence_plate}). Otherwise reject and ask
-                  the driver to upload updated documents first.
-                </p>
-              )}
-              {!review.documentRulesAvailable ? (
-                <Alert variant="destructive">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>
-                    Document rules are not configured for this driver’s service area, so the request cannot be
-                    approved.
-                  </AlertDescription>
-                </Alert>
-              ) : review.documents.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No vehicle documents are required in this driver’s service area.
-                </p>
-              ) : (
-                <div className="divide-y rounded-lg border">
-                  {review.documents.map((doc) => {
-                    const canConfirm = pending && doc.state === 'approved' && !!doc.document_id;
-                    return (
-                      <div key={doc.slug} className="flex items-center gap-3 px-3 py-2">
-                        <Checkbox
-                          id={`doc-${doc.slug}`}
-                          disabled={!canConfirm}
-                          checked={!!doc.document_id && reviewedDocs.has(doc.document_id)}
-                          onCheckedChange={(v) =>
-                            doc.document_id &&
-                            setReviewedDocs((s) => toggle(s, doc.document_id as string, v === true))
-                          }
-                        />
-                        <div className="min-w-0 flex-1">
-                          <Label htmlFor={`doc-${doc.slug}`} className="font-medium">
-                            {doc.name}
-                          </Label>
-                          <div className="text-xs text-muted-foreground">
-                            {doc.expiry_date ? `Expires ${new Date(doc.expiry_date).toLocaleDateString()}` : 'No expiry'}
-                            {doc.expiring_soon && ' · expiring soon'}
-                          </div>
-                        </div>
-                        <Badge variant="secondary" className={DOC_STATE_STYLES[doc.state]}>
-                          {doc.state}
-                        </Badge>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!doc.file_url}
-                          onClick={() => void openDocument(doc)}
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                          <span className="ml-1">View</span>
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
 
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Eligible ride categories</h3>
