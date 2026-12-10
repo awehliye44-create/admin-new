@@ -349,9 +349,9 @@ async function releaseAndRebroadcast(
     maxFindDriverMinutes: args.maxFindDriverMinutes ?? 6,
     supabaseUrl: args.supabaseUrl,
     supabaseServiceKey: args.supabaseServiceKey,
-    excludeDriverId: args.excludeDriverId ??
-      args.trip.confirmed_driver_id ??
-      args.trip.driver_id,
+    excludeDriverId: args.excludeDriverId === undefined
+      ? (args.trip.confirmed_driver_id ?? args.trip.driver_id)
+      : args.excludeDriverId,
     offerPresented: args.offerPresented,
     expireOpenOffers: true,
   });

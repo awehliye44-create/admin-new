@@ -36,7 +36,105 @@ export const SCHEDULED_ACTIVATION_EXCLUSIVE_REASON = {
   activationPresentationMiss: "activation_presentation_miss",
   /** Phase 5: driver tapped Cancel Booking during departure ack. */
   departureAckCancelled: "departure_ack_cancelled_by_driver",
+  /** Bounded technical recovery window exhausted without arming — non-driver fault rescue. */
+  technicalFailureExhausted: "scheduled_activation_technical_failure_exhausted",
 } as const;
+
+/**
+ * Bounded operational recovery window for recoverable technical activation failures
+ * (DB error, RPC timeout, network failure, schema mismatch, transient backend error).
+ *
+ * Confirmed drivers MUST retain their scheduled assignment while recovery can still
+ * complete safely. Only when overdue exceeds the recovery window OR pickup is within
+ * the pickup rescue cutoff do we fall back to the authoritative rescue policy — always
+ * classified as non-driver fault with zero driver exclusion / ranking penalty.
+ */
+export const SCHEDULED_ACTIVATION_TECHNICAL_RECOVERY_WINDOW_MS = 180_000 as const;
+export const SCHEDULED_ACTIVATION_PICKUP_RESCUE_CUTOFF_MS = 180_000 as const;
+
+export type TechnicalActivationFailureDecision =
+  | {
+    action: "defer_retry_preserve_driver";
+    reason: string;
+    overdueMs: number;
+    timeToPickupMs: number | null;
+    excludeDriver: false;
+  }
+  | {
+    action: "exhausted_rescue_non_driver_fault";
+    reason: string;
+    overdueMs: number;
+    timeToPickupMs: number | null;
+    excludeDriver: false;
+    offerPresented: false;
+  };
+
+export function decideTechnicalActivationFailureAction(input: {
+  nowMs: number;
+  deadlineMs: number;
+  scheduledAtMs?: number | null;
+  technicalReason: string;
+  recoveryWindowMs?: number;
+  pickupRescueCutoffMs?: number;
+}): TechnicalActivationFailureDecision {
+  const recoveryWindowMs = Math.max(
+    15_000,
+    Math.floor(
+      input.recoveryWindowMs ?? SCHEDULED_ACTIVATION_TECHNICAL_RECOVERY_WINDOW_MS,
+    ),
+  );
+  const pickupRescueCutoffMs = Math.max(
+    60_000,
+    Math.floor(
+      input.pickupRescueCutoffMs ?? SCHEDULED_ACTIVATION_PICKUP_RESCUE_CUTOFF_MS,
+    ),
+  );
+  const overdueMs = Math.max(0, input.nowMs - input.deadlineMs);
+  const timeToPickupMs =
+    typeof input.scheduledAtMs === "number" && Number.isFinite(input.scheduledAtMs)
+      ? input.scheduledAtMs - input.nowMs
+      : null;
+
+  const recoveryWindowExhausted = overdueMs >= recoveryWindowMs;
+  const insidePickupRescueCutoff =
+    timeToPickupMs != null && timeToPickupMs <= pickupRescueCutoffMs;
+
+  if (recoveryWindowExhausted || insidePickupRescueCutoff) {
+    return {
+      action: "exhausted_rescue_non_driver_fault",
+      reason: input.technicalReason,
+      overdueMs,
+      timeToPickupMs,
+      excludeDriver: false,
+      offerPresented: false,
+    };
+  }
+
+  return {
+    action: "defer_retry_preserve_driver",
+    reason: input.technicalReason,
+    overdueMs,
+    timeToPickupMs,
+    excludeDriver: false,
+  };
+}
+
+/**
+ * True when an exclusive rescue reason represents a system/technical non-driver fault.
+ */
+export function isNonDriverFaultExclusiveRescueReason(reason: string): boolean {
+  const r = String(reason ?? "").trim();
+  return (
+    r === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass ||
+    r === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass ||
+    r === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.technicalFailureExhausted ||
+    r === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss ||
+    r.includes("activation_presentation_miss") ||
+    r.includes("technical_failure_exhausted") ||
+    r.includes("net_unavailable") ||
+    r.includes("insert_blocked")
+  );
+}
 
 /**
  * Hard-exclude only after a genuine driver opportunity or intentional decline.
@@ -49,14 +147,7 @@ export function shouldHardExcludeOnExclusiveRescue(input: {
   offerPresented: boolean;
 }): boolean {
   const reason = String(input.reason ?? "").trim();
-  if (
-    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass ||
-    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass ||
-    reason === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.activationPresentationMiss ||
-    reason.includes("activation_presentation_miss") ||
-    reason.includes("net_unavailable") ||
-    reason.includes("insert_blocked")
-  ) {
+  if (isNonDriverFaultExclusiveRescueReason(reason)) {
     return false;
   }
   if (

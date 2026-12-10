@@ -62,6 +62,7 @@ import { assertAirportPricingReady } from "../../_shared/scheduledMarketplaceHol
 import { evaluateConfirmedDriverExclusiveEligibility } from "../../_shared/scheduledActivationExclusiveRescue.ts";
 import {
   buildExclusiveActivationOfferSnapshot,
+  decideTechnicalActivationFailureAction,
   resolveActivationGrossPenceForPreview,
   resolveExclusiveActivationDriverNetPence,
   SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
@@ -812,13 +813,137 @@ export async function runConfirmedJitActivationPass(input: {
       continue;
     }
 
+    const scheduledAtMsRaw = Date.parse(trip.scheduled_at);
+    const scheduledAtMs = Number.isFinite(scheduledAtMsRaw) ? scheduledAtMsRaw : null;
+
+    const handleTechnicalActivationFailure = async (args: {
+      stage:
+        | "payment_gate_rpc"
+        | "eligibility_rpc"
+        | "net_preview"
+        | "atomic_rpc"
+        | "fallback_offer_insert";
+      rescueReason: string;
+      errorCode?: string | null;
+      errorMessage?: string | null;
+    }): Promise<"deferred" | "rescued"> => {
+      const recoveryDecision = decideTechnicalActivationFailureAction({
+        nowMs,
+        deadlineMs: decision.deadlineMs,
+        scheduledAtMs,
+        technicalReason: args.rescueReason,
+      });
+
+      if (recoveryDecision.action === "defer_retry_preserve_driver") {
+        console.error("SCHEDULED_JIT_ARM_TECHNICAL_RETRY", {
+          trip_id: trip.id,
+          driver_id: confirmedDriverId,
+          stage: args.stage,
+          error_code: args.errorCode ?? null,
+          error_message: args.errorMessage ?? null,
+          overdue_ms: recoveryDecision.overdueMs,
+          time_to_pickup_ms: recoveryDecision.timeToPickupMs,
+          confirmed_driver_retained: true,
+          non_driver_fault: true,
+        });
+        await upsertScheduledJitOpsAlert(supabase, {
+          fingerprint: `scheduled_jit_arm_technical_failure:${trip.id}`,
+          title: "Scheduled JIT activation technical failure — confirmed driver retained for retry",
+          related_trip_id: trip.id,
+          severity: "critical",
+          description:
+            "Technical error while arming confirmed driver activation. Driver assignment retained and next cron sweep will retry automatically.",
+          metadata: {
+            confirmed_driver_id: confirmedDriverId,
+            stage: args.stage,
+            error_code: args.errorCode ?? null,
+            error_message: args.errorMessage ?? null,
+            overdue_ms: recoveryDecision.overdueMs,
+            time_to_pickup_ms: recoveryDecision.timeToPickupMs,
+            non_driver_fault: true,
+            confirmed_driver_retained: true,
+          },
+        });
+        await input.logSnapshot({
+          tripId: trip.id,
+          action: "activation_technical_retry_deferred",
+          stage: args.stage,
+          driverId: confirmedDriverId,
+          metadata: {
+            error_code: args.errorCode ?? null,
+            error_message: args.errorMessage ?? null,
+            overdue_ms: recoveryDecision.overdueMs,
+            time_to_pickup_ms: recoveryDecision.timeToPickupMs,
+            non_driver_fault: true,
+            confirmed_driver_retained: true,
+          },
+        });
+        return "deferred";
+      }
+
+      console.error("SCHEDULED_JIT_ARM_TECHNICAL_RESCUE_EXHAUSTED", {
+        trip_id: trip.id,
+        driver_id: confirmedDriverId,
+        stage: args.stage,
+        rescue_reason: args.rescueReason,
+        error_code: args.errorCode ?? null,
+        error_message: args.errorMessage ?? null,
+        overdue_ms: recoveryDecision.overdueMs,
+        time_to_pickup_ms: recoveryDecision.timeToPickupMs,
+        non_driver_fault: true,
+        exclude_driver: false,
+      });
+      await upsertScheduledJitOpsAlert(supabase, {
+        fingerprint: `scheduled_jit_arm_technical_exhausted:${trip.id}`,
+        title: "Scheduled JIT activation technical recovery exhausted — non-driver-fault rescue",
+        related_trip_id: trip.id,
+        severity: "critical",
+        description:
+          "Bounded technical recovery window exhausted before activation could arm. Converted via authoritative rescue policy with non-driver-fault classification and zero driver exclusion.",
+        metadata: {
+          confirmed_driver_id: confirmedDriverId,
+          stage: args.stage,
+          rescue_reason: args.rescueReason,
+          error_code: args.errorCode ?? null,
+          error_message: args.errorMessage ?? null,
+          overdue_ms: recoveryDecision.overdueMs,
+          time_to_pickup_ms: recoveryDecision.timeToPickupMs,
+          non_driver_fault: true,
+          exclude_driver: false,
+        },
+      });
+      await input.releaseAndRebroadcast({
+        trip,
+        reason: args.rescueReason,
+        now,
+        nowMs,
+        supabaseUrl,
+        supabaseServiceKey,
+        urgent: true,
+        maxFindDriverMinutes,
+        excludeDriverId: null,
+        offerPresented: false,
+      });
+      rescued++;
+      return "rescued";
+    };
+
     // Shared gates before arm or activate
     try {
       await assertPaymentGate(supabase, trip.id);
     } catch (gateErr) {
-      const detail = gateErr instanceof PaymentGateError
-        ? gateErr.message
-        : String((gateErr as Error)?.message ?? gateErr);
+      if (!(gateErr instanceof PaymentGateError)) {
+        // Recoverable DB/RPC/network failure while checking payment gate —
+        // retain confirmed driver & retry rather than falsely marking unpaid.
+        await handleTechnicalActivationFailure({
+          stage: "payment_gate_rpc",
+          rescueReason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.technicalFailureExhausted,
+          errorCode: String((gateErr as { code?: string })?.code ?? "") || null,
+          errorMessage: gateErr instanceof Error ? gateErr.message : String(gateErr),
+        });
+        continue;
+      }
+      const detail = gateErr.message;
       console.warn("[jit-activation] payment gate blocked", { trip_id: trip.id, detail });
       await supabase
         .from("trips")
@@ -863,6 +988,17 @@ export async function runConfirmedJitActivationPass(input: {
       allowOfflineForDepartureAck: isDepartureAck || executionMode === "departure_ack",
     });
     if (!eligibility.eligible) {
+      if (eligibility.technicalError) {
+        // Transient DB/RPC failure during eligibility check — retain confirmed
+        // driver and retry within bounded window rather than falsely excluding them.
+        await handleTechnicalActivationFailure({
+          stage: "eligibility_rpc",
+          rescueReason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.technicalFailureExhausted,
+          errorCode: eligibility.errorCode ?? null,
+          errorMessage: eligibility.errorMessage ?? eligibility.reason,
+        });
+        continue;
+      }
       await input.releaseAndRebroadcast({
         trip,
         reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.ineligibleBypass,
@@ -892,21 +1028,33 @@ export async function runConfirmedJitActivationPass(input: {
       const ackNonce = crypto.randomUUID();
 
       let computedPreview: number | null = null;
+      let netPreviewErrCode: string | null = null;
+      let netPreviewErrMsg: string | null = null;
       const stampedNet = resolveExclusiveActivationDriverNetPence({ trip: trip as any });
       if (stampedNet == null) {
         const gross = resolveActivationGrossPenceForPreview(trip as any);
         if (gross != null && trip.service_area_id) {
-          const { data: preview } = await supabase.rpc(
-            "compute_driver_net_preview_from_gross",
-            {
-              p_gross_pence: gross,
-              p_driver_id: confirmedDriverId,
-              p_service_area_id: trip.service_area_id,
-              p_airport_charge_pence: Number(trip.airport_charge_pence ?? 0) || 0,
-            },
-          );
-          const n = Number(preview);
-          computedPreview = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+          try {
+            const { data: preview, error: previewErr } = await supabase.rpc(
+              "compute_driver_net_preview_from_gross",
+              {
+                p_gross_pence: gross,
+                p_driver_id: confirmedDriverId,
+                p_service_area_id: trip.service_area_id,
+                p_airport_charge_pence: Number(trip.airport_charge_pence ?? 0) || 0,
+              },
+            );
+            if (previewErr) {
+              netPreviewErrCode = String((previewErr as { code?: string })?.code ?? "") || null;
+              netPreviewErrMsg = String(previewErr.message ?? "net_preview_rpc_error");
+            } else {
+              const n = Number(preview);
+              computedPreview = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+            }
+          } catch (err) {
+            netPreviewErrCode = "RPC_THROW";
+            netPreviewErrMsg = err instanceof Error ? err.message : String(err);
+          }
         }
       }
       const netPence = resolveExclusiveActivationDriverNetPence({
@@ -914,21 +1062,14 @@ export async function runConfirmedJitActivationPass(input: {
         computedPreviewPence: computedPreview,
       });
       if (netPence == null || netPence <= 0) {
-        // Technical fare/net failure — convert for the customer but do NOT
-        // hard-exclude the pre-confirmed driver (MK-261205-003 class).
-        await input.releaseAndRebroadcast({
-          trip,
-          reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass,
-          now,
-          nowMs,
-          supabaseUrl,
-          supabaseServiceKey,
-          urgent: true,
-          maxFindDriverMinutes,
-          excludeDriverId: null,
-          offerPresented: false,
+        // Recoverable technical fare/net failure — retain confirmed driver within
+        // bounded recovery window; only rescue as non-driver fault once exhausted.
+        await handleTechnicalActivationFailure({
+          stage: "net_preview",
+          rescueReason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.netUnavailableBypass,
+          errorCode: netPreviewErrCode,
+          errorMessage: netPreviewErrMsg ?? "net_pence_unavailable",
         });
-        rescued++;
         continue;
       }
 
@@ -960,35 +1101,61 @@ export async function runConfirmedJitActivationPass(input: {
       let expiresAt = initialExpiresAt;
       let usedAtomicRpc = false;
 
-      const { data: atomicResult, error: atomicErr } = await supabase.rpc(
-        "arm_scheduled_exclusive_activation",
-        {
-          p_trip_id: trip.id,
-          p_driver_id: confirmedDriverId,
-          p_countdown_seconds: countdownSeconds,
-          p_offered_driver_net_pence: netPence,
-          p_is_stacked: eligibility.isStacked,
-          p_offer_snapshot: initialSnapshot,
-          p_departure_ack: departureAck,
-          p_ack_nonce: departureAck ? ackNonce : null,
-        },
-      );
+      let atomicResult: unknown = null;
+      let atomicErr: { code?: string; message?: string } | null = null;
+      try {
+        const rpcRes = await supabase.rpc(
+          "arm_scheduled_exclusive_activation",
+          {
+            p_trip_id: trip.id,
+            p_driver_id: confirmedDriverId,
+            p_countdown_seconds: countdownSeconds,
+            p_offered_driver_net_pence: netPence,
+            p_is_stacked: eligibility.isStacked,
+            p_offer_snapshot: initialSnapshot,
+            p_departure_ack: departureAck,
+            p_ack_nonce: departureAck ? ackNonce : null,
+          },
+        );
+        atomicResult = rpcRes.data;
+        atomicErr = rpcRes.error as { code?: string; message?: string } | null;
+      } catch (err) {
+        atomicErr = {
+          code: "RPC_THROW",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
 
+      const atomicErrCode = String(atomicErr?.code ?? "");
+      const atomicErrMsg = String(atomicErr?.message ?? "");
       const atomicRpcMissing =
         Boolean(atomicErr) &&
-        (String((atomicErr as { code?: string })?.code ?? "") === "42883" ||
-          String((atomicErr as { code?: string })?.code ?? "") === "PGRST202" ||
-          String(atomicErr?.message ?? "").includes("arm_scheduled_exclusive_activation"));
+        (atomicErrCode === "42883" ||
+          atomicErrCode === "PGRST202" ||
+          (atomicErrMsg.includes("arm_scheduled_exclusive_activation") &&
+            atomicErrMsg.toLowerCase().includes("could not find")));
 
       if (!atomicErr && atomicResult && typeof atomicResult === "object") {
         usedAtomicRpc = true;
         const rec = atomicResult as Record<string, unknown>;
         if (rec.armed !== true || typeof rec.offer_id !== "string") {
+          const casReason = typeof rec.reason === "string" ? rec.reason : "cas_not_matched";
+          if (casReason === "already_armed") {
+            // Idempotent no-op for duplicate/concurrent cron sweeps: existing offer &
+            // notification remain authoritative; never emit duplicate offer or push.
+            console.info("SCHEDULED_JIT_ARM_ALREADY_ARMED", {
+              trip_id: trip.id,
+              existing_offer_id: typeof rec.offer_id === "string" ? rec.offer_id : null,
+              driver_id: confirmedDriverId,
+              atomic_rpc: true,
+            });
+            continue;
+          }
           console.error("SCHEDULED_JIT_ARM_CAS_FAILED", {
             trip_id: trip.id,
             offer_id: null,
             driver_id: confirmedDriverId,
-            arm_error: typeof rec.reason === "string" ? rec.reason : "cas_not_matched",
+            arm_error: casReason,
             armed_rows: 0,
             scheduled_status: trip.scheduled_status,
             trip_status: trip.status,
@@ -1003,7 +1170,7 @@ export async function runConfirmedJitActivationPass(input: {
               "Atomic JIT arm CAS matched zero rows before offer insert. Next cron retries.",
             metadata: {
               confirmed_driver_id: confirmedDriverId,
-              arm_error: typeof rec.reason === "string" ? rec.reason : "cas_not_matched",
+              arm_error: casReason,
               scheduled_status: trip.scheduled_status,
               trip_status: trip.status,
               decision_action: decision.action,
@@ -1015,20 +1182,15 @@ export async function runConfirmedJitActivationPass(input: {
         offerId = rec.offer_id;
         expiresAt = typeof rec.expires_at === "string" ? rec.expires_at : initialExpiresAt;
       } else if (!atomicRpcMissing && atomicErr) {
-        // Atomic RPC failed with an infrastructure/guard error — convert without permanent exclude.
-        await input.releaseAndRebroadcast({
-          trip,
-          reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
-          now,
-          nowMs,
-          supabaseUrl,
-          supabaseServiceKey,
-          urgent: true,
-          maxFindDriverMinutes,
-          excludeDriverId: null,
-          offerPresented: false,
+        // Recoverable DB/RPC/network/schema failure — NEVER immediately strip
+        // confirmed_driver_id or rebroadcast. Retain assignment for automatic retry
+        // within the bounded operational window; only rescue (non-driver fault) if exhausted.
+        await handleTechnicalActivationFailure({
+          stage: "atomic_rpc",
+          rescueReason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
+          errorCode: atomicErrCode || null,
+          errorMessage: atomicErrMsg || "atomic_rpc_error",
         });
-        rescued++;
         continue;
       }
 
@@ -1051,20 +1213,14 @@ export async function runConfirmedJitActivationPass(input: {
           .select("id, created_at");
 
         if (offerErr || !offerRows?.length) {
-          // Offer insert blocked is infrastructure — never permanently exclude.
-          await input.releaseAndRebroadcast({
-            trip,
-            reason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
-            now,
-            nowMs,
-            supabaseUrl,
-            supabaseServiceKey,
-            urgent: true,
-            maxFindDriverMinutes,
-            excludeDriverId: null,
-            offerPresented: false,
+          // Recoverable infrastructure insert error — retain confirmed driver within
+          // bounded recovery window; only rescue as non-driver fault once exhausted.
+          await handleTechnicalActivationFailure({
+            stage: "fallback_offer_insert",
+            rescueReason: SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.insertBlockedBypass,
+            errorCode: String((offerErr as { code?: string })?.code ?? "") || null,
+            errorMessage: String(offerErr?.message ?? "fallback_offer_insert_empty"),
           });
-          rescued++;
           continue;
         }
 

@@ -9,6 +9,7 @@ import {
   EXCLUSIVE_RESCUE_SCHEDULED_STATUSES,
   SCHEDULED_ACTIVATION_EXCLUSIVE_REASON,
   isExclusiveActivationArmedStatus,
+  isNonDriverFaultExclusiveRescueReason,
   shouldHardExcludeOnExclusiveRescue,
 } from "./scheduledActivationExclusiveSSOT.ts";
 import { maxBroadcastSequences } from "./dispatch-settings.ts";
@@ -152,14 +153,17 @@ export async function rescueExclusiveActivationToNearby(
     return { ok: true, rescued: false, tripId, detail: `status_${sched || "empty"}` };
   }
 
-  const requestedExcludeId =
-    String(args.excludeDriverId ?? trip.confirmed_driver_id ?? "").trim() || null;
+  const requestedExcludeId = args.excludeDriverId === undefined
+    ? (String(trip.confirmed_driver_id ?? "").trim() || null)
+    : (String(args.excludeDriverId ?? "").trim() || null);
   // Technical presentation / arm failures must not hard-exclude (MK-261205-003).
   const offerPresented = args.offerPresented === true;
+  const reasonStr = String(args.reason ?? "");
+  const isNonDriverFault = isNonDriverFaultExclusiveRescueReason(reasonStr);
   const excludeDriverId =
     requestedExcludeId &&
       shouldHardExcludeOnExclusiveRescue({
-        reason: String(args.reason ?? ""),
+        reason: reasonStr,
         offerPresented,
       })
       ? requestedExcludeId
@@ -189,7 +193,9 @@ export async function rescueExclusiveActivationToNearby(
             delivery_trace: {
               ...prev,
               non_driver_fault: true,
-              reassigned_reason: "activation_presentation_miss",
+              reassigned_reason: isNonDriverFault && reasonStr
+                ? reasonStr
+                : "activation_presentation_miss",
               responded_at_suppressed: true,
               expired_via: "exclusive_rescue",
             },
@@ -224,7 +230,6 @@ export async function rescueExclusiveActivationToNearby(
     { max_dispatch_rounds: globalRounds?.max_dispatch_rounds },
     null,
   );
-  const reasonStr = String(args.reason ?? "");
   const ackResolution =
     reasonStr === SCHEDULED_ACTIVATION_EXCLUSIVE_REASON.acknowledgementTimeout ||
       reasonStr.includes("acknowledgement_timeout") ||
@@ -335,27 +340,61 @@ export async function evaluateConfirmedDriverExclusiveEligibility(
      */
     allowOfflineForDepartureAck?: boolean;
   },
-): Promise<{ eligible: boolean; reason: string; isStacked: boolean }> {
+): Promise<{
+  eligible: boolean;
+  reason: string;
+  isStacked: boolean;
+  technicalError?: boolean;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}> {
   const nowMs = args.nowMs ?? Date.now();
   const allowOnTrip = args.allowOnTrip !== false;
 
-  const { data: gds } = await supabase
+  const { data: gds, error: gdsErr } = await supabase
     .from("global_dispatch_settings")
     .select("presence_max_age_seconds")
     .eq("singleton", true)
     .maybeSingle();
+  if (gdsErr) {
+    return {
+      eligible: false,
+      reason: "technical_eligibility_check_failed",
+      isStacked: false,
+      technicalError: true,
+      errorCode: String((gdsErr as { code?: string })?.code ?? "") || null,
+      errorMessage: String(gdsErr.message ?? "global_dispatch_settings_error"),
+    };
+  }
   const presenceMaxAgeSeconds = Number(gds?.presence_max_age_seconds);
   if (!Number.isFinite(presenceMaxAgeSeconds) || presenceMaxAgeSeconds <= 0) {
-    return { eligible: false, reason: "presence_max_age_missing", isStacked: false };
+    return {
+      eligible: false,
+      reason: "presence_max_age_missing",
+      isStacked: false,
+      technicalError: true,
+      errorCode: "SETTINGS_MISSING",
+      errorMessage: "presence_max_age_seconds missing or invalid",
+    };
   }
 
-  const { data: driver } = await supabase
+  const { data: driver, error: driverErr } = await supabase
     .from("drivers")
     .select(
       "id, current_lat, current_lng, current_trip_id, is_online, driver_online_intent, approval_status, driver_status, documents_approved, last_gps_sample_at, speed",
     )
     .eq("id", args.driverId)
     .maybeSingle();
+  if (driverErr) {
+    return {
+      eligible: false,
+      reason: "technical_eligibility_check_failed",
+      isStacked: false,
+      technicalError: true,
+      errorCode: String((driverErr as { code?: string })?.code ?? "") || null,
+      errorMessage: String(driverErr.message ?? "drivers_read_error"),
+    };
+  }
   if (!driver) {
     return { eligible: false, reason: "driver_offline", isStacked: false };
   }
@@ -447,7 +486,17 @@ export async function evaluateConfirmedDriverExclusiveEligibility(
     "driver_passes_commission_wallet_dispatch_gate",
     { p_driver_id: args.driverId, p_trip_id: args.tripId },
   );
-  if (walletErr || walletOk !== true) {
+  if (walletErr) {
+    return {
+      eligible: false,
+      reason: "technical_eligibility_check_failed",
+      isStacked,
+      technicalError: true,
+      errorCode: String((walletErr as { code?: string })?.code ?? "") || null,
+      errorMessage: String(walletErr.message ?? "wallet_gate_rpc_error"),
+    };
+  }
+  if (walletOk !== true) {
     return { eligible: false, reason: "wallet_ineligible", isStacked };
   }
 
