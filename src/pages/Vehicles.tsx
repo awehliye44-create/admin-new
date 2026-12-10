@@ -23,7 +23,7 @@ import {
   type VehicleDocComplianceSummary,
   type VehicleChangeRequestRow,
 } from '@/lib/vehicleLifecycleAdmin';
-import { CarTaxiFront, Loader2, ArrowRight, AlertTriangle, Clock, Archive } from 'lucide-react';
+import { CarTaxiFront, Loader2, ArrowRight, Clock, Archive } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface Vehicle {
@@ -273,16 +273,7 @@ export default function Vehicles() {
         {/* Pending Vehicle Change Requests */}
         {pendingRequests.length > 0 && (
           <Card className="border-yellow-500/30 bg-yellow-500/5">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-yellow-600">
-                <AlertTriangle className="h-5 w-5" />
-                Pending Vehicle Change Requests
-                <Badge variant="secondary" className="bg-yellow-500/20 text-yellow-700">
-                  {pendingRequests.length}
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
+            <CardContent className="pt-6">
               <Table>
                 <TableHeader>
                   <TableRow>
