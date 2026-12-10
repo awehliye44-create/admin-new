@@ -33322,6 +33322,19 @@ export type Database = {
         Args: { _admin_notes?: string; _merchant_id: string }
         Returns: Json
       }
+      arm_scheduled_exclusive_activation: {
+        Args: {
+          p_ack_nonce?: string
+          p_countdown_seconds: number
+          p_departure_ack?: boolean
+          p_driver_id: string
+          p_is_stacked: boolean
+          p_offer_snapshot: Json
+          p_offered_driver_net_pence: number
+          p_trip_id: string
+        }
+        Returns: Json
+      }
       assert_credit_trip_earning_pending_contract: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -37268,6 +37281,16 @@ export type Database = {
       }
       ride_offer_build_send_notification_body: {
         Args: { p_offer_id: string }
+        Returns: Json
+      }
+      ride_offer_build_send_notification_body_from_records: {
+        Args: {
+          ro: Omit<
+            Database["public"]["Tables"]["ride_offers"]["Row"],
+            Database["public"]["Tables"]["ride_offers"]["ComputedFields"]
+          >
+          v_trip: Json
+        }
         Returns: Json
       }
       ride_offer_dispatch_push_delivery: {
