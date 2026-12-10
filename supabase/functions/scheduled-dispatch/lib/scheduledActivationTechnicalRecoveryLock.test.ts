@@ -510,6 +510,30 @@ Deno.test("P0-LOCK-01: forward migration fixes arm_scheduled_exclusive_activatio
       sql.includes("TO service_role;"),
     "migration must restrict execution to service_role",
   );
+
+  // Part 2 migration must align every UPDATE public.trips column 1:1 with production schema
+  const sqlPart2 = await Deno.readTextFile(
+    new URL(
+      "../../../migrations/20270310199000_fix_arm_scheduled_exclusive_activation_trip_columns.sql",
+      import.meta.url,
+    ),
+  );
+  assert(
+    sqlPart2.includes("scheduled_ack_armed_at = v_now") &&
+      sqlPart2.includes("scheduled_ack_acknowledged_at = NULL") &&
+      sqlPart2.includes("scheduled_ack_nonce = v_ack_nonce"),
+    "part 2 migration must stamp authoritative trips columns matching buildDepartureAckArmPatch",
+  );
+  // Ensure the SQL body (excluding comments) never writes to non-existent columns
+  const bodyOnly = sqlPart2
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+  assert(
+    !bodyOnly.includes("scheduled_activation_started_at") &&
+      !bodyOnly.includes("scheduled_ack_started_at"),
+    "SQL body must NEVER reference non-existent trips columns scheduled_activation_started_at or scheduled_ack_started_at",
+  );
 });
 
 Deno.test("P0-LOCK-02: releaseAndRebroadcast & rescueExclusiveActivationToNearby preserve explicit excludeDriverId: null", async () => {
