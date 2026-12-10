@@ -18,9 +18,18 @@ Deno.test("dispatch wave optimisation lock: computes immutable wave data ONCE an
   assert(MIGRATION_SRC.includes("current_setting('onecab.dispatch_wave_precomputed_trip', true) = NEW.trip_id::text"));
   assert(MIGRATION_SRC.includes("public.compute_ride_offer_preset_options(v_trip)"));
 
-  // 3. tr_ride_offer_delivery_trace skips redundant UPDATE ride_offers when trace_version pre-stamped,
-  //    but preserves record_booking_delivery('socket_sent')
-  assert(MIGRATION_SRC.includes("IF COALESCE(NEW.delivery_trace, '{}'::jsonb) ? 'trace_version' THEN"));
+  // 3. tr_ride_offer_delivery_trace skips redundant UPDATE ride_offers ONLY when
+  //    BOTH transaction-local GUC matches NEW.trip_id AND trace_version pre-stamped,
+  //    preventing external caller spoofing, and preserves record_booking_delivery('socket_sent')
+  assert(
+    MIGRATION_SRC.includes(
+      "IF current_setting('onecab.dispatch_wave_precomputed_trip', true) = NEW.trip_id::text\n     AND COALESCE(NEW.delivery_trace, '{}'::jsonb) ? 'trace_version' THEN",
+    ),
+  );
+  assert(
+    MIGRATION_SRC.includes("PERFORM set_config('onecab.dispatch_wave_precomputed_trip', '', true);"),
+    "commit_dispatch_wave must clear the tx-local GUC immediately after the loop and on exception",
+  );
   assert(MIGRATION_SRC.includes("'socket_sent'"));
 
   // 4. Push delivery preserves authoritative single-device resolution + transactional pg_net enqueue

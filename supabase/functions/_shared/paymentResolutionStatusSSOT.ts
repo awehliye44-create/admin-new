@@ -33,6 +33,13 @@ const PENDING_RESOLUTION_STATUSES = new Set<string>([
   "CAPTURE_PENDING",
 ]);
 
+const POST_SETTLEMENT_TRANSITIONS = new Set<string>([
+  "REFUNDED",
+  "REVERSED",
+  "DISPUTED",
+  "CHARGEBACK",
+]);
+
 function normUpper(value: unknown): string {
   return String(value ?? "").trim().toUpperCase();
 }
@@ -93,21 +100,49 @@ export function resolveAuthoritativePaymentResolutionStatus(
     || existingStatus === "refunded"
     || existingStatus === "reversed";
 
-  // 1. Monotonic guard: once financially complete, stale pending/recovery
+  // 1. Monotonic guard: once financially complete, stale pre-capture pending
   //    proposals from duplicate/delayed webhooks or retries MUST NOT regress.
-  if (
-    alreadyFinanciallyComplete
-    && (
+  //    Legitimate subsequent refunds, reversals, disputes, or newly confirmed
+  //    post-capture recovery obligations (explicit recoveryRequired + shortfall)
+  //    are NEVER suppressed.
+  if (alreadyFinanciallyComplete) {
+    if (
+      POST_SETTLEMENT_TRANSITIONS.has(proposedRes)
+      || nextStatus === "refunded"
+      || nextStatus === "reversed"
+      || nextProviderState === "REFUNDED"
+    ) {
+      return {
+        payment_resolution_status:
+          POST_SETTLEMENT_TRANSITIONS.has(proposedRes)
+            ? proposedRes
+            : "REFUNDED",
+        recovery_required: false,
+        regressed_blocked: false,
+      };
+    }
+    if (
+      proposedRes === "PAYMENT_RECOVERY_REQUIRED"
+      && input.recoveryRequired === true
+      && nextConf === "PARTIALLY_CAPTURED"
+    ) {
+      return {
+        payment_resolution_status: "PAYMENT_RECOVERY_REQUIRED",
+        recovery_required: true,
+        regressed_blocked: false,
+      };
+    }
+    if (
       !proposedRes
       || PENDING_RESOLUTION_STATUSES.has(proposedRes)
       || proposedRes === "PAYMENT_RECOVERY_REQUIRED"
-    )
-  ) {
-    return {
-      payment_resolution_status: "FINANCIAL_COMPLETION",
-      recovery_required: false,
-      regressed_blocked: Boolean(proposedRes && proposedRes !== "FINANCIAL_COMPLETION"),
-    };
+    ) {
+      return {
+        payment_resolution_status: "FINANCIAL_COMPLETION",
+        recovery_required: false,
+        regressed_blocked: Boolean(proposedRes && proposedRes !== "FINANCIAL_COMPLETION"),
+      };
+    }
   }
 
   // 2. Provider-confirmed full capture (including after same-order incremental auth)

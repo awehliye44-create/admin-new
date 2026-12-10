@@ -88,18 +88,26 @@ Deno.test("Full hold release (zero charge) transitions to FINANCIAL_COMPLETION a
   assertEquals(res.regressed_blocked, true);
 });
 
-Deno.test("Refund / reversal remains terminal FINANCIAL_COMPLETION and blocks pending regression", () => {
-  const res = resolveAuthoritativePaymentResolutionStatus({
+Deno.test("Refund / reversal / dispute after FINANCIAL_COMPLETION are never suppressed", () => {
+  const refunded = resolveAuthoritativePaymentResolutionStatus({
     existingResolutionStatus: "FINANCIAL_COMPLETION",
     existingStatus: "captured",
     nextStatus: "refunded",
     nextProviderState: "REFUNDED",
-    proposedResolutionStatus: "CAPTURE_PENDING",
+    proposedResolutionStatus: "REFUNDED",
   });
+  assertEquals(refunded.payment_resolution_status, "REFUNDED");
+  assertEquals(refunded.recovery_required, false);
+  assertEquals(refunded.regressed_blocked, false);
 
-  assertEquals(res.payment_resolution_status, "FINANCIAL_COMPLETION");
-  assertEquals(res.recovery_required, false);
-  assertEquals(res.regressed_blocked, true);
+  const disputed = resolveAuthoritativePaymentResolutionStatus({
+    existingResolutionStatus: "FINANCIAL_COMPLETION",
+    existingStatus: "captured",
+    nextStatus: "captured",
+    proposedResolutionStatus: "DISPUTED",
+  });
+  assertEquals(disputed.payment_resolution_status, "DISPUTED");
+  assertEquals(disputed.regressed_blocked, false);
 });
 
 Deno.test("Residual hold release after partial capture transitions to REMAINDER_RELEASED and blocks pending regression", () => {
@@ -151,9 +159,11 @@ Deno.test("Historical reconciliation migration lock: strictly scoped to provider
     ),
   );
   assert(sql.includes("payment_resolution_status = 'FINANCIAL_COMPLETION'"));
-  assert(sql.includes("status = 'captured'"));
-  assert(sql.includes("capture_confirmation_state = 'FULLY_CAPTURED'"));
-  assert(sql.includes("payment_resolution_status = 'ADDITIONAL_AUTHORISATION_PENDING'"));
+  assert(sql.includes("ps.status = 'captured'"));
+  assert(sql.includes("ps.capture_confirmation_state = 'FULLY_CAPTURED'"));
+  assert(sql.includes("ps.payment_resolution_status = 'ADDITIONAL_AUTHORISATION_PENDING'"));
+  assert(sql.includes("t.final_fare_pence"));
+  assert(sql.includes("public.customer_receivables"));
   assert(!/\bDELETE\b/i.test(sql));
   assert(!/wallet_ledger|payout|revolut/i.test(sql.replace(/--.*/g, "")));
 });

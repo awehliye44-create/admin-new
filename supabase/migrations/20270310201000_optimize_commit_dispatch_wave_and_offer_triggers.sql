@@ -597,7 +597,8 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF COALESCE(NEW.delivery_trace, '{}'::jsonb) ? 'trace_version' THEN
+  IF current_setting('onecab.dispatch_wave_precomputed_trip', true) = NEW.trip_id::text
+     AND COALESCE(NEW.delivery_trace, '{}'::jsonb) ? 'trace_version' THEN
     v_socket_stale := COALESCE((NEW.delivery_trace ->> 'socket_layer_stale_by_pong_rule')::boolean, true);
     PERFORM public.record_booking_delivery(
       NEW.trip_id,
@@ -831,233 +832,238 @@ BEGIN
     );
   END IF;
 
-  -- Signal to tr_stamp_offer_presets_fn inside this transaction that wave-level
-  -- presets, commission, airport, and net fields are already stamped authoritatively.
-  PERFORM set_config('onecab.dispatch_wave_precomputed_trip', p_trip_id::text, true);
+  -- Signal to tr_stamp_offer_presets_fn and tr_ride_offer_delivery_trace inside
+  -- this SECURITY DEFINER scope ONLY that wave-level presets and delivery_trace
+  -- were authoritatively pre-computed for p_trip_id. Reset immediately after the
+  -- loop (including on exception) so standalone/nested inserts never reuse it.
+  BEGIN
+    PERFORM set_config('onecab.dispatch_wave_precomputed_trip', p_trip_id::text, true);
 
-  UPDATE public.trips
-  SET
-    status = 'offered',
-    dispatch_status = 'broadcasting',
-    current_broadcast_round = v_new_round,
-    trip_version = v_new_version,
-    updated_at = v_now
-  WHERE id = p_trip_id;
+    UPDATE public.trips
+    SET
+      status = 'offered',
+      dispatch_status = 'broadcasting',
+      current_broadcast_round = v_new_round,
+      trip_version = v_new_version,
+      updated_at = v_now
+    WHERE id = p_trip_id;
 
-  FOR r IN
-    SELECT
-      (x->>'driver_id')::uuid AS driver_id,
-      coalesce((x->>'is_stacked')::boolean, false) AS is_stacked,
-      coalesce((x->>'expires_at')::timestamptz, v_now + (p_expires_in_seconds || ' seconds')::interval) AS expires_at,
-      (x->>'distance_meters')::integer AS distance_meters,
-      (x->>'offer_options')::jsonb AS offer_options,
-      (x->>'offer_snapshot')::jsonb AS offer_snapshot,
-      NULLIF((x->>'dispatch_wave')::integer, 0) AS dispatch_wave,
-      NULLIF((x->>'dispatch_round')::integer, 0) AS dispatch_round,
-      NULLIF((x->>'base_commission_percent')::numeric, NULL) AS base_commission_percent,
-      NULLIF((x->>'wave_commission_reduction_percent')::numeric, NULL) AS wave_commission_reduction_percent,
-      NULLIF((x->>'effective_commission_percent')::numeric, NULL) AS effective_commission_percent,
-      NULLIF((x->>'offered_driver_net_pence')::integer, NULL) AS offered_driver_net_pence,
-      NULLIF((x->>'broadcast_round')::integer, 0) AS broadcast_round,
-      (dp.driver_id IS NOT NULL) AS dp_found,
-      dp.last_heartbeat_at AS dp_last_heartbeat_at,
-      dp.last_location_at AS dp_last_location_at,
-      dp.last_socket_pong_at AS dp_last_socket_pong_at,
-      dp.socket_connected AS dp_socket_connected,
-      dp.last_realtime_seen_at AS dp_last_realtime_seen_at
-    FROM jsonb_array_elements(p_offers) AS x
-    LEFT JOIN public.driver_presence dp
-      ON dp.driver_id = (x->>'driver_id')::uuid
-  LOOP
-    IF EXISTS (
-      SELECT 1 FROM public.drivers
-      WHERE id = r.driver_id
-        AND public.driver_eligible_for_new_work_invitation(id)
-        AND (current_trip_id IS NULL OR r.is_stacked = true)
-    ) THEN
-      DECLARE
-        v_offer_id uuid;
-        v_insert_offer_options jsonb;
-        v_insert_offer_snapshot jsonb;
-        v_wave integer;
-        v_dround integer;
-        v_ins_base_pct numeric;
-        v_ins_red_pct numeric;
-        v_ins_eff_pct numeric;
-        v_ins_net_pence integer;
-        v_socket_stale boolean;
-        v_pre_trace jsonb;
-      BEGIN
-        v_insert_offer_options := r.offer_options;
-        v_insert_offer_snapshot := COALESCE(r.offer_snapshot, '{}'::jsonb) || v_passenger_rating;
-        v_wave := COALESCE(r.dispatch_wave, v_default_wave);
-        IF v_wave < 1 OR v_wave > 3 THEN
-          v_wave := 1;
-        END IF;
-        v_dround := COALESCE(
-          r.dispatch_round,
-          (FLOOR((v_new_round - 1)::numeric / 3) + 1)::integer
-        );
-
-        IF r.is_stacked THEN
-          v_ins_base_pct := r.base_commission_percent;
-          v_ins_red_pct := r.wave_commission_reduction_percent;
-          v_ins_eff_pct := r.effective_commission_percent;
-          v_ins_net_pence := r.offered_driver_net_pence;
-          v_insert_offer_options := NULL;
-          v_insert_offer_snapshot := (v_insert_offer_snapshot - 'preset_options' - 'presetFareOffers') || jsonb_build_object(
-            'preset_options', '[]'::jsonb,
-            'presets_enabled', false,
-            'countdown_auto_select', false,
-            'negotiationAllowed', false,
-            'negotiationDisabled', true,
-            'negotiationLocked', true
-          );
-        ELSIF v_wave = v_default_wave THEN
-          -- Identical wave as pre-computed once above: reuse authoritative wave
-          -- commission, airport, driver net, and annotated preset options!
-          v_ins_base_pct := v_wave_base_pct;
-          v_ins_red_pct := v_wave_reduction_pct;
-          v_ins_eff_pct := v_wave_effective_pct;
-          v_ins_net_pence := COALESCE(v_wave_net_pence, r.offered_driver_net_pence);
-
-          IF v_presets_enabled THEN
-            v_insert_offer_options := COALESCE(
-              CASE
-                WHEN v_insert_offer_options IS NOT NULL
-                 AND jsonb_typeof(v_insert_offer_options) = 'array'
-                 AND COALESCE(jsonb_array_length(v_insert_offer_options), 0) = 3
-                THEN v_insert_offer_options
-                ELSE v_preset_result->'offer_options'
-              END,
-              v_preset_result->'offer_options'
-            );
-            v_insert_offer_snapshot := v_insert_offer_snapshot
-              || jsonb_build_object(
-                'baseFarePence', v_base_pence,
-                'preset_options', v_annotated_preset_options,
-                'presets_enabled', true,
-                'countdown_auto_select', false,
-                'countdown_seconds', v_countdown,
-                'presetCountdownSeconds', v_countdown,
-                'negotiationAllowed', true
-              )
-              || v_wave_net_fields
-              || v_wave_airport_fields;
-          ELSIF COALESCE(v_base_pence, 0) > 0 THEN
-            v_insert_offer_options := NULL;
-            v_insert_offer_snapshot := (v_insert_offer_snapshot - 'preset_options' - 'presetFareOffers')
-              || jsonb_build_object(
-                'baseFarePence', v_base_pence,
-                'preset_options', '[]'::jsonb,
-                'presets_enabled', false,
-                'countdown_auto_select', false,
-                'preset_disabled_reason', v_disabled_reason
-              )
-              || v_wave_net_fields
-              || v_wave_airport_fields;
+    FOR r IN
+      SELECT
+        (x->>'driver_id')::uuid AS driver_id,
+        coalesce((x->>'is_stacked')::boolean, false) AS is_stacked,
+        coalesce((x->>'expires_at')::timestamptz, v_now + (p_expires_in_seconds || ' seconds')::interval) AS expires_at,
+        (x->>'distance_meters')::integer AS distance_meters,
+        (x->>'offer_options')::jsonb AS offer_options,
+        (x->>'offer_snapshot')::jsonb AS offer_snapshot,
+        NULLIF((x->>'dispatch_wave')::integer, 0) AS dispatch_wave,
+        NULLIF((x->>'dispatch_round')::integer, 0) AS dispatch_round,
+        NULLIF((x->>'base_commission_percent')::numeric, NULL) AS base_commission_percent,
+        NULLIF((x->>'wave_commission_reduction_percent')::numeric, NULL) AS wave_commission_reduction_percent,
+        NULLIF((x->>'effective_commission_percent')::numeric, NULL) AS effective_commission_percent,
+        NULLIF((x->>'offered_driver_net_pence')::integer, NULL) AS offered_driver_net_pence,
+        NULLIF((x->>'broadcast_round')::integer, 0) AS broadcast_round,
+        (dp.driver_id IS NOT NULL) AS dp_found,
+        dp.last_heartbeat_at AS dp_last_heartbeat_at,
+        dp.last_location_at AS dp_last_location_at,
+        dp.last_socket_pong_at AS dp_last_socket_pong_at,
+        dp.socket_connected AS dp_socket_connected,
+        dp.last_realtime_seen_at AS dp_last_realtime_seen_at
+      FROM jsonb_array_elements(p_offers) AS x
+      LEFT JOIN public.driver_presence dp
+        ON dp.driver_id = (x->>'driver_id')::uuid
+    LOOP
+      IF EXISTS (
+        SELECT 1 FROM public.drivers
+        WHERE id = r.driver_id
+          AND public.driver_eligible_for_new_work_invitation(id)
+          AND (current_trip_id IS NULL OR r.is_stacked = true)
+      ) THEN
+        DECLARE
+          v_offer_id uuid;
+          v_insert_offer_options jsonb;
+          v_insert_offer_snapshot jsonb;
+          v_wave integer;
+          v_dround integer;
+          v_ins_base_pct numeric;
+          v_ins_red_pct numeric;
+          v_ins_eff_pct numeric;
+          v_ins_net_pence integer;
+          v_socket_stale boolean;
+          v_pre_trace jsonb;
+        BEGIN
+          v_insert_offer_options := r.offer_options;
+          v_insert_offer_snapshot := COALESCE(r.offer_snapshot, '{}'::jsonb) || v_passenger_rating;
+          v_wave := COALESCE(r.dispatch_wave, v_default_wave);
+          IF v_wave < 1 OR v_wave > 3 THEN
+            v_wave := 1;
           END IF;
-        ELSE
-          -- Driver-specific wave override: leave airport_charge_state unstamped
-          -- so tr_stamp_offer_presets_fn computes that exact wave's commission/net.
-          v_ins_base_pct := r.base_commission_percent;
-          v_ins_red_pct := r.wave_commission_reduction_percent;
-          v_ins_eff_pct := r.effective_commission_percent;
-          v_ins_net_pence := r.offered_driver_net_pence;
-        END IF;
+          v_dround := COALESCE(
+            r.dispatch_round,
+            (FLOOR((v_new_round - 1)::numeric / 3) + 1)::integer
+          );
 
-        IF v_ins_red_pct IS NOT NULL THEN
-          v_max_reduction := GREATEST(v_max_reduction, v_ins_red_pct);
-        ELSIF r.wave_commission_reduction_percent IS NOT NULL THEN
-          v_max_reduction := GREATEST(v_max_reduction, r.wave_commission_reduction_percent);
-        END IF;
+          IF r.is_stacked THEN
+            v_ins_base_pct := r.base_commission_percent;
+            v_ins_red_pct := r.wave_commission_reduction_percent;
+            v_ins_eff_pct := r.effective_commission_percent;
+            v_ins_net_pence := r.offered_driver_net_pence;
+            v_insert_offer_options := NULL;
+            v_insert_offer_snapshot := (v_insert_offer_snapshot - 'preset_options' - 'presetFareOffers') || jsonb_build_object(
+              'preset_options', '[]'::jsonb,
+              'presets_enabled', false,
+              'countdown_auto_select', false,
+              'negotiationAllowed', false,
+              'negotiationDisabled', true,
+              'negotiationLocked', true
+            );
+          ELSIF v_wave = v_default_wave THEN
+            v_ins_base_pct := v_wave_base_pct;
+            v_ins_red_pct := v_wave_reduction_pct;
+            v_ins_eff_pct := v_wave_effective_pct;
+            v_ins_net_pence := COALESCE(v_wave_net_pence, r.offered_driver_net_pence);
 
-        v_socket_stale := (NOT r.dp_found)
-          OR r.dp_last_socket_pong_at IS NULL
-          OR r.dp_last_socket_pong_at < (v_now - INTERVAL '30 seconds');
+            IF v_presets_enabled THEN
+              v_insert_offer_options := COALESCE(
+                CASE
+                  WHEN v_insert_offer_options IS NOT NULL
+                   AND jsonb_typeof(v_insert_offer_options) = 'array'
+                   AND COALESCE(jsonb_array_length(v_insert_offer_options), 0) = 3
+                  THEN v_insert_offer_options
+                  ELSE v_preset_result->'offer_options'
+                END,
+                v_preset_result->'offer_options'
+              );
+              v_insert_offer_snapshot := v_insert_offer_snapshot
+                || jsonb_build_object(
+                  'baseFarePence', v_base_pence,
+                  'preset_options', v_annotated_preset_options,
+                  'presets_enabled', true,
+                  'countdown_auto_select', false,
+                  'countdown_seconds', v_countdown,
+                  'presetCountdownSeconds', v_countdown,
+                  'negotiationAllowed', true
+                )
+                || v_wave_net_fields
+                || v_wave_airport_fields;
+            ELSIF COALESCE(v_base_pence, 0) > 0 THEN
+              v_insert_offer_options := NULL;
+              v_insert_offer_snapshot := (v_insert_offer_snapshot - 'preset_options' - 'presetFareOffers')
+                || jsonb_build_object(
+                  'baseFarePence', v_base_pence,
+                  'preset_options', '[]'::jsonb,
+                  'presets_enabled', false,
+                  'countdown_auto_select', false,
+                  'preset_disabled_reason', v_disabled_reason
+                )
+                || v_wave_net_fields
+                || v_wave_airport_fields;
+            END IF;
+          ELSE
+            v_ins_base_pct := r.base_commission_percent;
+            v_ins_red_pct := r.wave_commission_reduction_percent;
+            v_ins_eff_pct := r.effective_commission_percent;
+            v_ins_net_pence := r.offered_driver_net_pence;
+          END IF;
 
-        v_pre_trace := jsonb_strip_nulls(jsonb_build_object(
-          'booking_id', p_trip_id::text,
-          'driver_id', r.driver_id::text,
-          'offered_at', v_now,
-          'realtime_fanout_at', v_now,
-          'driver_last_heartbeat_at', CASE WHEN r.dp_found THEN r.dp_last_heartbeat_at ELSE NULL END,
-          'driver_last_location_at', CASE WHEN r.dp_found THEN r.dp_last_location_at ELSE NULL END,
-          'driver_last_socket_pong_at', CASE WHEN r.dp_found THEN r.dp_last_socket_pong_at ELSE NULL END,
-          'socket_connected_flag', CASE WHEN r.dp_found THEN r.dp_socket_connected ELSE NULL END,
-          'socket_layer_stale_by_pong_rule', v_socket_stale,
-          'last_realtime_seen_at', CASE WHEN r.dp_found THEN r.dp_last_realtime_seen_at ELSE NULL END,
-          'trace_version', 1
-        ));
+          IF v_ins_red_pct IS NOT NULL THEN
+            v_max_reduction := GREATEST(v_max_reduction, v_ins_red_pct);
+          ELSIF r.wave_commission_reduction_percent IS NOT NULL THEN
+            v_max_reduction := GREATEST(v_max_reduction, r.wave_commission_reduction_percent);
+          END IF;
 
-        INSERT INTO public.ride_offers (
-          trip_id,
-          driver_id,
-          is_stacked,
-          expires_at,
-          broadcast_round,
-          dispatch_wave,
-          dispatch_round,
-          base_commission_percent,
-          wave_commission_reduction_percent,
-          effective_commission_percent,
-          offered_driver_net_pence,
-          status,
-          distance_meters,
-          offer_options,
-          offer_snapshot,
-          delivery_trace,
-          created_at,
-          updated_at
-        ) VALUES (
-          p_trip_id,
-          r.driver_id,
-          r.is_stacked,
-          r.expires_at,
-          COALESCE(r.broadcast_round, v_new_round),
-          v_wave,
-          v_dround,
-          v_ins_base_pct,
-          v_ins_red_pct,
-          v_ins_eff_pct,
-          v_ins_net_pence,
-          'pending',
-          r.distance_meters,
-          v_insert_offer_options,
-          v_insert_offer_snapshot,
-          v_pre_trace,
-          v_now,
-          v_now
-        )
-        RETURNING id INTO v_offer_id;
+          v_socket_stale := (NOT r.dp_found)
+            OR r.dp_last_socket_pong_at IS NULL
+            OR r.dp_last_socket_pong_at < (v_now - INTERVAL '30 seconds');
 
-        INSERT INTO public.dispatch_jobs (
-          offer_id,
-          driver_id,
-          trip_id,
-          status,
-          run_at,
-          payload
-        ) VALUES (
-          v_offer_id,
-          r.driver_id,
-          p_trip_id,
-          'pending',
-          v_now + interval '4 seconds',
-          jsonb_build_object('reminder_index', 1, 'platform_type', 'combined')
-        );
+          v_pre_trace := jsonb_strip_nulls(jsonb_build_object(
+            'booking_id', p_trip_id::text,
+            'driver_id', r.driver_id::text,
+            'offered_at', v_now,
+            'realtime_fanout_at', v_now,
+            'driver_last_heartbeat_at', CASE WHEN r.dp_found THEN r.dp_last_heartbeat_at ELSE NULL END,
+            'driver_last_location_at', CASE WHEN r.dp_found THEN r.dp_last_location_at ELSE NULL END,
+            'driver_last_socket_pong_at', CASE WHEN r.dp_found THEN r.dp_last_socket_pong_at ELSE NULL END,
+            'socket_connected_flag', CASE WHEN r.dp_found THEN r.dp_socket_connected ELSE NULL END,
+            'socket_layer_stale_by_pong_rule', v_socket_stale,
+            'last_realtime_seen_at', CASE WHEN r.dp_found THEN r.dp_last_realtime_seen_at ELSE NULL END,
+            'trace_version', 1
+          ));
 
-        v_inserted_offers := v_inserted_offers || jsonb_build_object(
-          'offer_id', v_offer_id,
-          'driver_id', r.driver_id,
-          'baseFarePence', COALESCE((v_insert_offer_snapshot->>'baseFarePence')::integer, null),
-          'presets_enabled', COALESCE((v_insert_offer_snapshot->>'presets_enabled')::boolean, false),
-          'effective_commission_percent', v_ins_eff_pct,
-          'offered_driver_net_pence', v_ins_net_pence
-        );
-      END;
-    END IF;
-  END LOOP;
+          INSERT INTO public.ride_offers (
+            trip_id,
+            driver_id,
+            is_stacked,
+            expires_at,
+            broadcast_round,
+            dispatch_wave,
+            dispatch_round,
+            base_commission_percent,
+            wave_commission_reduction_percent,
+            effective_commission_percent,
+            offered_driver_net_pence,
+            status,
+            distance_meters,
+            offer_options,
+            offer_snapshot,
+            delivery_trace,
+            created_at,
+            updated_at
+          ) VALUES (
+            p_trip_id,
+            r.driver_id,
+            r.is_stacked,
+            r.expires_at,
+            COALESCE(r.broadcast_round, v_new_round),
+            v_wave,
+            v_dround,
+            v_ins_base_pct,
+            v_ins_red_pct,
+            v_ins_eff_pct,
+            v_ins_net_pence,
+            'pending',
+            r.distance_meters,
+            v_insert_offer_options,
+            v_insert_offer_snapshot,
+            v_pre_trace,
+            v_now,
+            v_now
+          )
+          RETURNING id INTO v_offer_id;
+
+          INSERT INTO public.dispatch_jobs (
+            offer_id,
+            driver_id,
+            trip_id,
+            status,
+            run_at,
+            payload
+          ) VALUES (
+            v_offer_id,
+            r.driver_id,
+            p_trip_id,
+            'pending',
+            v_now + interval '4 seconds',
+            jsonb_build_object('reminder_index', 1, 'platform_type', 'combined')
+          );
+
+          v_inserted_offers := v_inserted_offers || jsonb_build_object(
+            'offer_id', v_offer_id,
+            'driver_id', r.driver_id,
+            'baseFarePence', COALESCE((v_insert_offer_snapshot->>'baseFarePence')::integer, null),
+            'presets_enabled', COALESCE((v_insert_offer_snapshot->>'presets_enabled')::boolean, false),
+            'effective_commission_percent', v_ins_eff_pct,
+            'offered_driver_net_pence', v_ins_net_pence
+          );
+        END;
+      END IF;
+    END LOOP;
+
+    PERFORM set_config('onecab.dispatch_wave_precomputed_trip', '', true);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('onecab.dispatch_wave_precomputed_trip', '', true);
+    RAISE;
+  END;
 
   UPDATE public.trips
   SET

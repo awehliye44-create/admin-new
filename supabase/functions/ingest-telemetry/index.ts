@@ -430,6 +430,7 @@ const ALLOWED_METADATA_KEYS = new Set([
   "cancel_sheet_surface",
   "cancelled_by",
   "trip_phase_at_cancel",
+  "telemetry_schema_version",
   // B2 restore-active-trip soft-skip observability
   "b2_cohort_enabled",
   "b2_cohort_bucket",
