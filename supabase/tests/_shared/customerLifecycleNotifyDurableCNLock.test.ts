@@ -23,10 +23,10 @@ import {
   approachingEventAlreadyClaimed,
   decideDriverApproachingEligibility,
   haversineMeters,
-} from "../../functions/_shared/customerApproachingNotifySSOT.ts";
+} from "../../functions/scheduled-dispatch/lib/customerApproachingNotifySSOT.ts";
 import {
   decideScheduledReminder15mEligibility,
-} from "../../functions/_shared/customerScheduledReminderSSOT.ts";
+} from "../../functions/scheduled-dispatch/lib/customerScheduledReminderSSOT.ts";
 
 const TRIP = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const DRIVER = "driver-1111-2222-3333-444444444444";

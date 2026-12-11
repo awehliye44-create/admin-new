@@ -567,11 +567,11 @@ function buildEmailHtml(args: {
   return `<!doctype html><html><body style="margin:0;background:#f5f6f8;font-family:Helvetica,Arial,sans-serif;color:#0d1730">
   <div style="max-width:560px;margin:24px auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e6e8ee">
     <div style="background:#0d1730;padding:20px 24px">
-      <div style="color:#c79e40;font-size:20px;font-weight:bold">${args.companyName}</div>
-      <div style="color:#ffffff;font-size:12px">Trip invoice ${args.invoiceNo}</div>
+      <div style="color:#c79e40;font-size:20px;font-weight:bold">${escapeInvoiceHtml(args.companyName)}</div>
+      <div style="color:#ffffff;font-size:12px">Trip invoice ${escapeInvoiceHtml(args.invoiceNo)}</div>
     </div>
     <div style="padding:24px">
-      <p style="margin:0 0 16px">Thank you for travelling with us. Your invoice for trip <strong>${args.tripRef}</strong> on ${args.date} is attached.</p>
+      <p style="margin:0 0 16px">Thank you for travelling with us. Your invoice for trip <strong>${escapeInvoiceHtml(args.tripRef)}</strong> on ${escapeInvoiceHtml(args.date)} is attached.</p>
       <table style="width:100%;font-size:14px;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#6b7280">Pickup</td><td style="padding:6px 0;text-align:right">${escapeInvoiceHtml(args.pickup)}</td></tr>
         <tr><td style="padding:6px 0;color:#6b7280">Drop-off</td><td style="padding:6px 0;text-align:right">${escapeInvoiceHtml(args.dropoff)}</td></tr>

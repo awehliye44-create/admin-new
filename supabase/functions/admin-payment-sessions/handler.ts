@@ -9,6 +9,7 @@ import {
   FINANCE_EXECUTION_PAGE_SLUGS,
   requireAdminOrStaff,
   requireFinanceExecutionAuth,
+  requirePageAccess,
   type GateError,
   type GateResult,
 } from "../_shared/adminPaymentGate.ts";
@@ -118,8 +119,15 @@ export type AdminPaymentSessionsHandlerDeps = {
   }) => Promise<Record<string, unknown>>;
 };
 
+/** Staff must hold Payment Sessions page access; any active staff profile is not enough. */
+async function requirePaymentSessionsAccess(req: Request): Promise<GateResult | GateError> {
+  const base = await requireAdminOrStaff(req);
+  if (!base.ok) return base;
+  return await requirePageAccess(base, FINANCE_EXECUTION_PAGE_SLUGS.PAYMENT_SESSIONS);
+}
+
 export const defaultAdminPaymentSessionsDeps: AdminPaymentSessionsHandlerDeps = {
-  requireAuth: requireAdminOrStaff,
+  requireAuth: requirePaymentSessionsAccess,
   listSessions: listAdminPaymentSessions,
   resolveScope: resolveServiceAreaFinancialScope,
   inspectProviderOrder: async ({ supabase, orderId }) => {

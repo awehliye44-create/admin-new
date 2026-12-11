@@ -13,7 +13,7 @@ import {
   deriveCompleteTripDurations,
   emitCriticalPathPerfLog,
   sanitizePerfFields,
-} from "../../functions/_shared/criticalPathPerfSSOT.ts";
+} from "../../functions/stop-workflow/lib/criticalPathPerfSSOT.ts";
 
 Deno.test("sanitizePerfFields strips tokens and coordinates", () => {
   const cleaned = sanitizePerfFields({
@@ -95,7 +95,7 @@ Deno.test("stop-workflow complete path marks tip persist + pending + PERF log", 
 
 Deno.test("criticalPathPerfSSOT lives in _shared and has no DB writes", async () => {
   const src = await Deno.readTextFile(
-    new URL("../../functions/_shared/criticalPathPerfSSOT.ts", import.meta.url),
+    new URL("../../functions/stop-workflow/lib/criticalPathPerfSSOT.ts", import.meta.url),
   );
   assertEquals(src.includes("from("), false);
   assertEquals(src.includes("opsLog"), false);

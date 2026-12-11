@@ -1,5 +1,5 @@
 /** Offline test/audit-only helpers; not part of Edge uploads. */
-import { decideTipWindowPersistPath } from "../../../functions/_shared/completeTripB4aSSOT.ts";
+import { decideTipWindowPersistPath } from "../../../functions/stop-workflow/lib/completeTripB4aSSOT.ts";
 
 
 /** Isolated OFF/ON model: count tip re-SELECT queries for identical RETURNING outcomes. */
@@ -27,4 +27,4 @@ export function measureCompleteTripB4aReselectWorkload(params: {
   return { reselect_queries, skip_reselect };
 }
 
-export * from "../../../functions/_shared/completeTripB4aSSOT.ts";
+export * from "../../../functions/stop-workflow/lib/completeTripB4aSSOT.ts";

@@ -3,7 +3,7 @@
  * If this fails, fix the code — never delete or soften the lock.
  */
 import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { resolveCancelTripCallerAuthority } from "../../functions/_shared/cancelTripCallerAuthSSOT.ts";
+import { resolveCancelTripCallerAuthority } from "../../functions/cancel-trip/lib/cancelTripCallerAuthSSOT.ts";
 
 const PASSENGER = "CU065";
 const DRIVER = "MK0007";

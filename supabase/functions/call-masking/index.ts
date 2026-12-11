@@ -616,16 +616,18 @@ Deno.serve(async (req) => {
 
     const authHeader = req.headers.get("Authorization");
     const serviceClient = createClient(supabaseUrl, supabaseServiceKey);
-    await expireDueSessions(serviceClient);
-    await expireStaleMaskingSessions(serviceClient);
-    if (msg91AuthKey) {
+    // Maintenance runs only after the caller is verified (webhook secret, service role or user JWT).
+    const runMaintenance = async () => {
+      await expireDueSessions(serviceClient);
+      await expireStaleMaskingSessions(serviceClient);
       await sweepOverdueActiveCallLogs(serviceClient, msg91AuthKey);
-    }
+    };
 
     if (body.action === "call-report") {
       if (!verifyWebhookSecret(req, body)) {
         return errorResponse("FORBIDDEN", "Invalid webhook secret", 403);
       }
+      await runMaintenance();
       return await handleCallReport(serviceClient, body);
     }
 
@@ -633,6 +635,7 @@ Deno.serve(async (req) => {
       if (!verifyWebhookSecret(req, body)) {
         return errorResponse("FORBIDDEN", "Invalid webhook secret", 403);
       }
+      await runMaintenance();
 
       const callerRaw = (body.source || body.caller_phone || body.number || "") as string;
       const virtualRaw = (body.callerId || body.caller_id || body.virtual_number || msg91CallerId || "") as string;
@@ -725,6 +728,7 @@ Deno.serve(async (req) => {
       if (!(await isServiceRoleRequest(req))) {
         return errorResponse("FORBIDDEN", "Force hangup requires service role", 403);
       }
+      await runMaintenance();
 
       let msg91Uuid = (body.msg91_uuid || body.request_id || body.uuid) as string | undefined;
       let callLogId = body.call_log_id as string | undefined;
@@ -811,6 +815,7 @@ Deno.serve(async (req) => {
       if (!(await isServiceRoleRequest(req))) {
         return errorResponse("FORBIDDEN", "Probe requires service role", 403);
       }
+      await runMaintenance();
 
       const initiator = (body.initiator_phone as string) || "+447491376424";
       const recipient = (body.recipient_phone as string) || "+447401885585";
@@ -862,6 +867,7 @@ Deno.serve(async (req) => {
       return errorResponse("UNAUTHORIZED", "Invalid token", 401);
     }
     const userId = user.id;
+    await runMaintenance();
 
     const action = body.action as string;
     const tripId = (body.trip_id || body.booking_id) as string;

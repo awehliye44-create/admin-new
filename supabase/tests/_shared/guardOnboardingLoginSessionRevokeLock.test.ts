@@ -7,7 +7,7 @@ import {
   decideOnboardingSessionRevoke,
   extractBearerAccessToken,
   FORBIDDEN_ONBOARDING_REVOKE_SCOPES,
-} from "../../functions/_shared/onboardingLoginSessionRevokeSSOT.ts";
+} from "../../functions/guard-onboarding-login/lib/onboardingLoginSessionRevokeSSOT.ts";
 
 async function readRel(rel: string): Promise<string> {
   return await Deno.readTextFile(new URL(`../../${rel}`, import.meta.url));

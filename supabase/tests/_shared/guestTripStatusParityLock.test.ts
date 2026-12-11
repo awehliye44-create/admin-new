@@ -29,10 +29,10 @@ Deno.test("#60B cancel-trip statically imports #57 SSOT (MK-261120-004)", async 
   const src = await Deno.readTextFile(`${ROOT}/cancel-trip/index.ts`);
   assertStringIncludes(
     src,
-    'import { resolveCancelTripCallerAuthority } from "../_shared/cancelTripCallerAuthSSOT.ts"',
+    'import { resolveCancelTripCallerAuthority } from "./lib/cancelTripCallerAuthSSOT.ts"',
   );
   assertEquals(src.includes("await import(\n      \"../_shared/cancelTripCallerAuthSSOT.ts\""), false);
-  assertEquals(src.includes('await import("../_shared/cancelTripCallerAuthSSOT.ts")'), false);
+  assertEquals(src.includes('await import("./lib/cancelTripCallerAuthSSOT.ts")'), false);
 });
 
 Deno.test("#60B guest-trip-realtime-session is booking-scoped (no anon location)", async () => {

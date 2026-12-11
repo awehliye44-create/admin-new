@@ -7,7 +7,7 @@ import { fromFileUrl } from "https://deno.land/std@0.224.0/path/from_file_url.ts
 import {
   evaluateFarFromLocationGate,
   FAR_FROM_LOCATION_WARNING_RADIUS_METERS,
-} from "../../functions/_shared/farFromLocationGate.ts";
+} from "../../functions/stop-workflow/lib/farFromLocationGate.ts";
 
 const ROOT = fromFileUrl(new URL("../../functions", import.meta.url));
 

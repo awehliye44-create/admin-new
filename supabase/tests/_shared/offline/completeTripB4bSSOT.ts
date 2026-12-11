@@ -27,4 +27,4 @@ export function measureCompleteTripB4bWorkload(params: {
   return { wall_ms: o + a, query_count: 2, parallel: false };
 }
 
-export * from "../../../functions/_shared/completeTripB4bSSOT.ts";
+export * from "../../../functions/stop-workflow/lib/completeTripB4bSSOT.ts";

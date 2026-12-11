@@ -474,6 +474,7 @@ export async function issueBookingPaymentQuote(
     .from("booking_payment_quotes")
     .select("*")
     .eq("client_action_id", clientActionId)
+    .eq("customer_id", customerId)
     .eq("state", "ISSUED")
     .maybeSingle();
 
@@ -501,6 +502,7 @@ export async function issueBookingPaymentQuote(
         updated_at: new Date().toISOString(),
       })
       .eq("id", row.id)
+      .eq("customer_id", customerId)
       .eq("state", "ISSUED");
   }
 

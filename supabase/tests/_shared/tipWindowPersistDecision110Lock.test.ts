@@ -10,7 +10,7 @@ import {
   buildTipWindowSettlementUpdate,
   isAuthoritativeTipWindowPersisted,
   normalizeTipWindowTimestamp,
-} from "../../functions/_shared/tipWindowPersistDecisionSSOT.ts";
+} from "../../functions/stop-workflow/lib/tipWindowPersistDecisionSSOT.ts";
 import { TIP_WINDOW_STATUS } from "../../functions/_shared/tipWindowConstants.ts";
 
 const OPENED = "2026-11-26T12:00:00.000Z";

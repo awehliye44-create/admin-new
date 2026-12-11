@@ -7,7 +7,7 @@
  * is missing or inconsistent.
  */
 
-import { TIP_WINDOW_STATUS } from "./tipWindowConstants.ts";
+import { TIP_WINDOW_STATUS } from "../../_shared/tipWindowConstants.ts";
 
 export type TipWindowPersistedRow = {
   tip_window_opened_at?: string | null;

@@ -5,7 +5,7 @@
  * No I/O. Never blocks completion.
  */
 
-import { deriveCompleteTripDurations } from "../../_shared/criticalPathPerfSSOT.ts";
+import { deriveCompleteTripDurations } from "./criticalPathPerfSSOT.ts";
 
 /** Lifecycle marks copied into complete_trip_stages_ms for stall RCA joins. */
 export const COMPLETE_TRIP_LIFECYCLE_ANCHORS = [

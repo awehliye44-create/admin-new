@@ -2,7 +2,7 @@ import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.t
 import {
   applyPaymentResolutionStatusToPatch,
   resolveAuthoritativePaymentResolutionStatus,
-} from "./paymentResolutionStatusSSOT.ts";
+} from "../../functions/_shared/paymentResolutionStatusSSOT.ts";
 
 Deno.test("MK-261210-001 scenario: incremental auth success + FULLY_CAPTURED advances ADDITIONAL_AUTHORISATION_PENDING -> FINANCIAL_COMPLETION", () => {
   const res = resolveAuthoritativePaymentResolutionStatus({

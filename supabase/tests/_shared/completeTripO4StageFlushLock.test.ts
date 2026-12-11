@@ -14,7 +14,7 @@ import {
   flushCompleteTripO4Stages,
   mergeCompleteTripLifecycleAnchors,
 } from "../../functions/stop-workflow/lib/completeTripO4StageFlush.ts";
-import { deriveCompleteTripDurations } from "../../functions/_shared/criticalPathPerfSSOT.ts";
+import { deriveCompleteTripDurations } from "../../functions/stop-workflow/lib/criticalPathPerfSSOT.ts";
 
 Deno.test("O4 flush merges lifecycle anchors without overwriting complete marks", () => {
   const merged = mergeCompleteTripLifecycleAnchors(

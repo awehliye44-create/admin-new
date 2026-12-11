@@ -62,5 +62,5 @@ Deno.serve(async (req) => {
   const ageMs = Date.now() - new Date(data.last_heartbeat_at).getTime();
   const available = ageMs < STALE_THRESHOLD_MS;
 
-  return json({ available, heartbeat_age_ms: ageMs });
+  return json({ available });
 });

@@ -4,7 +4,7 @@
  * Documents MK-261120-004 root cause and locks authorization shapes.
  */
 import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { resolveCancelTripCallerAuthority } from "../../functions/_shared/cancelTripCallerAuthSSOT.ts";
+import { resolveCancelTripCallerAuthority } from "../../functions/cancel-trip/lib/cancelTripCallerAuthSSOT.ts";
 import {
   createWhatsAppContinuationToken,
   verifyWhatsAppContinuationToken,

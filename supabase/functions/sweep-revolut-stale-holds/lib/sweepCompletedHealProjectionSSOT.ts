@@ -9,7 +9,7 @@
  */
 import {
   resolveAuthoritativePaymentResolutionStatus,
-} from "./paymentResolutionStatusSSOT.ts";
+} from "../../_shared/paymentResolutionStatusSSOT.ts";
 
 export interface SweepCompletedHealProjectionInput {
   /** Provider-confirmed captured amount in minor units (pence). Must be > 0. */

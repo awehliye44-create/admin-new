@@ -6,7 +6,7 @@ import {
   decideTipWindowPersistPath,
   measureCompleteTripB4aReselectWorkload,
 } from "./offline/completeTripB4aSSOT.ts";
-import { isAuthoritativeTipWindowPersisted } from "../../functions/_shared/tipWindowPersistDecisionSSOT.ts";
+import { isAuthoritativeTipWindowPersisted } from "../../functions/stop-workflow/lib/tipWindowPersistDecisionSSOT.ts";
 import { TIP_WINDOW_STATUS } from "../../functions/_shared/tipWindowConstants.ts";
 
 export type B4aSoakResult = {

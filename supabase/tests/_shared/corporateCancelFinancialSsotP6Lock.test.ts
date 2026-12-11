@@ -10,7 +10,7 @@ const corporate = await Deno.readTextFile(
   new URL("../../functions/cancel-corporate-trip/index.ts", import.meta.url),
 );
 const auth = await Deno.readTextFile(
-  new URL("../../functions/_shared/cancelTripCallerAuthSSOT.ts", import.meta.url),
+  new URL("../../functions/cancel-trip/lib/cancelTripCallerAuthSSOT.ts", import.meta.url),
 );
 const cancel = await Deno.readTextFile(
   new URL("../../functions/cancel-trip/index.ts", import.meta.url),

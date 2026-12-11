@@ -366,7 +366,7 @@ serve(async (req) => {
     const setupMs = Date.now() - requestStart;
     const norm = normalizeCoordinateBody(rawBody);
     if (!norm.ok) {
-      console.warn("Route calculation invalid coordinates:", JSON.stringify(rawBody));
+      console.warn("Route calculation invalid coordinates (request body withheld)");
       return new Response(JSON.stringify(norm.response), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

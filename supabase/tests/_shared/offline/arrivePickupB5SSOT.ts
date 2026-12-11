@@ -1,5 +1,5 @@
 /** Offline test/audit-only helpers; not part of Edge uploads. */
-import { shouldSkipPostWaitingTripSelect } from "../../../functions/_shared/arrivePickupB5SSOT.ts";
+import { shouldSkipPostWaitingTripSelect } from "../../../functions/stop-workflow/lib/arrivePickupB5SSOT.ts";
 
 
 /** Isolated OFF/ON: count confirm SELECTs for identical Arrive outcomes. */
@@ -28,4 +28,4 @@ export function measureArrivePickupB5Workload(params: {
   return { confirm_selects, skipped };
 }
 
-export * from "../../../functions/_shared/arrivePickupB5SSOT.ts";
+export * from "../../../functions/stop-workflow/lib/arrivePickupB5SSOT.ts";

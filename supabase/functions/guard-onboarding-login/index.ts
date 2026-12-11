@@ -11,7 +11,7 @@ import {
 import {
   decideOnboardingSessionRevoke,
   extractBearerAccessToken,
-} from "../_shared/onboardingLoginSessionRevokeSSOT.ts";
+} from "./lib/onboardingLoginSessionRevokeSSOT.ts";
 import { resolveAuthSessionIdFromClaims } from "../_shared/sessionAccessRoleSSOT.ts";
 import { getVerificationState } from "./lib/verificationState.ts";
 

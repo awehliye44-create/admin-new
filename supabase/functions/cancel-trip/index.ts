@@ -40,7 +40,7 @@ import { scheduleEdgeBackground } from "../_shared/scheduleEdgeBackground.ts";
 // #60B / MK-261120-004: STATIC import — dynamic import of this SSOT crashed
 // production cancel-trip (ERR_MODULE_NOT_FOUND → HTTP 500 ×4) when the module
 // was missing from the Edge bundle. Static import fails deploy if absent.
-import { resolveCancelTripCallerAuthority } from "../_shared/cancelTripCallerAuthSSOT.ts";
+import { resolveCancelTripCallerAuthority } from "./lib/cancelTripCallerAuthSSOT.ts";
 
 
 /**

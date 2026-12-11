@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildSweepCompletedHealPatch } from "./sweepCompletedHealProjectionSSOT.ts";
+import { buildSweepCompletedHealPatch } from "../../functions/sweep-revolut-stale-holds/lib/sweepCompletedHealProjectionSSOT.ts";
 
 const NOW = "2026-12-10T21:30:05.410Z";
 

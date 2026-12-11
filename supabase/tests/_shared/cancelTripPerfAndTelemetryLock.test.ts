@@ -1,10 +1,10 @@
 import { assert } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 const INGEST_SRC = await Deno.readTextFile(
-  new URL("../ingest-telemetry/index.ts", import.meta.url),
+  new URL("../../functions/ingest-telemetry/index.ts", import.meta.url),
 );
 const CANCEL_TRIP_SRC = await Deno.readTextFile(
-  new URL("../cancel-trip/index.ts", import.meta.url),
+  new URL("../../functions/cancel-trip/index.ts", import.meta.url),
 );
 
 Deno.test("ingest-telemetry allowlists all Customer & Driver cancellation sheet span keys", () => {

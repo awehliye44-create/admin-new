@@ -31,7 +31,7 @@ import { getRevolutMerchantConfig, retrieveRevolutOrder } from "../_shared/revol
 import { stampProviderCancelledPreauthSession } from "../_shared/stampProviderCancelledPreauthSSOT.ts";
 import { extractConfirmedCaptureAmountPence } from "../_shared/paymentHoldProviderTerminalPure.ts";
 import { transitionPaymentSession } from "../_shared/paymentSessionTransitionFacade.ts";
-import { buildSweepCompletedHealPatch } from "../_shared/sweepCompletedHealProjectionSSOT.ts";
+import { buildSweepCompletedHealPatch } from "./lib/sweepCompletedHealProjectionSSOT.ts";
 import { reclaimExpiredPaymentSessionFinancialLock } from "../_shared/paymentSessionFinancialLockSSOT.ts";
 import { reconcilePendingIncrementAuthorisationsFromProvider } from "../_shared/reconcilePendingIncrementAuthorisationSSOT.ts";
 import { sweepPlatformCollectedFinancialIntegrity } from "./lib/platformCollectedFinancialIntegrityRecoverySSOT.ts";

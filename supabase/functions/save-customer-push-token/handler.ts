@@ -167,6 +167,31 @@ export async function handleSaveCustomerPushToken(
       );
     }
 
+    // A token already registered to another account may only move here when
+    // that account's active device is this same physical device (re-login).
+    const { data: tokenOwner, error: ownerError } = await supabase
+      .from("customer_push_tokens")
+      .select("user_id")
+      .eq("token", body.token)
+      .maybeSingle();
+    if (ownerError) {
+      console.error("[save-customer-push-token] owner lookup failed", ownerError);
+      return json({ error: "Failed to save token" }, 500);
+    }
+    if (tokenOwner && tokenOwner.user_id && tokenOwner.user_id !== userId) {
+      const { data: ownerDevice } = await supabase
+        .from("customer_active_devices")
+        .select("device_id")
+        .eq("user_id", tokenOwner.user_id)
+        .maybeSingle();
+      if (!ownerDevice || ownerDevice.device_id !== deviceId) {
+        return json(
+          { error: "TOKEN_OWNED_BY_OTHER_ACCOUNT", message: "This notification token belongs to another account" },
+          409,
+        );
+      }
+    }
+
     const { error: upsertError } = await supabase
       .from("customer_push_tokens")
       .upsert(

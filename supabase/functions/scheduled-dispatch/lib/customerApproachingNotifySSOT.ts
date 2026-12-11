@@ -5,7 +5,7 @@
 import {
   CN2_APPROACHING_MAX_DISTANCE_METERS,
   CN2_APPROACHING_MAX_ETA_MINUTES,
-} from "./customerLifecycleNotifyDurableSSOT.ts";
+} from "../../_shared/customerLifecycleNotifyDurableSSOT.ts";
 
 const EN_ROUTE = new Set([
   "en_route_to_pickup",

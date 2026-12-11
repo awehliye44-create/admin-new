@@ -80,7 +80,7 @@ import {
   classifyPerfOutcome,
   deriveCompleteTripDurations,
   emitCriticalPathPerfLog,
-} from "../_shared/criticalPathPerfSSOT.ts";
+} from "./lib/criticalPathPerfSSOT.ts";
 import { invokeFinalizeTripCapture as invokeFinalizeTripCaptureWithRetry } from "../_shared/invokeFinalizeTripCapture.ts";
 import { finalizeTipWindowCaptureImmediate } from "../_shared/tipWindowImmediateFinalizeSSOT.ts";
 import { postTripEarningNetCanonical } from "../_shared/canonicalTypedWalletPostingSSOT.ts";
@@ -98,25 +98,25 @@ import {
 import {
   decideTipWindowPersistPath,
   isCompleteTripB4aEnabled,
-} from "../_shared/completeTripB4aSSOT.ts";
+} from "./lib/completeTripB4aSSOT.ts";
 import {
   isCompleteTripB4bEnabled,
   shouldParalleliseTipSetupReads,
-} from "../_shared/completeTripB4bSSOT.ts";
+} from "./lib/completeTripB4bSSOT.ts";
 import {
   isArrivePickupB5Enabled,
   shouldSkipPostWaitingTripSelect,
-} from "../_shared/arrivePickupB5SSOT.ts";
+} from "./lib/arrivePickupB5SSOT.ts";
 import {
   buildTipWindowSettlementUpdate,
   isAuthoritativeTipWindowPersisted,
   tipWindowReturningHasAllFields,
   type ExpectedOpenTipWindow,
-} from "../_shared/tipWindowPersistDecisionSSOT.ts";
+} from "./lib/tipWindowPersistDecisionSSOT.ts";
 import {
   evaluateFarFromLocationGate,
   type FarFromLocationKind,
-} from "../_shared/farFromLocationGate.ts";
+} from "./lib/farFromLocationGate.ts";
 import { invoiceTipPenceFromConfirmedCapture, isFareCapturedBlockingTipWindow } from "../_shared/tripPaymentFinalised.ts";
 import {
   isTipWindowProcessing,

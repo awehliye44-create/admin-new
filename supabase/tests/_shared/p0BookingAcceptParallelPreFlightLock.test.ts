@@ -2,7 +2,7 @@ import { assert } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 Deno.test("P0 booking latency: create-trip-after-payment runs independent pre-flight gates in Promise.all with preserved error precedence", async () => {
   const src = await Deno.readTextFile(
-    new URL("../create-trip-after-payment/index.ts", import.meta.url),
+    new URL("../../functions/create-trip-after-payment/index.ts", import.meta.url),
   );
 
   const parallelIdx = src.indexOf(
@@ -22,7 +22,7 @@ Deno.test("P0 booking latency: create-trip-after-payment runs independent pre-fl
 
 Deno.test("P0 driver accept latency: accept-offer folds holdTrip negotiation lookup into preRpcTasks Promise.all while keeping NEGOTIATION_HELD check first", async () => {
   const src = await Deno.readTextFile(
-    new URL("../accept-offer/index.ts", import.meta.url),
+    new URL("../../functions/accept-offer/index.ts", import.meta.url),
   );
 
   const preRpcStart = src.indexOf('perf.mark("pre_rpc_parallel_start")');

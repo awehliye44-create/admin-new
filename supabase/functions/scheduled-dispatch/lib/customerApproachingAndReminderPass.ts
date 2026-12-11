@@ -3,7 +3,7 @@
  * Reuses existing GPS / route-cache ETA — never calls Mapbox/Google.
  */
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
-import { decideDriverApproachingEligibility } from "../../_shared/customerApproachingNotifySSOT.ts";
+import { decideDriverApproachingEligibility } from "./customerApproachingNotifySSOT.ts";
 import {
   deliverCustomerLifecycleNotify,
   persistCustomerLifecycleNotifyIntent,
@@ -12,7 +12,7 @@ import {
   driverApproachingCopy,
   scheduledReminder15mCopy,
 } from "../../_shared/customerLifecycleNotifyDurableSSOT.ts";
-import { decideScheduledReminder15mEligibility } from "../../_shared/customerScheduledReminderSSOT.ts";
+import { decideScheduledReminder15mEligibility } from "./customerScheduledReminderSSOT.ts";
 import {
   peekTripRouteCacheLeg,
   resolveAuthoritativeLiveTripEta,
