@@ -265,13 +265,21 @@ export function DriverStandardsPanelContent({
           title="Pickup reliability"
           value={formatRate(data.pickup_reliability_rate)}
           quality={metricQualityLabel('pickup', data.pickup_reliability_rate)}
-          subtext={`Prompt pickup starts ${data.pickup_reliable_trips} / ${data.accepted_trips}`}
+          subtext={
+            data.pickup_reliability_rate != null
+              ? `Prompt starts ${data.pickup_reliable_trips} / ${data.pickup_reliability_measured_trips ?? data.accepted_trips} (${data.pickup_reliability_measured_trips ?? data.accepted_trips} of ${data.accepted_trips} trips timed)`
+              : `Timing data on ${data.pickup_reliability_measured_trips ?? 0} of ${data.accepted_trips} trips`
+          }
         />
         <MetricTile
           title="On-time arrival"
           value={formatRate(data.on_time_arrival_rate)}
           quality={metricQualityLabel('on_time', data.on_time_arrival_rate)}
-          subtext={`Within expected window ${data.on_time_arrivals} / ${data.accepted_trips}`}
+          subtext={
+            data.on_time_arrival_rate != null
+              ? `Within window ${data.on_time_arrivals} / ${data.on_time_measured_trips ?? data.accepted_trips} (${data.on_time_measured_trips ?? data.accepted_trips} of ${data.accepted_trips} trips timed)`
+              : `Timing data on ${data.on_time_measured_trips ?? 0} of ${data.accepted_trips} trips`
+          }
         />
         <MetricTile
           title="Cancellation rate"

@@ -60,9 +60,17 @@ export interface DriverStandardsData {
   completed_trips: number;
   pickup_reliability_rate: number | null;
   pickup_reliable_trips: number;
+  pickup_reliability_measured_trips?: number;
   on_time_arrival_rate: number | null;
   on_time_arrivals: number;
+  on_time_measured_trips?: number;
   customer_feedback_tags: DriverStandardsFeedbackTag[];
+  recent_passenger_feedback?: Array<{
+    label: string;
+    rating: number;
+    tone: "positive" | "negative" | "neutral";
+    created_at: string;
+  }>;
   performance_trend: DriverStandardsTrendPoint[];
   recent_activity: DriverStandardsActivity[];
   commitment_warnings: DriverStandardsCommitmentWarning[];
@@ -171,12 +179,23 @@ export function parseDriverStandards(data: unknown): DriverStandardsData | null 
     pickup_reliability_rate:
       row.pickup_reliability_rate == null ? null : Number(row.pickup_reliability_rate),
     pickup_reliable_trips: Number(row.pickup_reliable_trips ?? 0),
+    pickup_reliability_measured_trips:
+      row.pickup_reliability_measured_trips == null
+        ? undefined
+        : Number(row.pickup_reliability_measured_trips),
     on_time_arrival_rate:
       row.on_time_arrival_rate == null ? null : Number(row.on_time_arrival_rate),
     on_time_arrivals: Number(row.on_time_arrivals ?? 0),
+    on_time_measured_trips:
+      row.on_time_measured_trips == null
+        ? undefined
+        : Number(row.on_time_measured_trips),
     customer_feedback_tags: Array.isArray(row.customer_feedback_tags)
       ? (row.customer_feedback_tags as DriverStandardsFeedbackTag[])
       : [],
+    recent_passenger_feedback: Array.isArray(row.recent_passenger_feedback)
+      ? (row.recent_passenger_feedback as DriverStandardsData["recent_passenger_feedback"])
+      : undefined,
     performance_trend: Array.isArray(row.performance_trend)
       ? (row.performance_trend as DriverStandardsTrendPoint[])
       : [],
