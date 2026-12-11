@@ -33784,6 +33784,20 @@ export type Database = {
         }
         Returns: Json
       }
+      complete_trip_atomic: {
+        Args: {
+          p_capture_mode?: string
+          p_completed_at: string
+          p_completion: Json
+          p_currency?: string
+          p_driver_id: string
+          p_incomplete_stop_ids?: string[]
+          p_settlement: Json
+          p_tip_window_enabled?: boolean
+          p_trip_id: string
+        }
+        Returns: Json
+      }
       compute_dispatch_score:
         | {
             Args: {
