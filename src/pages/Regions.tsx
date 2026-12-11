@@ -59,6 +59,7 @@ import {
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { getCurrencySymbol, CURRENCY_LIST } from '@/lib/regionSettings';
+import { buildRegionStats, type RegionStats } from '@/lib/regionStats';
 
 interface LatLng {
   lat: number;
@@ -75,11 +76,6 @@ interface Region {
   geo_boundary: LatLng[] | null;
   created_at: string;
   updated_at: string;
-}
-
-interface RegionStats {
-  drivers: number;
-  serviceAreas: number;
 }
 
 interface RegionFormData {
@@ -215,27 +211,20 @@ export default function Regions() {
       
       setRegions(parsedData);
 
-      // Fetch all stats in parallel (not N+1)
+      // Fetch all stats in parallel (not N+1). A driver's service area is the
+      // assignment authority; drivers.region_id can be stale after reassignment.
       if (parsedData.length > 0) {
-        const regionIds = parsedData.map(r => r.id);
         const { adminPageSelect } = await import('@/lib/adminPageGatedData');
         const [driversRes, areasRes] = await Promise.all([
-          adminPageSelect<{ region_id: string | null }>('regions', 'drivers', {
-            columns: ['region_id'],
-            filters: [{ op: 'in', col: 'region_id', val: regionIds }],
+          adminPageSelect<{ service_area_id: string | null; deleted_at: string | null }>('regions', 'drivers', {
+            columns: ['service_area_id', 'deleted_at'],
+            filters: [{ op: 'is_null', col: 'deleted_at' }],
             limit: 10000,
           }),
-          adminServiceAreasLookup<{ region_id: string | null }>('regions', {}),
+          adminServiceAreasLookup<{ id: string; region_id: string | null }>('regions', {}),
         ]);
 
-        const stats: Record<string, RegionStats> = {};
-        for (const region of parsedData) {
-          stats[region.id] = {
-            drivers: driversRes.rows.filter((d) => d.region_id === region.id).length || 0,
-            serviceAreas: areasRes.rows.filter((a) => a.region_id === region.id).length || 0,
-          };
-        }
-        setRegionStats(stats);
+        setRegionStats(buildRegionStats(parsedData, areasRes.rows, driversRes.rows));
       }
     } catch (err) {
       console.error('Error fetching regions:', err);
