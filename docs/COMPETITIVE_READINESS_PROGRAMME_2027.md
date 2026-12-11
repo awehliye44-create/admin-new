@@ -186,4 +186,28 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 ---
 
-*End of programme charter + register (2026-12-08 baseline).*
+---
+
+## 8. Post-OTA Verification, Scheduled Trip Protection & Readiness Audit (2026-12-11 21:35 UTC)
+
+- **Driver OTA `96cecc3` Adoption (`driver_active_devices` SSOT):**
+  - **PUBLISHED** across all 6 production runtimes (`OTA_CRITICAL=1`, cold-start-only activation preserved).
+  - **ADOPTED** on 2 live production devices: `MK0007` (`ios`, `1.0.6(4)`, `01a266fd-7170-7b6a-882f-2e060772cbb7`, cold start `548 ms` at `21:31:11Z`) and `MK0006` (`android`, `1.0.7(67)`, `01a266fb-ff12-785c-a41e-05fa38199824`, cold starts `569 ms` / `548 ms` at `21:30:37Z`–`21:31:23Z`).
+  - **PENDING / NOT YET ADOPTED:** `MK0015`, `MK0010`, `MK0016`, `MK0012` (iOS `1.0.6(4)` on prior OTAs); Samsung A16 not yet seen in Dec telemetry.
+  - **GENUINE_PRODUCTION_VERIFIED:** `OPEN` (0 genuine trips completed on `96cecc3` yet).
+- **Scheduled Trip `MK-261211-002` Pre-Activation Read-Only Audit (`2026-12-12 06:45 AM GMT`, untouched):**
+  - `trips.id = 71922f82-054d-48e5-9349-f576f381de83`, `status = 'scheduled'`, unassigned (`driver_id = null`, broadcast `19:54:41Z`), Apple Pay `£32.55` authorised (`payment_authorised`, `authorised_amount_pence = 3255`, Revolut order `6b1c54ee-378e-a895-a855-7b3d35c0b28d`, created `19:54:22Z`, well inside 7-day capture window), `scheduled_rides_enabled = true`, `wave1_offer_expiry_seconds = 45`, `max_driver_find_time_minutes = 6`, Driver & Customer notification sound mappings active.
+- **Authoritative Action Recovery Hardening (Driver + Customer — local, committed, pending future approved release):**
+  - Driver `authoritativeActionRecovery.ts`: added monotonic `driverSessionEpoch` (auto-invalidates on sign-out / account switch), per-entity generation superseding (`markAuthoritativeLifecycleSuperseded` / `supersedeOtherTripReconciliations` + `useActiveTripStore` progression watcher), `AppState` `'active'` foreground-resume flush, and single-flight inline deduplication for duplicate taps; all 9 exceptional scenarios locked by `authoritativeActionRecovery.test.ts` (170 suites / 1,385 tests PASS, `tsc` 0 errors).
+  - Customer `activeTripClient.ts`: added read-only `restore-active-trip` lost-response reconciliation inside `cancelTrip` on transport/5xx ambiguity (zero duplicate POSTs, never fabricates success while still active or offline; locked in `activeTripClient.test.ts`).
+- **Forensic Decoding of Extreme Historical p99 Outliers (Shared CPU Performance Programme):**
+  - `driver_offer_receive_to_card` p99 `13,989 ms`: single pre-release row (`2026-11-29`, `30,818 ms`, old OTA `01a22419`); since Dec 1 all healthy samples `<= 788 ms` (`3` `fetch_miss` = `4.9%`).
+  - `driver_start_trip` p99 `9,640 ms`: single mobile transport stall (`2026-11-28`, `11,417 ms`, `edge_server_ms = 756 ms`, `edge_ttfb_ms = 10,945 ms`, old OTA `01a222f7`); Dec 6–11 healthy samples `532–963 ms` (`2` `edge_network` = `8.0%`).
+  - `driver_complete_to_rate_passenger` p99 `33,587 ms` & `driver_rating_to_home` p99 `39,534 ms`: both driven by a single 27-Nov mobile network-stall trip `500093af` (`41,124 ms` / `50,580 ms`, old OTA `01a21d8f`, `settlement_ms = 357 ms`). Excluding that single 14d-aged trip: `driver_rating_to_home` (`n=22`) p50 `216 ms` / p99 `360 ms` / max `372 ms`; `driver_complete_to_rate_passenger` (`n=24`) p50 `1,359 ms` / p95 `3,504 ms` / post-v736 `MK-261211-003` `913 ms`.
+  - `edge_create_trip_after_payment` p99 `25,400 ms`: two `2026-11-29` Edge cold-start spikes (`29,143 ms` HTTP 200 + `21,007 ms` HTTP 500 `BOOKING_FAILED_PREAUTH_REVERSED`, both `cold_start_hint = true`).
+- **Set-Based Dispatch Eligibility Draft (`DRAFT_set_based_driver_eligibility_v1.sql` — REVIEW ONLY, NOT APPLIED):**
+  - Upgraded with inlined set-based `vehicles` lateral JOIN (`vehicles_one_current_per_driver`): **18/18 exact scalar-vs-batch parity (`0` mismatches)**, **9.66× faster** (`37.122 ms → 3.842 ms` on 18 drivers) and **30.38× faster** (`101.951 ms → 3.356 ms` on 100-row candidate pool), 4 Postgres callers + security boundary + rollback plan documented for separate approval.
+- **Sentry & Sourcemap Archival:**
+  - Verified `96cecc3` `.hbc.map` files were NOT archived on the compat branch and are NOT retrievable from EAS (no approximate sourcemaps fabricated). Permanent `otaSourcemapArchiveLock.test.ts` added on Driver `master`. `SENTRY_AUTH_TOKEN` + native iOS dSYMs remain blocked on credentials.
+
+*End of programme charter + register (updated 2026-12-11).*
