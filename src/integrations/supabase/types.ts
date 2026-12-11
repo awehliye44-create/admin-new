@@ -35403,6 +35403,10 @@ export type Database = {
         Args: { p_driver_id: string; p_period_days?: number }
         Returns: Json
       }
+      get_driver_standards_v2: {
+        Args: { p_driver_id: string; p_period_days?: number }
+        Returns: Json
+      }
       get_driver_wallet_balance: {
         Args: { p_driver_id: string }
         Returns: {
