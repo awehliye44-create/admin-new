@@ -133,6 +133,7 @@ import {
 } from "../_shared/scheduledCommitmentOfferGateSSOT.ts";
 import { selectEarliestConfirmedCommitment } from "../_shared/scheduledCommitmentFeasibilitySSOT.ts";
 import { estimateEtaMinutes } from "../_shared/scheduledDispatchConfig.ts";
+import { resolveOfferPickupEtaSeconds } from "./lib/offerPickupEta.ts";
 import { finalizeRideAssignmentSideEffects } from "../_shared/rideAssignmentFinalize.ts";
 import {
   blockedTerminalTripLogPayload,
@@ -3267,6 +3268,14 @@ Deno.serve(async (req) => {
         return null;
       }
 
+      const offerEtaSeconds = resolveOfferPickupEtaSeconds({
+        isStacked,
+        driverLat: (driver as { current_lat?: number | null }).current_lat ?? null,
+        driverLng: (driver as { current_lng?: number | null }).current_lng ?? null,
+        pickupLat: trip.pickup_latitude ?? null,
+        pickupLng: trip.pickup_longitude ?? null,
+      });
+
       return {
         trip_id: trip_id,
         driver_id: driver.id,
@@ -3282,6 +3291,8 @@ Deno.serve(async (req) => {
         offered_at: insertedAt,
         is_stacked: isStacked,
         distance_meters: driver.distance_meters ? Math.round(driver.distance_meters) : null,
+        estimated_pickup_eta_seconds: offerEtaSeconds,
+        estimated_pickup_eta_source: offerEtaSeconds != null ? "haversine_road_factor_v1" : null,
         created_at: insertedAt,
         ...(driverOfferSnapshot
           ? { offer_options: driverOfferOptions ?? null, offer_snapshot: driverOfferSnapshot }
