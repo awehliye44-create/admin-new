@@ -2519,24 +2519,62 @@ Deno.serve(async (req) => {
     // service_role caller of stop-workflow exists, so a service-role bearer
     // without a driver user JWT is denied.
     lifecyclePerf?.mark("auth_start");
-    let verifiedUserId: string | null = null;
-    let driverIdForUser: string | null = null;
-    if (authHeader) {
-      // #110 P9 — split Auth API verify vs drivers.id resolve (no behaviour change).
-      lifecyclePerf?.mark("auth_get_user_start");
-      const auth = await requireAuthenticatedUser(req, supabaseUrl, anonKey);
-      lifecyclePerf?.mark("auth_get_user_end");
-      if (!auth.ok) return auth.response;
-      verifiedUserId = auth.userId;
-      lifecyclePerf?.mark("auth_driver_resolve_start");
-      const { data: driver } = await supabase
-        .from("drivers")
-        .select("id")
-        .eq("user_id", auth.userId)
-        .maybeSingle();
-      lifecyclePerf?.mark("auth_driver_resolve_end");
-      driverIdForUser = driver?.id ?? null;
+    if (!authHeader) {
+      const missingAuthCaller = decideStopWorkflowCaller({
+        hasAuthorizationHeader: false,
+        userId: null,
+        driverIdForUser: null,
+        bodyDriverId: requestedDriverId,
+      });
+      return errorResponse(
+        missingAuthCaller.ok ? "UNAUTHORIZED" : missingAuthCaller.code,
+        missingAuthCaller.ok ? "Missing authorization header" : missingAuthCaller.message,
+        missingAuthCaller.ok ? 401 : missingAuthCaller.status,
+      );
     }
+
+    // #110 P9 — split Auth API verify vs drivers.id resolve (revocation/disabled safe).
+    lifecyclePerf?.mark("auth_get_user_start");
+    const auth = await requireAuthenticatedUser(req, supabaseUrl, anonKey);
+    lifecyclePerf?.mark("auth_get_user_end");
+    if (!auth.ok) return auth.response;
+    const verifiedUserId = auth.userId;
+
+    // Section 6 optimisation: after authoritative JWT + revocation verify succeeds,
+    // launch independent read-only drivers ∥ trips ∥ trip_stops queries in parallel.
+    // Ownership & driver-role checks still gate BEFORE any trip/stop field is used or returned.
+    lifecyclePerf?.mark("auth_driver_resolve_start");
+    lifecyclePerf?.mark("reads_start");
+    const driverReadPromise = supabase
+      .from("drivers")
+      .select("id, region_id, total_trips, regions(currency_code)")
+      .eq("user_id", auth.userId)
+      .maybeSingle();
+    const tripReadPromise = supabase
+      .from("trips")
+      .select(
+        "id, status, dispatch_status, dispatch_mode, service_area_id, vehicle_type_id, region_id, passenger_id, driver_id, confirmed_driver_id, previous_driver_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude, stops, total_stops, arrived_at, pickup_arrived_at, started_at, completed_at, cancelled_at, current_stop_index, current_stop_id, pickup_waiting_started_at, pickup_paid_waiting_started_at, pickup_waiting_charge_pence, pickup_waiting_admin_config, free_wait_expires_at, pickup_waiting_finalized_at, pickup_waiting_intervals_charged, stop_waiting_charge_pence, stop_charge_total_pence, stop_arrived_at, stop_waiting_started_at, final_fare_pence, final_customer_fare_pence, locked_base_fare_pence, financial_model, payment_status, payment_method, payment_provider, provider_order_id, payment_intent_id, payment_session_id, booking_source, corporate_account_id, tip_amount_pence, tip_pence, cash_authorized_at, scheduled_at, airport_charge_pence, driver_started_journey_to_pickup_at, special_instructions, stacked_trip_id, tip_window_expires_at, tip_window_closed_at, tip_window_status, capture_amount_pence, updated_at",
+      )
+      .eq("id", trip_id)
+      .single();
+    const stopsReadPromise = supabase
+      .from("trip_stops")
+      .select("*")
+      .eq("trip_id", trip_id)
+      .order("stop_index", { ascending: true });
+    // Absorb early-exit rejections so unawaited speculative reads cannot crash the isolate.
+    tripReadPromise.then(() => undefined, () => undefined);
+    stopsReadPromise.then(() => undefined, () => undefined);
+
+    const { data: driver } = await driverReadPromise;
+    lifecyclePerf?.mark("auth_driver_resolve_end");
+    const driverRowForUser = (driver as {
+      id: string;
+      region_id?: string | null;
+      total_trips?: number | null;
+      regions?: { currency_code?: string | null } | null;
+    } | null) ?? null;
+    const driverIdForUser = driverRowForUser?.id ?? null;
 
     const caller = decideStopWorkflowCaller({
       hasAuthorizationHeader: Boolean(authHeader),
@@ -2557,24 +2595,6 @@ Deno.serve(async (req) => {
 
     console.log("[stop-workflow] Authorized driver:", driver_id);
     lifecyclePerf?.mark("auth_end");
-
-    // Fetch trip + stops in parallel — ownership still gates on trip before any mutation.
-    // Wasted stops read on trip_not_found / wrong-driver is cheaper than serialising every CTA.
-    lifecyclePerf?.mark("reads_start");
-    const tripReadPromise = supabase
-      .from("trips")
-      .select(
-        "id, status, dispatch_status, dispatch_mode, service_area_id, vehicle_type_id, region_id, passenger_id, driver_id, confirmed_driver_id, previous_driver_id, pickup_address, dropoff_address, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude, stops, total_stops, arrived_at, pickup_arrived_at, started_at, completed_at, cancelled_at, current_stop_index, current_stop_id, pickup_waiting_started_at, pickup_paid_waiting_started_at, pickup_waiting_charge_pence, pickup_waiting_admin_config, free_wait_expires_at, pickup_waiting_finalized_at, pickup_waiting_intervals_charged, stop_waiting_charge_pence, stop_charge_total_pence, stop_arrived_at, stop_waiting_started_at, final_fare_pence, final_customer_fare_pence, locked_base_fare_pence, financial_model, payment_status, payment_method, payment_provider, provider_order_id, payment_intent_id, payment_session_id, booking_source, corporate_account_id, tip_amount_pence, tip_pence, cash_authorized_at, scheduled_at, airport_charge_pence, driver_started_journey_to_pickup_at, special_instructions, stacked_trip_id, tip_window_expires_at, tip_window_closed_at, tip_window_status, capture_amount_pence, updated_at",
-      )
-      .eq("id", trip_id)
-      .single();
-    const stopsReadPromise = supabase
-      .from("trip_stops")
-      .select("*")
-      .eq("trip_id", trip_id)
-      .order("stop_index", { ascending: true });
-    // Absorb early-exit rejection so an unawaited stops read cannot crash the isolate.
-    stopsReadPromise.then(() => undefined, () => undefined);
 
     const { data: trip, error: tripError } = await tripReadPromise;
 
@@ -4887,6 +4907,11 @@ Deno.serve(async (req) => {
 
         // Gate soft-allow: never blocks Rate. Awaited here so waiting finalize +
         // tip setup overlapped the RPC; still on-path before status=completed.
+        const commissionPrefetchPromise = getDriverCommissionPct(
+          supabase,
+          driver_id,
+          tripBeforeComplete.service_area_id as string | null,
+        );
         {
           const gateResult = await paymentGatePromise;
           stages.mark("payment_gate_end");
@@ -4907,9 +4932,438 @@ Deno.serve(async (req) => {
           }
         }
 
-        stages.mark('completion_writes_start');
         const finalCustomerFarePence =
           nonNegInt(tripBeforeComplete.final_customer_fare_pence) || finalFarePence;
+
+        // ── Stage 3 Controlled Cutover: consolidated `complete_trip_atomic` RPC ──
+        // Enabled by default (`COMPLETE_TRIP_ATOMIC_ENABLED !== "0"`).
+        // Instant rollback: `supabase secrets set COMPLETE_TRIP_ATOMIC_ENABLED=0`
+        // falls back cleanly to the legacy path below, whose `.neq("status","completed")
+        // .is("completed_at", null)` guard prevents replaying any committed financials.
+        const completeTripAtomicEnabled =
+          Deno.env.get("COMPLETE_TRIP_ATOMIC_ENABLED") !== "0";
+        if (completeTripAtomicEnabled) {
+          const atomicCommissionPct = Number(await commissionPrefetchPromise);
+          const atomicFareTrip = {
+            ...tripBeforeComplete,
+            status: 'completed',
+            dispatch_status: 'completed',
+            completed_at: String(now),
+            final_fare_pence: finalFarePence,
+            final_customer_fare_pence: finalCustomerFarePence,
+            pickup_waiting_charge_pence: resolvedFare.arrival_waiting_charge_pence,
+            stop_waiting_charge_pence: resolvedFare.stop_waiting_charge_pence,
+            stop_charge_total_pence: resolvedFare.stop_waiting_charge_pence,
+            total_waiting_charge_pence: totalWaitingPence,
+            waiting_charge_pence: totalWaitingPence,
+            ...(tipWindowOrderId && !String(tripBeforeComplete.provider_order_id ?? "").trim()
+              ? { provider_order_id: tipWindowOrderId }
+              : {}),
+            ...(tipWindowOnComplete ?? {}),
+          };
+          const atomicCashDecision = completeTripCashDecision(atomicFareTrip);
+          if (atomicCashDecision === "fail_closed_operational_cash") {
+            console.error("[stop-workflow]", OPERATIONAL_CASH_VIOLATION, { trip_id });
+            return completeTripError(
+              "FINANCIAL_MODEL_VIOLATION",
+              OPERATIONAL_CASH_VIOLATION,
+              409,
+            );
+          }
+          const atomicFinancialModel =
+            String(atomicFareTrip.financial_model ?? "").trim().toUpperCase();
+          const atomicMayPostLedger = atomicFinancialModel === "PLATFORM_COLLECTED";
+          const atomicNeedsProviderSettlement = requiresProviderSettlement(atomicFareTrip);
+          const atomicProviderOrderId = tripProviderOrderId(atomicFareTrip);
+          const atomicIsCard = isCardPaymentMethod(atomicFareTrip.payment_method);
+          const atomicTipAmountPence =
+            atomicFareTrip.tip_amount_pence || atomicFareTrip.tip_pence || 0;
+          const atomicCanUseRpc =
+            atomicNeedsProviderSettlement || !atomicMayPostLedger;
+
+          if (atomicCanUseRpc) {
+            const atomicSettlementRow = buildSettlementTripRow({
+              trip: {
+                ...atomicFareTrip,
+                airport_charge_pence: resolvedFare.airport_charge_pence,
+                accepted_commission_percent: atomicFareTrip.accepted_commission_percent,
+                driver_tier_commission_percent: resolveTripTierPercent({
+                  ...atomicFareTrip,
+                  commission_pct: atomicFareTrip.commission_pct ?? atomicCommissionPct,
+                }),
+                commission_pct: atomicFareTrip.commission_pct ?? atomicCommissionPct,
+              },
+              finalFarePence,
+              tipPence: atomicTipAmountPence,
+              pickupWaitingChargePence: resolvedFare.arrival_waiting_charge_pence,
+              stopWaitingChargePence: resolvedFare.stop_waiting_charge_pence,
+            });
+            const atomicSettlement = calculateTripSettlementFromTripRow(atomicSettlementRow);
+            if (!atomicSettlement) {
+              return completeTripError("SETTLEMENT_FAILED", "Unable to compute trip settlement", 500);
+            }
+
+            const atomicLedgerCurrency =
+              (driverRowForUser?.regions as { currency_code?: string | null } | null)?.currency_code || "GBP";
+            const atomicDeferForTipWindow =
+              atomicNeedsProviderSettlement &&
+              Boolean(atomicProviderOrderId) &&
+              tipWindowOnComplete != null &&
+              atomicMayPostLedger &&
+              atomicIsCard &&
+              isCustomerAppTipChannelEligible({
+                booking_source: atomicFareTrip.booking_source,
+                corporate_account_id: atomicFareTrip.corporate_account_id,
+              }) &&
+              !isFareCapturedBlockingTipWindow({
+                paymentStatus: atomicFareTrip.payment_status,
+                captureAmountPence: atomicFareTrip.capture_amount_pence,
+              });
+            const atomicCaptureMode: "tip_window_defer" | "capture_requested" | "none" =
+              !atomicNeedsProviderSettlement
+                ? "none"
+                : atomicDeferForTipWindow
+                ? "tip_window_defer"
+                : (atomicProviderOrderId ? "capture_requested" : "none");
+
+            stages.mark("completion_writes_start");
+            stages.mark("settlement_start");
+            const { data: atomicResultRaw, error: atomicRpcError } = await supabase.rpc(
+              "complete_trip_atomic",
+              {
+                p_trip_id: trip_id,
+                p_driver_id: driver_id,
+                p_completed_at: now,
+                p_completion: {
+                  fare: finalFareMajor,
+                  estimated_fare: finalFareMajor,
+                  final_fare_pence: finalFarePence,
+                  final_customer_fare_pence: finalCustomerFarePence,
+                  pickup_waiting_charge_pence: resolvedFare.arrival_waiting_charge_pence,
+                  stop_waiting_charge_pence: resolvedFare.stop_waiting_charge_pence,
+                  stop_charge_total_pence: resolvedFare.stop_waiting_charge_pence,
+                  total_waiting_charge_pence: totalWaitingPence,
+                  waiting_charge_pence: totalWaitingPence,
+                  ...(tipWindowOrderId && !String(tripBeforeComplete.provider_order_id ?? "").trim()
+                    ? { provider_order_id: tipWindowOrderId }
+                    : {}),
+                },
+                p_settlement: {
+                  ...tripSettlementDbColumns(atomicSettlement),
+                  tip_amount_pence: atomicTipAmountPence,
+                  tip_pence: atomicTipAmountPence,
+                  final_fare_pence: finalFarePence,
+                },
+                p_tip_window_enabled: Boolean(tipWindowOnComplete),
+                p_capture_mode: atomicCaptureMode,
+                p_currency: atomicLedgerCurrency,
+                p_incomplete_stop_ids: incompleteStopIds.length > 0 ? incompleteStopIds : null,
+              },
+            );
+            stages.mark("completion_writes_end");
+            stages.mark("settlement_end");
+
+            if (atomicRpcError || !atomicResultRaw) {
+              console.error("[stop-workflow] complete_trip_atomic RPC failed (rolled back)", {
+                trip_id,
+                error: atomicRpcError?.message ?? "empty_rpc_result",
+              });
+              return completeTripError(
+                "COMPLETION_WRITE_FAILED",
+                "Unable to complete this trip. Please try again.",
+                500,
+                atomicRpcError,
+              );
+            }
+
+            const atomicRes = atomicResultRaw as {
+              ok?: boolean;
+              idempotent?: boolean;
+              reason?: string;
+              status?: string;
+              has_stacked_trip?: boolean;
+              remaining_queued_count?: number;
+              tip_window_expires_at?: string | null;
+              tip_window_action?: string | null;
+              pending_amount_pence?: number;
+            };
+
+            if (!atomicRes.ok) {
+              if (atomicRes.reason === "driver_mismatch") {
+                return errorResponse("trip_not_found", "Trip not found", 404);
+              }
+              if (atomicRes.reason === "trip_not_completable") {
+                const st = String(atomicRes.status ?? "");
+                const isCancelled = st.toLowerCase().includes("cancel") || st.toLowerCase() === "no_show";
+                return errorResponse(
+                  isCancelled ? "TRIP_CANCELLED" : "trip_terminal",
+                  `Trip is terminal (${st}); action complete_trip is not allowed`,
+                  409,
+                  { trip_status: st },
+                );
+              }
+              if (atomicRes.reason === "not_started") {
+                return completeTripError("TRIP_NOT_STARTED", "Trip has not been started yet", 409);
+              }
+              return completeTripError(
+                "COMPLETION_WRITE_FAILED",
+                "Unable to complete this trip. Please try again.",
+                500,
+              );
+            }
+
+            if (atomicRes.idempotent) {
+              stages.mark("idempotent_race_completed");
+              publishCompleteTripO4(stages);
+              return await respondOk({
+                success: true,
+                idempotent: true,
+                atomic: true,
+                message: "Trip already completed",
+                payment_capture_deferred: true,
+                trip: {
+                  id: trip_id,
+                  status: "completed",
+                  dispatch_status: "completed",
+                },
+                stops: stops ?? [],
+              }, { skipSnapshotRefresh: true });
+            }
+
+            const atomicHasStackedTrip = Boolean(atomicRes.has_stacked_trip);
+            const atomicRemainingQueued = Number(atomicRes.remaining_queued_count ?? 0);
+            const atomicPaymentCaptureDeferred =
+              atomicNeedsProviderSettlement &&
+              Boolean(atomicProviderOrderId) &&
+              (atomicCaptureMode === "capture_requested" || atomicCaptureMode === "tip_window_defer");
+
+            // Trip-bonus campaigns: idempotent non-blocking progress recording.
+            void recordTripBonusProgressAfterCompletion(supabase, {
+              driverId: driver_id,
+              tripId: trip_id,
+              serviceAreaId:
+                (tripBeforeComplete.service_area_id as string | null | undefined) ?? null,
+              regionId:
+                (tripBeforeComplete.region_id as string | null | undefined) ??
+                (driverRowForUser?.region_id as string | null | undefined) ??
+                null,
+              completedAt: now,
+            }).catch((err) => {
+              console.warn("[stop-workflow] trip-bonus progress failed", {
+                trip_id,
+                message: err instanceof Error ? err.message : String(err),
+              });
+            });
+
+            if (atomicCaptureMode === "capture_requested" && atomicProviderOrderId) {
+              const supabaseUrlBg = Deno.env.get("SUPABASE_URL") ?? "";
+              const serviceRoleKeyBg = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+              console.log("[PAYMENT_AUDIT]", JSON.stringify({
+                stage: "auto_capture_queued",
+                trip_id,
+                provider_order_id: atomicProviderOrderId,
+                payment_session_id: atomicFareTrip.payment_session_id ?? null,
+                source: "stop-workflow:complete_trip_atomic",
+                driver_net_pence: atomicSettlement.driver_net_pence,
+              }));
+              scheduleEdgeBackground(async () => {
+                let finalizeResult: { ok: boolean; error?: string; body?: Record<string, unknown> };
+                try {
+                  finalizeResult = await invokeFinalizeTripCapture(
+                    supabaseUrlBg,
+                    serviceRoleKeyBg,
+                    trip_id,
+                    0,
+                  );
+                } catch (finalizeErr) {
+                  finalizeResult = {
+                    ok: false,
+                    error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+                  };
+                }
+                if (!finalizeResult.ok) {
+                  console.error("[stop-workflow] background finalize-trip-and-capture failed:", finalizeResult.error);
+                  const bodyStatus = String(
+                    (finalizeResult.body as { status?: string } | undefined)?.status ?? "",
+                  ).toLowerCase();
+                  const bodyOkFlag = (finalizeResult.body as { success?: boolean } | undefined)?.success;
+                  const isDurableRecovery =
+                    bodyStatus.includes("shortfall") ||
+                    bodyStatus.includes("recovery") ||
+                    bodyStatus.includes("partial_capture") ||
+                    bodyStatus.includes("additional_authorisation") ||
+                    bodyStatus.includes("incremental");
+                  const { data: freshPay } = await supabase
+                    .from("trips")
+                    .select("payment_status, payment_hold_status")
+                    .eq("id", trip_id)
+                    .maybeSingle();
+                  const freshStatus = String(freshPay?.payment_status ?? "").toLowerCase();
+                  const freshHold = String(freshPay?.payment_hold_status ?? "").toLowerCase();
+                  const alreadyShortfall =
+                    freshStatus === "payment_shortfall" ||
+                    freshHold.includes("shortfall") ||
+                    freshHold.includes("recovery");
+                  if (isDurableRecovery || alreadyShortfall || bodyOkFlag === true) {
+                    const hold = isDurableRecovery
+                      ? (bodyStatus.includes("additional_authorisation") || bodyStatus.includes("incremental")
+                        ? (bodyStatus.includes("fail")
+                          ? "incremental_authorisation_failed"
+                          : "incremental_authorisation_pending")
+                        : (bodyStatus || "payment_shortfall"))
+                      : (freshHold || "payment_shortfall");
+                    await supabase.from("trips").update({
+                      payment_status: alreadyShortfall || bodyStatus.includes("shortfall") ||
+                          bodyStatus.includes("recovery") || bodyStatus.includes("partial_capture")
+                        ? "payment_shortfall"
+                        : (bodyStatus.includes("fail") ? "capture_failed" : "authorized"),
+                      payment_hold_status: hold,
+                      updated_at: new Date().toISOString(),
+                    }).eq("id", trip_id);
+                  } else {
+                    await recordTripCaptureFailure(
+                      supabase,
+                      trip_id,
+                      finalizeResult.error ?? "Auto capture failed",
+                      atomicProviderOrderId,
+                    );
+                    await supabase.from("trips").update({
+                      payment_status: "capture_failed",
+                      payment_hold_status: "capture_failed",
+                      updated_at: new Date().toISOString(),
+                    }).eq("id", trip_id);
+                    if (atomicHasStackedTrip) {
+                      await handleQueuedTripAfterPaymentFailure(supabase, {
+                        currentTripId: trip_id,
+                        driverId: driver_id,
+                        paymentStatus: "capture_failed",
+                      });
+                    }
+                  }
+                }
+              }, "complete_trip_atomic_capture");
+            } else if (atomicNeedsProviderSettlement && !atomicProviderOrderId) {
+              console.error("[stop-workflow] card trip missing provider settlement identity", {
+                trip_id,
+                payment_method: atomicFareTrip.payment_method,
+                payment_provider: atomicFareTrip.payment_provider ?? null,
+                payment_session_id: atomicFareTrip.payment_session_id ?? null,
+              });
+              await supabase.from("trips").update({
+                payment_status: "capture_failed",
+                payment_hold_status: "provider_authorisation_missing",
+                updated_at: new Date().toISOString(),
+              }).eq("id", trip_id);
+            }
+
+            if (atomicHasStackedTrip) {
+              stages.mark("stacked_promotion_enqueue");
+            }
+            console.log("[stop-workflow] COMPLETE_TRIP_ATOMIC success", {
+              trip_id,
+              tip_window_action: atomicRes.tip_window_action ?? null,
+              pending_amount_pence: atomicRes.pending_amount_pence ?? 0,
+              has_stacked_trip: atomicHasStackedTrip,
+            });
+
+            stages.mark("notification_enqueue");
+            const completePassengerIdAtomic =
+              typeof trip.passenger_id === "string" ? trip.passenger_id : null;
+            const completeFinalStopIndexAtomic = finalStop.stop_index;
+            const stackedTripIdForPromoteAtomic =
+              typeof trip.stacked_trip_id === "string" ? trip.stacked_trip_id : null;
+            scheduleEdgeBackground(async () => {
+              await writeTripAudit(supabase, {
+                trip_id,
+                driver_id,
+                event_type: "COMPLETE_TRIP_TAPPED",
+                details: { final_stop_index: completeFinalStopIndexAtomic, atomic: true },
+              });
+              if (completePassengerIdAtomic) {
+                const intent = await persistCustomerLifecycleNotifyIntent(supabase, {
+                  kind: "trip_completed",
+                  tripId: trip_id,
+                  passengerId: completePassengerIdAtomic,
+                  assignmentKey: driver_id,
+                  confirmedDriverId: driver_id,
+                  source: "stop-workflow:complete_trip",
+                });
+                if (intent.ok) {
+                  await deliverCustomerLifecycleNotify(supabase, {
+                    notificationId: intent.notificationId,
+                  });
+                }
+              }
+              if (atomicHasStackedTrip) {
+                const promotion = await tryPromoteStackedTripAfterCompletion(
+                  supabase,
+                  driver_id,
+                  trip_id,
+                );
+                console.log("[stop-workflow] STACKED_TRIP_PROMOTION_AFTER_COMPLETE", {
+                  completed_trip_id: trip_id,
+                  stacked_trip_id: stackedTripIdForPromoteAtomic,
+                  remaining_queued: atomicRemainingQueued,
+                  promoted: promotion.promoted,
+                  detail: promotion.detail ?? null,
+                  source: "complete_trip_atomic_p2",
+                });
+              }
+            }, "complete_trip_atomic_p2");
+
+            const atomicResponseStops = (stops ?? []).map((s) => {
+              if (s.status === "completed" || s.status === "skipped") return s;
+              return {
+                ...s,
+                status: "completed" as StopStatus,
+                completed_at: now,
+                arrived_at: s.arrived_at ?? now,
+                updated_at: now,
+              };
+            });
+            const atomicResponsePaymentStatus =
+              atomicCaptureMode === "capture_requested"
+                ? "capture_requested"
+                : String(atomicFareTrip.payment_status ?? trip.payment_status ?? "");
+            stages.mark("response_ready");
+            publishCompleteTripO4(stages);
+            return await respondOk({
+              success: true,
+              atomic: true,
+              action: "complete_trip",
+              payment_capture_deferred: atomicPaymentCaptureDeferred,
+              trip: {
+                id: trip_id,
+                status: "completed",
+                dispatch_status: "completed",
+                completed_at: now,
+                final_fare_pence: finalFarePence,
+                final_customer_fare_pence: finalCustomerFarePence,
+                pickup_waiting_charge_pence: resolvedFare.arrival_waiting_charge_pence,
+                stop_waiting_charge_pence: resolvedFare.stop_waiting_charge_pence,
+                total_waiting_charge_pence: totalWaitingPence,
+                payment_status: atomicResponsePaymentStatus,
+                payment_hold_status:
+                  atomicCaptureMode === "capture_requested"
+                    ? "capture_requested"
+                    : (atomicFareTrip.payment_hold_status ?? null),
+                payment_method: atomicFareTrip.payment_method ?? trip.payment_method ?? null,
+                financial_model: atomicFareTrip.financial_model ?? trip.financial_model ?? null,
+                driver_id,
+                passenger_id: completePassengerIdAtomic,
+                stacked_trip_id: stackedTripIdForPromoteAtomic,
+                tip_window_expires_at:
+                  atomicRes.tip_window_expires_at ??
+                  tipWindowOnComplete?.tip_window_expires_at ??
+                  atomicFareTrip.tip_window_expires_at ??
+                  null,
+              },
+              stops: atomicResponseStops,
+            }, { skipSnapshotRefresh: true });
+          }
+        }
+
+        stages.mark('completion_writes_start');
         const [
           ,
           completionWriteResult,

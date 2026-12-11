@@ -92,7 +92,7 @@ Deno.test("stop-workflow publishes O4 stages on complete_trip error + success pa
   // Financial safeguards unchanged.
   assertStringIncludes(src, "PENDING_ENTITLEMENT_FAILED");
   assertStringIncludes(src, "payment_capture_deferred");
-  assertEquals(src.includes("complete_trip_atomic"), false);
+  assertStringIncludes(src, 'Deno.env.get("COMPLETE_TRIP_ATOMIC_ENABLED") !== "0"');
 });
 
 Deno.test("O4 flush helper is pure (no I/O)", async () => {

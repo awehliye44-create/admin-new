@@ -21,7 +21,7 @@ const helperSrc = await read("../../functions/stop-workflow/lib/idempotentComple
 const completeCase = src.slice(src.indexOf("case 'complete_trip': {"));
 
 Deno.test("completion UPDATE is conditional on not-completed + completed_at null", () => {
-  const at = completeCase.indexOf("completed_at: now,");
+  const at = completeCase.indexOf("from(\"trips\")\n            .update({\n              status: 'completed' as TripStatus,");
   assert(at > 0);
   const tail = completeCase.slice(at, at + 3000);
   assert(tail.includes('.neq("status", "completed")'));
@@ -44,8 +44,9 @@ Deno.test("idempotent completed branch invokes bounded PENDING recovery", () => 
   assertStringIncludes(idem, "idempotent: true");
 });
 
-Deno.test("complete_trip_atomic is still not called (atomic remains STOP)", () => {
-  assertEquals(/rpc\(\s*["']complete_trip_atomic/.test(src), false);
+Deno.test("complete_trip_atomic cutover is rollback-gated and legacy P6 fallback remains intact", () => {
+  assertStringIncludes(src, 'Deno.env.get("COMPLETE_TRIP_ATOMIC_ENABLED") !== "0"');
+  assert(/rpc\(\s*\n?\s*["']complete_trip_atomic["']/.test(src));
   assertEquals(/rpc\(\s*["']complete_trip_atomic/.test(helperSrc), false);
 });
 

@@ -60,6 +60,8 @@ Deno.test("complete_trip_atomic restricts execute privileges strictly to service
   assertStringIncludes(draftSql, "TO service_role;");
 });
 
-Deno.test("stop-workflow has not cut over to complete_trip_atomic before separate approval", () => {
-  assert(!/rpc\(\s*["']complete_trip_atomic["']/.test(stopSrc));
+Deno.test("stop-workflow invokes complete_trip_atomic behind COMPLETE_TRIP_ATOMIC_ENABLED rollback gate", () => {
+  assertStringIncludes(stopSrc, 'Deno.env.get("COMPLETE_TRIP_ATOMIC_ENABLED") !== "0"');
+  assert(/rpc\(\s*\n?\s*["']complete_trip_atomic["']/.test(stopSrc));
+  assertStringIncludes(stopSrc, 'if (atomicRes.idempotent)');
 });

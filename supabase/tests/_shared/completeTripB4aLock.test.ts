@@ -145,5 +145,5 @@ Deno.test("stop-workflow wires B4-A decision and never drops PENDING", async () 
   assertStringIncludes(src, "tipWindowReturningHasAllFields");
   assertStringIncludes(src, "await postPendingEntitlement");
   assertStringIncludes(src, "payment_capture_deferred");
-  assertEquals(src.includes("complete_trip_atomic"), false);
+  assertStringIncludes(src, 'Deno.env.get("COMPLETE_TRIP_ATOMIC_ENABLED") !== "0"');
 });

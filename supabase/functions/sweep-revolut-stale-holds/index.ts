@@ -31,6 +31,7 @@ import { getRevolutMerchantConfig, retrieveRevolutOrder } from "../_shared/revol
 import { stampProviderCancelledPreauthSession } from "../_shared/stampProviderCancelledPreauthSSOT.ts";
 import { extractConfirmedCaptureAmountPence } from "../_shared/paymentHoldProviderTerminalPure.ts";
 import { transitionPaymentSession } from "../_shared/paymentSessionTransitionFacade.ts";
+import { buildSweepCompletedHealPatch } from "../_shared/sweepCompletedHealProjectionSSOT.ts";
 import { reclaimExpiredPaymentSessionFinancialLock } from "../_shared/paymentSessionFinancialLockSSOT.ts";
 import { reconcilePendingIncrementAuthorisationsFromProvider } from "../_shared/reconcilePendingIncrementAuthorisationSSOT.ts";
 import { sweepPlatformCollectedFinancialIntegrity } from "./lib/platformCollectedFinancialIntegrityRecoverySSOT.ts";
@@ -364,7 +365,7 @@ serve(async (req) => {
   const { data: completedDrift } = await supabase
     .from("payment_sessions")
     .select(
-      `id, trip_id, provider_order_id, authorised_amount_pence, total_authorised_amount_pence, captured_amount_pence, provider_state, status, ${TRIP_EMBED_INNER}`,
+      `id, trip_id, provider_order_id, estimated_total_pence, authorised_amount_pence, total_authorised_amount_pence, captured_amount_pence, capture_confirmation_state, payment_resolution_status, recovery_required, refunded_amount_pence, provider_state, status, ${TRIP_EMBED_INNER}`,
     )
     .eq("purpose", "RIDE_BOOKING")
     .eq("provider_state", "COMPLETED")
@@ -425,17 +426,41 @@ serve(async (req) => {
       }
       const amountMinor = confirmedCapture;
       const nowIso = new Date().toISOString();
+      const requestedTip = expiredUnclosedTipWindowForbidsTipCapture(trip)
+        ? expiryFareOnlyTipPence(trip.tip_pence ?? trip.tip_amount_pence)
+        : Math.max(0, Math.round(Number(trip.tip_pence ?? trip.tip_amount_pence ?? 0)));
+      const payablePence = computeCaptureAmount(
+        trip as never,
+        "completed",
+        requestedTip,
+      ).capture_amount_pence;
+      const { count: openReceivableCount } = await supabase
+        .from("customer_receivables")
+        .select("id", { count: "exact", head: true })
+        .eq("source_trip_id", tripId)
+        .gt("outstanding_amount_pence", 0)
+        .not("status", "in", "(settled,paid,waived,cancelled)");
+      const healProjection = buildSweepCompletedHealPatch({
+        confirmedCapturePence: amountMinor,
+        payablePence: payablePence > 0
+          ? payablePence
+          : (row.estimated_total_pence != null ? Number(row.estimated_total_pence) : null),
+        existingStatus: row.status ?? null,
+        existingProviderState: row.provider_state ?? null,
+        existingResolutionStatus:
+          (row as { payment_resolution_status?: string | null }).payment_resolution_status ?? null,
+        existingCaptureConfirmationState:
+          (row as { capture_confirmation_state?: string | null }).capture_confirmation_state ?? null,
+        refundedAmountPence:
+          (row as { refunded_amount_pence?: number | null }).refunded_amount_pence ?? null,
+        hasOpenReceivable: (openReceivableCount ?? 0) > 0,
+        existingRecoveryRequired:
+          Boolean((row as { recovery_required?: boolean | null }).recovery_required),
+        nowIso,
+      });
       await transitionPaymentSession(supabase, {
         sessionId: row.id,
-        patch: {
-          status: "captured",
-          provider_state: "COMPLETED",
-          captured_amount_pence: amountMinor > 0 ? amountMinor : null,
-          captured_at: nowIso,
-          provider_state_verified_at: nowIso,
-          provider_state_verified_by: "sweep_completed_heal",
-          updated_at: nowIso,
-        },
+        patch: healProjection.patch,
         source: "sweep",
       });
       await supabase.from("trips").update({
@@ -444,16 +469,9 @@ serve(async (req) => {
         provider_charge_id: row.provider_order_id,
         updated_at: nowIso,
       }).eq("id", tripId);
-      const requestedTip = expiredUnclosedTipWindowForbidsTipCapture(trip)
-        ? expiryFareOnlyTipPence(trip.tip_pence ?? trip.tip_amount_pence)
-        : Math.max(0, Math.round(Number(trip.tip_pence ?? trip.tip_amount_pence ?? 0)));
       const coveredTip = tipCollectedFromConfirmedCapture({
         captureAmountPence: amountMinor,
-        farePlusTipPence: computeCaptureAmount(
-          trip as never,
-          "completed",
-          requestedTip,
-        ).capture_amount_pence,
+        farePlusTipPence: payablePence,
         requestedTipPence: requestedTip,
       });
       if (coveredTip.tipShortfallPence > 0) {
