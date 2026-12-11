@@ -63,8 +63,10 @@ interface RiderFeedback {
   driver?: {
     first_name: string;
     last_name: string;
+    driver_code?: string | null;
   };
   trip?: {
+    trip_code?: string | null;
     pickup_address: string;
     dropoff_address: string;
   };
@@ -114,6 +116,7 @@ export default function RiderFeedback() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [contentFilter, setContentFilter] = useState<'all' | 'with_comments'>('all');
   const [selectedFeedback, setSelectedFeedback] = useState<RiderFeedback | null>(null);
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
   const [adminNotes, setAdminNotes] = useState('');
@@ -145,7 +148,7 @@ export default function RiderFeedback() {
   // Reset to page 1 when filters change
   useEffect(() => {
     setPage(1);
-  }, [searchQuery, statusFilter, typeFilter]);
+  }, [searchQuery, statusFilter, typeFilter, contentFilter]);
 
   const fetchStats = useCallback(async () => {
     try {
@@ -198,8 +201,8 @@ export default function RiderFeedback() {
         .from('rider_feedback')
         .select(`
           id, trip_id, customer_id, driver_id, rating, comment, feedback_type, status, admin_notes, created_at, updated_at,
-          driver:drivers(first_name, last_name),
-          trip:trips(pickup_address, dropoff_address)
+          driver:drivers(first_name, last_name, driver_code),
+          trip:trips(trip_code, pickup_address, dropoff_address)
         `, { count: 'exact' })
         .order('created_at', { ascending: false });
 
@@ -208,6 +211,9 @@ export default function RiderFeedback() {
       }
       if (typeFilter !== 'all') {
         query = query.eq('feedback_type', typeFilter);
+      }
+      if (contentFilter === 'with_comments') {
+        query = query.not('comment', 'is', null).neq('comment', '').neq('comment', 'skipped');
       }
       if (searchQuery.trim()) {
         query = query.or(`comment.ilike.%${searchQuery.trim()}%`);
@@ -272,7 +278,7 @@ export default function RiderFeedback() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, statusFilter, typeFilter, searchQuery]);
+  }, [page, statusFilter, typeFilter, contentFilter, searchQuery]);
 
   const fetchFormData = useCallback(async () => {
     try {
@@ -431,7 +437,8 @@ export default function RiderFeedback() {
 
   const getDriverName = (driver: RiderFeedback['driver']) => {
     if (driver) {
-      return `${driver.first_name} ${driver.last_name}`;
+      const name = `${driver.first_name} ${driver.last_name}`.trim();
+      return driver.driver_code ? `${name} (${driver.driver_code})` : name;
     }
     return 'N/A';
   };
@@ -562,6 +569,18 @@ export default function RiderFeedback() {
                   {TYPE_OPTIONS.map(opt => (
                     <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={contentFilter}
+                onValueChange={(v) => setContentFilter(v as 'all' | 'with_comments')}
+              >
+                <SelectTrigger className="w-[165px]">
+                  <SelectValue placeholder="Content" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Entries</SelectItem>
+                  <SelectItem value="with_comments">With Tags / Comments</SelectItem>
                 </SelectContent>
               </Select>
               <Button variant="outline" size="icon" onClick={handleRefresh}>
@@ -763,7 +782,9 @@ export default function RiderFeedback() {
 
               {selectedFeedback.trip && (
                 <div className="p-3 bg-muted/50 rounded-lg">
-                  <p className="text-xs text-muted-foreground mb-1">Trip Details</p>
+                  <p className="text-xs text-muted-foreground mb-1">
+                    Trip Details{selectedFeedback.trip.trip_code ? ` · ${selectedFeedback.trip.trip_code}` : ''}
+                  </p>
                   <p className="text-sm">
                     <span className="font-medium">From:</span> {selectedFeedback.trip.pickup_address}
                   </p>
@@ -772,6 +793,11 @@ export default function RiderFeedback() {
                   </p>
                 </div>
               )}
+
+              <p className="text-xs text-muted-foreground rounded-md bg-blue-500/10 border border-blue-500/20 px-3 py-2">
+                Marking feedback as <strong>Reviewed</strong> publishes recognised feedback tags to Driver Standards
+                (up to 3 latest, with no customer names, IDs, or free text).
+              </p>
 
               {/* Admin Notes */}
               <div className="space-y-2">

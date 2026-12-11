@@ -29,10 +29,12 @@ export interface DriverStandardsTrendPoint {
 }
 
 export interface DriverStandardsCommitmentWarning {
+  id?: string;
   at: string;
-  warning_type: "moving_away" | "no_progress";
-  message: string;
+  warning_type: "moving_away" | "no_progress" | string;
+  reason?: string | null;
   trip_id: string;
+  trip_code?: string | null;
 }
 
 export interface DriverStandardsActivity {
@@ -88,14 +90,15 @@ export const DRIVER_STANDARDS_ROUTE = "/driver/star-rating";
 export const DRIVER_STANDARDS_COPY = {
   screenTitle: "Driver Standards",
   subtitle: "Your performance for the last 30 days",
-  metricsRefreshNote: "Metrics update every 24 hours",
+  metricsRefreshNote: "Updated from live trip records",
   notEnoughData: "Not enough data yet",
+  noReviewedFeedback: "No reviewed passenger feedback yet",
   basedOnRatings: (count: number, window: number) =>
     `Based on last ${Math.min(count, window)} ratings`,
   helpTitle: "About Driver Standards",
   helpBody:
     "Your Driver Standards score combines customer ratings, trip reliability, and acceptance behaviour over the selected period. " +
-    "Metrics refresh once every 24 hours and require enough trips before percentages are shown.",
+    "Metrics are calculated from live trip records and require enough measured trips before percentages are shown.",
   viewStandards: "View Driver Standards",
   viewPerformance: "View Driver Standards",
   newDriverNote: "New drivers start at 5.00 until customer ratings are received",
@@ -107,7 +110,7 @@ export const DRIVER_STANDARDS_COPY = {
   dislikedFallbackNote: "No issues reported yet.",
   complimentsFallbackNote: "No compliments yet.",
   windowNote: (windowSize: number) =>
-    `Based on your last ${windowSize} ratings. Metrics refresh every 24 hours.`,
+    `Based on your last ${windowSize} ratings. Updated from live trip records.`,
   statusLabels: {
     excellent: "Excellent",
     good: "Good",
@@ -132,27 +135,39 @@ export function formatRating(value: number | null | undefined): string {
   return value.toFixed(2);
 }
 
+/**
+ * Per-metric quality badges aligned with backend overall standing SSOT:
+ * - acceptance: >=90 Excellent, >=80 Good, >=70 Needs Work, <70 At Risk
+ * - cancellation: <=7 Excellent, <=12 Good, <=15 Needs Work, >15 At Risk
+ * - rating: >=4.8 Excellent, >=4.5 Good, >=4.0 Needs Work, <4.0 At Risk
+ * - pickup / on_time / completion: >=95 Excellent, >=90 Good, >=80 Needs Work, <80 At Risk
+ */
 export function metricQualityLabel(
   metric: "acceptance" | "cancellation" | "completion" | "pickup" | "on_time" | "rating",
   value: number | null,
 ): string | null {
   if (value == null) return null;
   switch (metric) {
+    case "acceptance":
+      if (value >= 90) return "Excellent";
+      if (value >= 80) return "Good";
+      if (value >= 70) return "Needs Work";
+      return "At Risk";
     case "cancellation":
       if (value <= 7) return "Excellent";
       if (value <= 12) return "Good";
-      if (value <= 15) return "Fair";
-      return "Needs work";
+      if (value <= 15) return "Needs Work";
+      return "At Risk";
     case "rating":
       if (value >= 4.8) return "Excellent";
-      if (value >= 4.5) return "Very Good";
-      if (value >= 4.0) return "Good";
-      return "Needs work";
+      if (value >= 4.5) return "Good";
+      if (value >= 4.0) return "Needs Work";
+      return "At Risk";
     default:
       if (value >= 95) return "Excellent";
-      if (value >= 90) return "Very Good";
-      if (value >= 80) return "Good";
-      return "Needs work";
+      if (value >= 90) return "Good";
+      if (value >= 80) return "Needs Work";
+      return "At Risk";
   }
 }
 

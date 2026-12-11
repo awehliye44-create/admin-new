@@ -100,6 +100,7 @@ jobs:
             supabase/tests/_shared/customerAlertSoundContractLock.test.ts \
             supabase/tests/_shared/customerFcmHttpV1TransportLock.test.ts \
             supabase/tests/_shared/driverStandardsV2AndV1CompatLock.test.ts \
+            supabase/tests/_shared/driverStandardsRelease1ScreenFixesLock.test.ts \
             supabase/functions/scheduled-dispatch/lib/scheduledExclusiveCountdownFullWindowLock.test.ts \
             supabase/functions/scheduled-dispatch/lib/scheduledActivationTechnicalRecoveryLock.test.ts
 

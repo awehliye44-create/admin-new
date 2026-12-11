@@ -157,13 +157,11 @@ export function DriverStandardsPanelContent({
     count: Number(data.rating_breakdown[String(stars)] ?? 0),
   }));
   const maxBreakdown = Math.max(...breakdownRows.map((r) => r.count), 1);
-  const positiveTags = data.customer_feedback_tags.filter((t) =>
-    ['Excellent service', 'Smooth journey', 'Friendly driver', 'Clean car', 'Punctual arrival', 'Safe driving'].includes(t.tag),
+  const recentFeedback = (data.recent_passenger_feedback ?? []).slice(0, 3);
+  const commitmentCount = Math.max(
+    data.commitment_warning_count ?? 0,
+    data.commitment_warnings.length,
   );
-  const negativeTags = data.customer_feedback_tags.filter((t) =>
-    !positiveTags.some((p) => p.tag === t.tag),
-  );
-
   const trendData = data.performance_trend.map((point) => ({
     ...point,
     label: point.date.slice(5),
@@ -329,32 +327,32 @@ export function DriverStandardsPanelContent({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-medium">What customers say</CardTitle>
+            <CardTitle className="text-sm font-medium">Passenger feedback</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {positiveTags.length === 0 && negativeTags.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{DRIVER_STANDARDS_COPY.notEnoughData}</p>
+          <CardContent className="space-y-3">
+            {recentFeedback.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {DRIVER_STANDARDS_COPY.noReviewedFeedback}
+              </p>
             ) : (
-              <>
-                {positiveTags.map((tag) => (
-                  <div key={tag.tag} className="flex items-center justify-between text-sm">
-                    <span className="inline-flex items-center gap-2">
-                      <ThumbsUp className="h-4 w-4 text-emerald-500" />
-                      {tag.tag}
-                    </span>
-                    <span className="text-muted-foreground tabular-nums">{tag.count}</span>
-                  </div>
-                ))}
-                {negativeTags.map((tag) => (
-                  <div key={tag.tag} className="flex items-center justify-between text-sm">
-                    <span className="inline-flex items-center gap-2">
-                      <ThumbsDown className="h-4 w-4 text-rose-500" />
-                      {tag.tag}
-                    </span>
-                    <span className="text-muted-foreground tabular-nums">{tag.count}</span>
-                  </div>
-                ))}
-              </>
+              recentFeedback.map((entry, idx) => (
+                <div
+                  key={`${entry.created_at}-${entry.label}-${idx}`}
+                  className="flex items-center justify-between gap-3 text-sm"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {entry.tone === 'negative' ? (
+                      <ThumbsDown className="h-4 w-4 text-rose-500 shrink-0" />
+                    ) : (
+                      <ThumbsUp className="h-4 w-4 text-emerald-500 shrink-0" />
+                    )}
+                    <span>{entry.label}</span>
+                  </span>
+                  <span className="text-muted-foreground tabular-nums shrink-0">
+                    {entry.rating}★
+                  </span>
+                </div>
+              ))
             )}
           </CardContent>
         </Card>
@@ -377,10 +375,10 @@ export function DriverStandardsPanelContent({
                 <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="acceptance_rate" name="Acceptance" stroke="#22c55e" dot={false} />
-                <Line type="monotone" dataKey="pickup_reliability_rate" name="Pickup reliability" stroke="#3b82f6" dot={false} />
-                <Line type="monotone" dataKey="on_time_arrival_rate" name="On-time arrival" stroke="#a855f7" dot={false} />
-                <Line type="monotone" dataKey="cancellation_rate" name="Cancellation" stroke="#ef4444" dot={false} />
+                <Line type="monotone" dataKey="acceptance_rate" name="Acceptance" stroke="#22c55e" dot={{ r: 2 }} connectNulls={false} />
+                <Line type="monotone" dataKey="pickup_reliability_rate" name="Pickup reliability" stroke="#3b82f6" dot={{ r: 2 }} connectNulls={false} />
+                <Line type="monotone" dataKey="on_time_arrival_rate" name="On-time arrival" stroke="#a855f7" dot={{ r: 2 }} connectNulls={false} />
+                <Line type="monotone" dataKey="cancellation_rate" name="Cancellation" stroke="#ef4444" dot={{ r: 2 }} connectNulls={false} />
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -388,26 +386,47 @@ export function DriverStandardsPanelContent({
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-sm font-medium">Commitment warnings</CardTitle>
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-sm font-medium">Commitment reminders</CardTitle>
+            <Badge variant="outline" className="tabular-nums">
+              {commitmentCount} this period
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Automatic ONECAB pickup reminders sent when movement towards a pickup pauses or heads away.
+            Separate from passenger feedback and Pickup reliability.
+          </p>
         </CardHeader>
         <CardContent>
           {data.commitment_warnings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No pickup commitment reminders in this period.
+              No automatic pickup reminders in this period.
             </p>
           ) : (
             <ul className="space-y-2">
-              {data.commitment_warnings.map((warning) => (
+              {data.commitment_warnings.map((warning, idx) => (
                 <li
-                  key={`${warning.trip_id}-${warning.at}-${warning.warning_type}`}
-                  className="flex items-start gap-2 text-sm"
+                  key={warning.id ?? `${warning.trip_id}-${warning.at}-${warning.warning_type}-${idx}`}
+                  className="flex items-start gap-2 text-sm border-b last:border-b-0 pb-2 last:pb-0"
                 >
                   <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p>{warning.message}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatActivityTime(warning.at)} · Advisory only
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">
+                        {warning.reason ??
+                          (warning.warning_type === 'moving_away'
+                            ? 'Moved away from pickup'
+                            : warning.warning_type === 'no_progress'
+                              ? 'No movement towards pickup'
+                              : 'Automatic pickup reminder')}
+                      </span>
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {warning.trip_code || `Trip ${warning.trip_id.slice(0, 8).toUpperCase()}`}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {formatActivityTime(warning.at)} · Automatic ONECAB pickup reminder
                     </p>
                   </div>
                 </li>
