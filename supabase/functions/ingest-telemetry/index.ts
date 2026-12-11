@@ -440,6 +440,13 @@ const ALLOWED_METADATA_KEYS = new Set([
   "consecutive_soft_skips",
   "trip_realtime_age_ms",
   "last_applied_age_ms",
+  // Cold-start wall-clock vs active-foreground separation (background prewarm/suspension audit)
+  "wall_clock_total_ms",
+  "active_foreground_ms",
+  "background_suspended_ms",
+  "background_transition_count",
+  "started_in_background",
+  "was_background_suspended",
 ]);
 
 interface TelemetryEvent {
