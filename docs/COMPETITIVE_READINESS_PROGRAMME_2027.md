@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-12 (08:45 UTC)
+**Last updated:** 2026-12-12 (13:25 UTC)
 
 Pointers:
 
@@ -98,6 +98,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | C-PAY-01 | Payment hold / capture clarity under fare change + Google Pay preauth bind reliability | P0 | Revolut incremental auth SSOT; no Stripe; **MK-261211-003 (2026-12-11): normal Google Pay booking and capture path = `GENUINE_PRODUCTION_VERIFIED`** (`create-preauth-payment-intent` v563 → `create-trip-after-payment` v565 → `finalize-trip-and-capture` v593; `480p` authorised & `FULLY_CAPTURED`, `FINANCIAL_COMPLETION`, `INV-261211-002` `FULLY_PAID`, `+408p` net earnings, 0 duplicates/orphans/recovery). **Decline, abandonment, alternative payment selection & exceptional recovery remain OPEN** | **GENUINE_PRODUCTION_VERIFIED** (normal GPay booking & capture); exceptional recovery **OPEN** | `MK-261211-003` single-trip: preauth `856 ms`, confirm `684 ms`, create-trip `1,090 ms` (not p95/p99) |
 | C-NOTIF-01 | Heads-up / alert sound Admin remaps | P1 | Admin-authoritative channels; **MK-261211-003 (2026-12-11): observed audible alerts & heads-up notifications (`driver_assigned`, `driver_arrived`, `trip_started`, `trip_completed`; 1 attempt each, 0 duplicates) = `PHYSICAL_VERIFIED`**; remaining untested events & platform/background combinations remain **OPEN** | **PHYSICAL_VERIFIED** (observed events); full sound matrix **OPEN** | `MK-261211-003`: 4/4 lifecycle deliveries `attempts = 1`, `status = sent` |
 | C-OTA-01 | Cold-start-only OTA adoption lag | P1 | Cold-start-only lock preserved; verified `CustomerOtaPendingNoticeHost` & `DriverOtaPendingNoticeHost` read `Updates.useUpdates().downloadedUpdate?.manifest` (**pending** update `otaCritical`, never `currentlyRunning`); live `u.expo.dev` manifests confirm `otaCritical: true` on Customer `cb4be33` and Driver `894aec2` | OTA_PUBLISHED (metadata verified) | Driver `894aec2`: 2 active; Customer `cb4be33`: 0 active; **PHYSICAL_OPEN** |
+| C-SDK-01 | Apple **ITMS-90725**: uploads from **April 2027** require **iOS 27 SDK / Xcode 27+** (Customer **1.0.9(36)** warned — built on iOS **26.5** SDK) | P0 | Isolated EAS Xcode 27 preview → Scene lifecycle already present → prefer SDK 58 **or** SDK 57 ≥57.0.23 path; **no production rebuild solely for this warning**; plan SSOT `onecab-customer-native/docs/APPLE_IOS27_SDK_COMPLIANCE_PLAN_2027.md` | **OPEN** (plan recorded); current store train continues on 26.5 SDK | Deadline **before 1 Feb 2027** readiness; enforcement April 2027 |
 
 ### 4.2 Driver
 
@@ -114,6 +115,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | D-HEAT-01 | No Uber/Bolt-style demand heatmap | P2 | Optional later; not before P0s | OPEN | — |
 | D-DEST-01 | Destination filter / destination mode | P2 | Optional later | OPEN | — |
 | D-EARN-01 | Earnings goals / quests UX depth | P2 | Wallet exists; deepen after P0 | OPEN | — |
+| D-SDK-01 | Same Apple **iOS 27 SDK / Xcode 27** upload floor (April 2027); Driver Expo **57.0.7** behind Customer | P0 | Align Driver Expo patch / SDK 58 plan with Customer; isolated `ios-sdk27-preview` EAS profile; SceneDelegate already present; no production SDK-only submit without approval | **OPEN** (shared plan with C-SDK-01) | Before **1 Feb 2027** |
 
 ### 4.3 Dispatch / Backend (Admin-adjacent)
 
@@ -158,8 +160,9 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 4. **Payment capture reliability** — Revolut path, no Stripe.  
 5. **Navigation + long-session endurance** — Mapbox cost/CPU within locks.  
 6. **Admin ops observability** for MK competitive ops.  
-7. **P2 differentiators** (heatmap, destination mode, Corporate/Guest) only after P0/P1 PASS.  
-8. **Phase D** remains assessment only unless separately approved.
+7. **Apple iOS 27 SDK / Xcode 27 compliance (C-SDK-01 / D-SDK-01)** — isolated preview builds before April 2027 upload floor; complete readiness **before 1 Feb 2027**; no SDK-only production submit without approval.  
+8. **P2 differentiators** (heatmap, destination mode, Corporate/Guest) only after P0/P1 PASS.  
+9. **Phase D** remains assessment only unless separately approved.
 
 ---
 
