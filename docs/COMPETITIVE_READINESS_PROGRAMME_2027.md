@@ -557,7 +557,7 @@ Do **not** retrospectively rewrite historical diagnostic rows.
 | Repair `807cea0` | In published OTA tip lineage |
 | Identity `49211ae` | OTA-compatible; included in **`40e3e20`** iOS-only publish |
 | Primary update `1.0.8(35)` | **`01a2698c-63c9-71d9-8153-13a1be79d7ae`** |
-| Follow-up identity SSOT OTA | Prepared this tranche (broader consumer migration) |
+| Follow-up identity SSOT OTA | **Published** tip **`7ab7462`** — primary `1.0.8(35)` → **`01a269ac-4f80-7934-b818-6e266544035c`** |
 | Device adoption / audible | **OPEN** — not production-verified |
 
 ### DRIVER-APP-P — broadened investigation
