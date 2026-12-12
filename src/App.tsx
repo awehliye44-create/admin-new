@@ -2,10 +2,12 @@ import { Suspense, lazy, type ComponentType, type LazyExoticComponent } from "re
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 import { OfflineDetector } from "@/components/OfflineDetector";
 import { GlobalErrorBoundary } from "@/components/GlobalErrorBoundary";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "@/lib/queryConfig";
+import { loadPageModuleWithRetry, pageChunkReloadKey } from "@/lib/pageModuleLoader";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { StaffProfileProvider } from "@/hooks/useStaffProfile";
@@ -22,30 +24,44 @@ import RevolutBusinessOAuthCallback from "./pages/auth/RevolutBusinessOAuthCallb
 
 const queryClient = createAppQueryClient();
 
-const CHUNK_RELOAD_KEY = "onecab:chunk-reload-at";
 const CHUNK_RELOAD_WINDOW_MS = 60_000;
 
+function PageLoadFailure() {
+  return (
+    <div className="flex min-h-[40vh] w-full items-center justify-center p-8">
+      <div className="max-w-md space-y-4 text-center" role="alert">
+        <h1 className="text-xl font-semibold text-foreground">This page could not be loaded</h1>
+        <p className="text-sm text-muted-foreground">
+          The page files did not arrive. Check your connection, then try again.
+        </p>
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Lazy page loader resilient to stale deploys: when a dynamic import fails
- * (old HTML referencing a chunk that no longer exists after a redeploy),
- * reload once to fetch fresh assets instead of crashing the error boundary.
+ * Retry a failed module download, then reload this route once for stale assets.
+ * A persistent failure gets an explicit recovery action instead of crashing the app.
  */
 function lazyPage(
   loader: () => Promise<{ default: ComponentType<object> }>,
 ): LazyExoticComponent<ComponentType<object>> {
   return lazy(async () => {
     try {
-      return await loader();
+      return await loadPageModuleWithRetry(loader);
     } catch (err) {
-      const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? 0);
+      const reloadKey = pageChunkReloadKey(window.location.pathname);
+      const lastReload = Number(sessionStorage.getItem(reloadKey) ?? 0);
       const canReload = Date.now() - lastReload > CHUNK_RELOAD_WINDOW_MS;
-      if (canReload && typeof window !== "undefined") {
-        sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+      if (canReload) {
+        sessionStorage.setItem(reloadKey, String(Date.now()));
         window.location.reload();
         // Never resolve — page is reloading.
         return new Promise<{ default: ComponentType<object> }>(() => {});
       }
-      throw err;
+      console.error(`[PageLoader] Could not load ${window.location.pathname}`, err);
+      return { default: PageLoadFailure };
     }
   });
 }

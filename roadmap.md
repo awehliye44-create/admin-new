@@ -1,5 +1,7 @@
 # Roadmap — Roles & Permissions
 
+- [x] Fix the shared admin module-import recovery: retry failed downloads, scope reloads per route, and replace persistent crashes with a retry action. Six focused tests pass; a real-browser retry loaded the Service Areas component without errors. The signed-in preview disconnected during navigation, so the full signed-in screen remains unverified.
+
 - [x] Verify trip-detail monitoring finding: later migration already restored signed-in lookup access; closed as stale.
 - [x] Repair admin document replacements in place; reproduced the original failure, passed 21 isolated database assertions and 11 targeted upload tests, confirmed the live correction and lookup access, and resolved the document finding. Signed-in Add Documents and rider/driver lookup screens remain unverified because this user-managed Supabase project cannot provide a test session.
 
