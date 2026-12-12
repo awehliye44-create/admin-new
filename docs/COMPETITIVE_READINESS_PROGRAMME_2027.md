@@ -579,4 +579,62 @@ Doc: Driver `docs/DRIVER_APP_P_NATIVE_TEARDOWN_INVESTIGATION.md`.
 Driver OTA **HELD**; Customer B2 **10%**; no Android sound OTA; no store submit;
 no Edge/DB/B2 expansion.
 
-*End of programme charter + register (updated 2026-12-12 §16).*
+---
+
+## 17. Customer review freeze + Driver P0 execution (2026-12-12 ~14:10 UTC)
+
+### Customer store review (console — not physical proof)
+
+| Platform | Candidate | Review status | Release method |
+|---|---|---|---|
+| Apple | iOS **1.0.9 (36)** | **Waiting for Review** (submitted today 13:32) | **Automatically release this version** after approval; phased release **off** (all users immediately); keep existing rating |
+| Google | Android **1.0.9 (68)** | **Available on Google Play** — full rollout (published **2026-12-12 14:04**) | Managed publishing was **OFF** → auto-published after approval |
+
+Customer RC **frozen** through remaining Apple review: no unnecessary Customer code / OTA / native rebuild / SDK upgrade.
+`VERIFIED_PHASE_C_*` remain **empty**. B2 **10%**. Store publish ≠ functional / Phase C / sound verification.
+
+### DRIVER-APP-P — concurrency audit completed (native still unshipped)
+
+- Prior `NSLock` / `withState` on `latestFix` + tick claim: acknowledged on master.
+- Follow-up lifecycle harden: stop clears fix under lock; utility block aborts after stop before sample/ping;
+  `running` gated through `withState`. Lock tests expanded.
+- Still **P0 OPEN** until dSYM `482DC033…` symbolicates the IPS and a candidate native build soaks.
+
+### DRIVER-APP-N — Sentry stack retrieved (same App Store UUID; different cause)
+
+| Field | Result |
+|---|---|
+| Event | `dadddda6a5ba4930b87d6550c072ca24` |
+| Native | App Store **1.0.7(16)** `app_id` **`482DC033…`** (OTA tags still wrongly said 1.0.6(4)) |
+| Stack | Main thread: `CALayer setFrame` → MapboxCoreMaps → MapboxCommon `condition_variable` wait |
+| Breadcrumb | `driver_map.surface_recovery` `style_stall` @ 08:00:25Z; hang @ 08:00:27Z; `DidFinishRenderingMapFully is not supported` |
+| Mitigation | Cold-start generation-0 style stall **15 s** (was 8 s remount); doc `docs/DRIVER_APP_N_STARTUP_HANG_INVESTIGATION.md` |
+| Verdict | Independent of heartbeat UAF; **P0 OPEN** pending physical cold-start Instruments |
+
+### Navigation
+
+Code+locks for false-reroute / blue geometry recovery / stale response / roundabout / gold icons /
+map teardown guards remain **CODE_READY**. Physical nav matrix + icon device screenshots still **OPEN**.
+Driver OTA **HELD**.
+
+### Consolidated Driver native RC (prep only — no store submit)
+
+| Field | Value |
+|---|---|
+| Live App Store | **1.0.7 (16)** |
+| Checked-in defaults | iOS **1.0.7 (17)** / Android **67** |
+| Next consolidated candidate (after native regen) | Prefer **1.0.8 (18)** / Android **68+** once heartbeat + map cold-start + identity land in one binary |
+| Includes when cut | Heartbeat lock+lifecycle, map cold-start stall, nav recovery lineage, native identity SSOT |
+| Gates | Physical regression + artifact UUID traceability; OTA HELD; **no store submit without separate approval** |
+
+### dSYM
+
+Sentry project has **0** debug files for `482DC033…`. ASC Issuer ID still missing for API download.
+Token present locally for event read only. Do not upload mismatched IPAs.
+
+### Gates preserved
+
+Driver OTA **HELD**; Customer B2 **10%**; no Edge/DB/B2 expansion; no financial/dispatch policy change;
+iOS 27 / Xcode 27 work stays **isolated** from these RCs.
+
+*End of programme charter + register (updated 2026-12-12 §17).*
