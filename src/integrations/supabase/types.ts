@@ -8379,11 +8379,15 @@ export type Database = {
           created_at: string
           driver_id: string
           id: string
+          initial_distance_m: number | null
+          initial_lat: number | null
+          initial_lng: number | null
           last_distance_m: number | null
           last_progress_at: string
           min_distance_m: number | null
           moving_away_warned_at: string | null
           no_progress_warned_at: string | null
+          offer_id: string | null
           pickup_lat: number
           pickup_lng: number
           started_at: string
@@ -8397,11 +8401,15 @@ export type Database = {
           created_at?: string
           driver_id: string
           id?: string
+          initial_distance_m?: number | null
+          initial_lat?: number | null
+          initial_lng?: number | null
           last_distance_m?: number | null
           last_progress_at?: string
           min_distance_m?: number | null
           moving_away_warned_at?: string | null
           no_progress_warned_at?: string | null
+          offer_id?: string | null
           pickup_lat: number
           pickup_lng: number
           started_at?: string
@@ -8414,11 +8422,15 @@ export type Database = {
           created_at?: string
           driver_id?: string
           id?: string
+          initial_distance_m?: number | null
+          initial_lat?: number | null
+          initial_lng?: number | null
           last_distance_m?: number | null
           last_progress_at?: string
           min_distance_m?: number | null
           moving_away_warned_at?: string | null
           no_progress_warned_at?: string | null
+          offer_id?: string | null
           pickup_lat?: number
           pickup_lng?: number
           started_at?: string
@@ -8504,6 +8516,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "platform_collected_driver_financial_summary"
             referencedColumns: ["driver_id"]
+          },
+          {
+            foreignKeyName: "driver_commitment_sessions_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: false
+            referencedRelation: "ride_offers"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "driver_commitment_sessions_trip_id_fkey"
@@ -22483,6 +22502,8 @@ export type Database = {
           driver_offer_fare: number | null
           driver_respond_by: string | null
           effective_commission_percent: number | null
+          estimated_pickup_eta_seconds: number | null
+          estimated_pickup_eta_source: string | null
           eta_seconds: number | null
           expires_at: string
           grace_window_expires_at: string | null
@@ -22502,6 +22523,7 @@ export type Database = {
           status: string
           trip_id: string
           updated_at: string
+          verified_journey_start_at: string | null
           wave_commission_reduction_percent: number | null
         }
         ComputedFields: never
@@ -22527,6 +22549,8 @@ export type Database = {
           driver_offer_fare?: number | null
           driver_respond_by?: string | null
           effective_commission_percent?: number | null
+          estimated_pickup_eta_seconds?: number | null
+          estimated_pickup_eta_source?: string | null
           eta_seconds?: number | null
           expires_at: string
           grace_window_expires_at?: string | null
@@ -22546,6 +22570,7 @@ export type Database = {
           status?: string
           trip_id: string
           updated_at?: string
+          verified_journey_start_at?: string | null
           wave_commission_reduction_percent?: number | null
         }
         Update: {
@@ -22570,6 +22595,8 @@ export type Database = {
           driver_offer_fare?: number | null
           driver_respond_by?: string | null
           effective_commission_percent?: number | null
+          estimated_pickup_eta_seconds?: number | null
+          estimated_pickup_eta_source?: string | null
           eta_seconds?: number | null
           expires_at?: string
           grace_window_expires_at?: string | null
@@ -22589,6 +22616,7 @@ export type Database = {
           status?: string
           trip_id?: string
           updated_at?: string
+          verified_journey_start_at?: string | null
           wave_commission_reduction_percent?: number | null
         }
         Relationships: [
@@ -36888,6 +36916,18 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      record_verified_journey_start_to_pickup: {
+        Args: {
+          p_accuracy?: number
+          p_driver_id: string
+          p_gps_recorded_at: string
+          p_lat: number
+          p_lng: number
+          p_speed?: number
+          p_trip_id: string
+        }
+        Returns: boolean
       }
       recover_authorised_paid_booking_sessions: {
         Args: { p_limit?: number }
