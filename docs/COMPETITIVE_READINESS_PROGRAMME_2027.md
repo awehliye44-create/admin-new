@@ -525,4 +525,55 @@ Native-first Sentry / bind identity on Customer **`49211ae`** / Driver **`44beaf
 
 Driver OTA **HELD**; Customer B2 **10%**; no Android sound OTA; no native store submit; no Edge / DB / B2 expansion / financial or dispatch policy changes.
 
-*End of programme charter + register (updated 2026-12-12 §15).*
+---
+
+## 16. Native identity SSOT expansion + DRIVER-APP-P heartbeat hypothesis (2026-12-12 ~09:50 UTC)
+
+### Native identity — permanent cross-platform standard
+
+Driver + Customer now share authoritative helpers in `nativeAppIdentity.ts`:
+
+- `resolveAuthoritativeAppVersion` / `BuildNumber` / `VersionLabel`
+- `resolveSeparatedClientIdentity` (native ≠ expoConfig ≠ runtime ≠ loaded OTA)
+- `resolveTelemetryAppIdentityFields` for perf / sound / cold-start / bind
+
+Consumers migrated: Sentry release/dist + tags (`native_*`, `expo_runtime_version`,
+`loaded_update_id`), Admin device bind, lifecycle/offer/rating/cancel/go-online/
+earnings/wallet/scheduled telemetry, OTA diagnostics, alert-sound sync, sidebar /
+support diagnostics. Lock: `nativeAppIdentityAuthority.lock.test.ts`.
+
+**Sentry sourcemap association:** OTA archives continue to key
+`onecab-customer@<version>` / dist `<build>` from the **runtime train**
+(`1.0.8(35)` → release `1.0.8` dist `35`), matching native Info.plist on those
+binaries. Native-first release/dist does **not** break map association for
+store trains where marketing version equals runtime major.minor.patch.
+
+Do **not** retrospectively rewrite historical diagnostic rows.
+
+### Customer iOS sound OTA status
+
+| Item | Status |
+|---|---|
+| Repair `807cea0` | In published OTA tip lineage |
+| Identity `49211ae` | OTA-compatible; included in **`40e3e20`** iOS-only publish |
+| Primary update `1.0.8(35)` | **`01a2698c-63c9-71d9-8153-13a1be79d7ae`** |
+| Follow-up identity SSOT OTA | Prepared this tranche (broader consumer migration) |
+| Device adoption / audible | **OPEN** — not production-verified |
+
+### DRIVER-APP-P — broadened investigation
+
+Doc: Driver `docs/DRIVER_APP_P_NATIVE_TEARDOWN_INVESTIGATION.md`.
+
+- **Not** confirmed Mapbox (Mapbox/Metal absent from faulting frames).
+- Strong register evidence for `OneCabNativeHeartbeat` `CLLocation`+`Date` on
+  `utility-qos` without synchronisation → minimal `NSLock` local repair
+  (native binary required; OTA cannot ship).
+- Symbol confirmation still requires dSYM UUID **`482DC033-…`** (owner).
+- Map teardown guards retained. DRIVER-APP-N independent / OPEN.
+
+### Gates
+
+Driver OTA **HELD**; Customer B2 **10%**; no Android sound OTA; no store submit;
+no Edge/DB/B2 expansion.
+
+*End of programme charter + register (updated 2026-12-12 §16).*
