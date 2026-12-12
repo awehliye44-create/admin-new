@@ -761,4 +761,86 @@ No actual p50 improvement claimed from MK-261211-004 yet (nav OTA; activation pe
 - Accept / Arrive / Scheduled Accept / Complete-to-Rate still above 1 s technical p50 (Edge/network dominated)
 - Customer freeze · B2 **10%** · Phase C allowlists **empty** · no Edge/DB · no store submit
 
-*End of programme charter + register (updated 2026-12-12 §19).*
+---
+
+## 20. Nav OTA adoption + RC completeness + Accept/telemetry audit (2026-12-12 ~15:45 UTC)
+
+### Navigation OTA adoption (MK-261211-004)
+
+| Field | Result |
+|---|---|
+| First adopter | **Ahmed Osman Wehliye** · iOS · runtime `1.0.6(4)` · loaded `01a26ae3-a530-7913-8f95-1678631f9486` · registered **15:40:50Z** |
+| Other active drivers | Still on prior OTAs (`01a266fd…` / `01a266fb…`) — cold-start activation pending |
+| MK0007 | No driver row matched by name/email/internal profile code in this query window |
+| Nav milestone rows since publish | **0** (no post-OTA active-trip nav ingest yet) |
+| Physical verification | **OPEN** — no forced reload |
+| Rollback | Prior MK-261211-003 groups retained (see §19) |
+
+Functional nav outcomes (reroute / blue route / icons / roundabouts) remain **unverified in production** until adopters complete live trips + feedback.
+
+### Native RC completeness — **do not submit**
+
+| SHA | Role |
+|---|---|
+| `151f1ac977` | EAS RC build tip (iOS 18 / Android 68 FINISHED) |
+| `0ba00339` | Master tip with full APP-P/N native+JS |
+| `e3072bf1` | Published nav OTA (JS-only; no native heartbeat) |
+
+**Diff `151f1ac` → `0ba00339` is not docs-only.** Missing on both FINISHED candidates:
+
+1. **`sessionGeneration`** heartbeat stale-worker gate (DRIVER-APP-P) — RC has `NSLock` only  
+2. **FrameFully / LoadingMap / remount deferral** (DRIVER-APP-N) — RC still wires unsupported `MapFully`
+
+Installable Android APK archived: `driver-1.0.8-68-universal.apk` (bundletool universal, **debug-signed** sideload QA). No store submit. No automatic rebuild this tranche — rebuild from `0ba00339+` required before any submission approval.
+
+Heartbeat defect is **not fixed** in current production store binaries or these RC candidates.
+
+### Accept latency — correlated request decomposition (n=14 with Edge breakdown, 14d)
+
+Do **not** subtract independent percentiles across different cohorts; figures below are **p50 within the same correlated rows**:
+
+| Segment | p50 (ms) | Notes |
+|---|---:|---|
+| Client pre-Edge | **30** | getSession/auth context ~10 |
+| Client TTFB / Edge RTT | **1648 / 1698** | Dominates wall time |
+| Edge execution (`edge_total_ms`) | **646** | Auth ~158 · validation ~74 · lock ~61 · pre-RPC parallel ~119 · accept RPC/assign ~208 |
+| Transport gap (`edge_rtt − edge_total`) | **1115** | Mobile network / TLS / connection — largest residual |
+| Response → state / UI interactive | **2 / 0** | Not the bottleneck |
+
+Evidence-backed opportunities (no speculative Edge deploy this tranche):
+
+1. Reduce **transport gap** via connection reuse / warm Edge path measurement on device  
+2. Review **Edge auth (~158 ms)** and eligibility/docs lookup (~74 ms) for safe caching — financial/dispatch SSOT must hold  
+3. Client Accept path already ~30 ms — further client micro-opts will not hit sub-second alone  
+
+Sub-second Accept requires cutting transport + Edge execution together; single-trip proof (806 ms on 2026-12-11) shows it is achievable when Edge RTT ~775 and `edge_total` ~489.
+
+### Offer-to-card PERF_TIMEOUT outliers (retained)
+
+| When | ms | Outcome | Flow | Runtime |
+|---|---:|---|---|---|
+| 2026-12-01 | **40126** | `fetch_miss` | `notification_tap` | Android `1.0.6(64)` |
+| 2026-11-29 | **30818** | `success` | `notification_tap` | Android `1.0.6(64)` |
+
+Both exceed the 10 s `timeout_budget_ms` label while spanning notification-tap → card. Consistent with **background / wake / hydration recovery** (not pure foreground Realtime). Kept in p99. Start Trip / Complete-to-Rate tails remain **elevated `edge_ttfb_ms`** transport stalls.
+
+Cold-start max **1.7e6 ms** remains classified as **measurement anomaly**; p99 ~15 s includes real error/recovery paths.
+
+### Decline / cancel-sheet telemetry — rejection mechanism confirmed
+
+| Check | Result |
+|---|---|
+| `ingest-telemetry` `verify_jwt` | **false** |
+| Anon Bearer probe (`driver_cancel_sheet_ui`) | **HTTP 200 ingested:1** — then deleted |
+| Suspected anon-only auth block | **DISPROVEN** |
+| Driver declines (30d `ride_offers`) | **3** (all 2026-11-20…26) · **0** telemetry rows |
+| Driver cancels (30d `trips`) | **0** (`cancelled_by` = system/admin/rider only) |
+| Client instrumentation | Present on OTA tip for decline + cancel sheet + cancel→home |
+
+**Gap interpretation:** cancel-sheet zero rows match **zero driver-initiated cancels**. Decline zero rows despite 3 Nov declines remains an **emit-path / historical instrumentation** defect to repair on next approved client ship (ensure `completeOfferDeclinePerf` always fires; add sheet-dismiss `abandon` emit). **No Edge deploy** prepared without approval.
+
+### Still P0 OPEN / boundaries
+
+DRIVER-APP-P/N **OPEN** · nav physical **OPEN** · Accept p50 still Edge/transport-bound · Customer freeze · B2 **10%** · Phase C empty · no Edge/DB · no store submit.
+
+*End of programme charter + register (updated 2026-12-12 §20).*
