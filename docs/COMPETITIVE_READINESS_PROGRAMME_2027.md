@@ -696,6 +696,69 @@ iOS 27 / Xcode 27 work stays **isolated** from these RCs.
 
 ### Gates
 
-Driver OTA **HELD**; Customer B2 **10%**; no Edge/DB/B2 expansion; iOS 27 isolated.
+Driver OTA **HELD** (superseded by §19 nav OTA publication); Customer B2 **10%**; no Edge/DB/B2 expansion; iOS 27 isolated.
 
-*End of programme charter + register (updated 2026-12-12 §18).*
+---
+
+## 19. Driver navigation OTA published + RC FINISHED (2026-12-12 ~15:35 UTC)
+
+### Driver navigation OTA — **PUBLISHED** (HOLD lifted for this tranche only)
+
+| Field | Result |
+|---|---|
+| Message | **MK-261211-004** false-reroute / blue-route recovery / stuck Rerouting / roundabout / gold icons / FrameFully lifecycle |
+| Publish SHA | `e3072bf1ab2bdcfb12cbd8087e6dec05ce017cca` |
+| Branch | `ota/production-compat-2026-12-12-nav-lifecycle` (not master — master is RN **0.86.3**) |
+| Compat | RN **0.86.0** / Expo **~57.0.7** / Hermes **250829098.0.14** — `OTA_COMPAT_PASS` |
+| Excluded | Native heartbeat NSLock / `sessionGeneration` (DRIVER-APP-P) |
+| Activation | Cold-start only — **no** forced reload / **no** active-trip interrupt |
+| Physical | **OPEN** (devices offline ≠ publish blocker for this approved OTA) |
+
+| Runtime | Platform | Group ID | Update ID |
+|---|---|---|---|
+| 1.0.7(17) | ios | `cb0232fa-7013-48e7-8f3e-b31289c922d0` | `01a26ae0-b96c-7458-abb4-0218a721a792` |
+| 1.0.7(67) | android | `ddec4e72-9b0c-47c1-a472-0f1c86412da3` | `01a26ae1-cf38-7d34-b912-17e95e9509cd` |
+| 1.0.7(16) | ios | `998a4637-356a-48d6-86ce-180626f4cbbf` | `01a26ae2-7f83-796d-bd8e-b6d16c610832` |
+| 1.0.7(66) | android | `90fd272a-8a48-4d18-b3a2-8c1f6e492949` | `01a26ae3-123d-79f7-aeee-f36f5cdc63aa` |
+| 1.0.6(4) | ios | `0d1efe44-d383-4af5-9fd0-9d9ae75e3038` | `01a26ae3-a530-7913-8f95-1678631f9486` |
+| 1.0.6(64) | android | `34af428b-36fc-4684-847e-13f22626a5e2` | `01a26ae4-30a1-7e6b-9704-1d56e28d1969` |
+
+Rollback groups (prior MK-261211-003): iOS 17 `52e475c4…` · Android 67 `2a98979c…` · iOS 16 `4fa2eff0…` · Android 66 `f284b6f0…` · iOS 4 `a4c03a31…` · Android 64 `7fa3ca68…`.
+
+Regression: nav/map/OTA locks **114/114 PASS**; `tsc --noEmit` **PASS**; live manifests asserted for all six runtimes.
+
+### Consolidated native RC — both **FINISHED** (no store submit)
+
+| Platform | Build | Status | Artifact |
+|---|---|---|---|
+| iOS 1.0.8(18) | `313495ac-14d0-438e-9174-d3508e2aa19f` | **FINISHED** | IPA `idSvetqw2npfYWChFGcekGM_NGOAmc78qhLeI5v8ZfA.ipa` |
+| Android 1.0.8(68) | `6601d6fd-8122-4d4b-9161-1c8476f49933` | **FINISHED** | AAB `YPoZnefkDL3LZ8AnxpPzEjNSKJWIYxUW25aBT5B3a0c.aab` |
+
+Git SHA `151f1ac977…`. Local archive: Driver `docs/release-candidates/artifacts-1.0.8-18-68/`. **No store submission.**
+
+### Performance (14d prod re-query 2026-12-12; no claimed improvement from today’s OTA yet)
+
+| Metric | n | p50 | p95 | p99 | Cause notes |
+|---|---:|---:|---:|---:|---|
+| `driver_accept_ride` | 26 | **1821** | 2387 | 3479 | Dominated by **Edge RTT** p50 **1625 ms**; pre-edge **35 ms**; UI tap→busy / state→interactive ≈ **0** |
+| `driver_scheduled_accept` | 15 | **1217** | 2209 | 2242 | Edge accept RPC path (client UI not the bulk) |
+| `driver_arrive_pickup` | 27 | **1308** | 2913 | 4646 | Edge TTFB often 2–5 s on slow rows |
+| `driver_complete_to_rate_passenger` | 25 | **1317** | 3490 | 8239 | Slow rows show elevated `edge_ttfb_ms` (2–9 s); settlement often sub-second |
+| `driver_offer_receive_to_card` | 56 | **316** | 1005 | **35007** | Healthy success n=53 p50 **308**; p99 = **2 PERF_TIMEOUT** outliers (40.1 s `fetch_miss`, 30.8 s) |
+| `driver_start_trip` | 25 | **766** | 9801 | **11897** | Worst row `edge_ttfb_ms=10945` with `edge_server_ms=756` → **mobile transport stall**, not server CPU |
+| `driver_cold_start_to_home` | 406 | **755** | 2516 | **15215** | Healthy cold `authenticated_active` p50 **766**; p99 includes error/recovery paths; max **1.7e6 ms** is a clock/session anomaly (retain, do not drop) |
+| `driver_rating_to_home` | 22 | **216** | 313 | 360 | Consistently sub-second |
+
+**Decline / cancel-sheet telemetry:** client instrumentation exists (`driver_decline_offer`, `driver_cancel_sheet_ui`, `driver_cancel_to_home`) but **0 rows** in 30d prod. Cancel-sheet emitter posts with **anon-only** fetch (likely auth drop); decline emit path is wired but no stored samples — treat as **telemetry gap OPEN** (not proof that declines never happen).
+
+No actual p50 improvement claimed from MK-261211-004 yet (nav OTA; activation pending cold starts).
+
+### Still P0 OPEN
+
+- **DRIVER-APP-P** (native heartbeat) — requires native RC install; excluded from OTA
+- **DRIVER-APP-N** — FrameFully JS shipped via OTA; native hang verification still **PHYSICAL_OPEN**
+- Nav physical matrix **OPEN**
+- Accept / Arrive / Scheduled Accept / Complete-to-Rate still above 1 s technical p50 (Edge/network dominated)
+- Customer freeze · B2 **10%** · Phase C allowlists **empty** · no Edge/DB · no store submit
+
+*End of programme charter + register (updated 2026-12-12 §19).*
