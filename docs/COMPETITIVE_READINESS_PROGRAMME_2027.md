@@ -379,26 +379,26 @@ Recorded as a **genuine production occurrence** of the **foreground-only Custome
 
 **Underlying reason (iOS `admin_asset_unavailable`):** client download/install path failed to materialise a validated local Admin WAV (generic reason collapsed all download/install failures). Server objects and public URLs are healthy — **not** missing Admin mappings / not outdated-client.
 
-**Local Customer repair (commit pending push):**
+**Local Customer repair (pushed `807cea0`):**
 
 - `alertSoundCache`: `downloadAsync` → **fetch+base64 write fallback**; concurrent coalescing; granular `reason` via `resolveCachedAlertSoundUriDetailed`
 - `syncOs`: surfaces granular reasons; iOS Library install **base64 rewrite** if `copyAsync` fails; preserves prior Library version marker on failure
 - Coordinator: **progressive recovery backoff** (30s → 2m → 5m) on reconnect
 - Heads-up still uses bundled temporary fallback; OS sync never falsely stamps Admin installed
 - Jest alert-sound suites: **73 PASS**
+- **Customer OTA not published** — repair is local until separately approved
 
 Android `SOUND_URI_REJECTED` remains a **native NotificationManager/FileProvider acceptance** class (post-download) — tracked separately; may need native follow-up after OTA proves iOS recovery.
 
 ### Physical Driver / Sentry (still blocked — independent)
 
 - Codesign: still **0** identities — owner restore/create steps in Driver `docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md` (Keychain restore first; new Development cert only if absent; **no revoke**)
-- Baseline = App Store `1.0.6(4)`; Candidate = local `86cf277+` — must not be conflated
-- No Device DiagnosticReports recovered; EAS IPA for `27b118d4…` (`1.0.6(4)`) still **404**; cached IPA is **1.0.7(17)** — do not upload
-- DRIVER-APP-P / DRIVER-APP-N remain **P0 OPEN**
+- Baseline App Store crash repro vs Candidate local `64ddb20+` — must not be conflated
+- DRIVER-APP-P / DRIVER-APP-N remain **P0 OPEN** (see §13)
 
 ### Navigation telemetry allowlist draft
 
-- Remapped aliases preserve meaning (canary PASS acknowledged)
+- Remapped aliases preserve meaning (canary PASS acknowledged): `milestone`→`stage_name`, `leg_id`→`route`, `map_surface_generation`→`generation`, latencies→`duration_ms`/`edge_rtt_ms`/`route_fetch_ms`
 - Draft expanded: `admin-new/docs/drafts/INGEST_TELEMETRY_NAV_MILESTONE_ALLOWLIST.md` (keys, validation, limits, dedupe, volume, CPU, privacy, rollback)
 - **Edge deploy NOT executed** — awaiting separate approval
 
@@ -406,4 +406,35 @@ Android `SOUND_URI_REJECTED` remains a **native NotificationManager/FileProvider
 
 Driver OTA **HELD**; Customer B2 **10%**; no store submit / Customer OTA / DB migration / Edge deploy in this tranche.
 
-*End of programme charter + register (updated 2026-12-12 §12).*
+---
+
+## 13. Device crash UUID + dSYM blockers (2026-12-12 ~09:00 UTC)
+
+### Retrieved device crash (paired iPhone 15 Pro Max)
+
+| Field | Value |
+|---|---|
+| File | `ONECABDRIVER-2026-12-12-072239.ips` (retained under Driver `tmp/sentry-dsym/ios-1.0.7-16/`) |
+| Version / build | **1.0.7 (16)** App Store — **not** `1.0.6(4)` |
+| Binary UUID | **`482DC033-6E83-3FCC-AA18-EE9A763D173C`** |
+| Exception | `EXC_BAD_ACCESS` / `SIGSEGV` / `KERN_INVALID_ADDRESS` |
+| Faulting thread | 18 — `objc_retain` → unsymbolicated `ONECABDRIVER` offsets (Mapbox/Metal loaded in process; stack not yet symbolicated) |
+| App now installed? | **No** (only third-party taxi apps); crash log retained |
+
+### Symbol artifact status
+
+| Artifact | UUID / result |
+|---|---|
+| Need for this crash | `482DC033-…` |
+| ASC 1.0.7(16) / 1.0.6(4) | `Includes Symbols=Yes` but **`dsymurl=null`** (no session download URL) |
+| EAS IPA build `1c9194bd…` (plist 16) | UUID **`0CB0DF1E-…`** — **mismatch** |
+| Cached `driver-ios-17.ipa` | UUID **`18095DBF-…`** — **mismatch** |
+| EAS IPA `27b118d4…` (`1.0.6(4)`) | still **404** |
+| `SENTRY_AUTH_TOKEN` | **unset** |
+| ASC AuthKey on disk | `AuthKey_Q25MCMLNQB.p8` — **Issuer ID missing** |
+
+**Do not upload** mismatched IPAs/dSYMs. Owner: set Sentry token; obtain dSYM whose `dwarfdump --uuid` equals **`482DC033…`** via Xcode Organizer Download Debug Symbols or ASC API with Issuer ID.
+
+Driver docs: `docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md`, `docs/SENTRY_NATIVE_SYMBOL_RETENTION.md` (updated).
+
+*End of programme charter + register (updated 2026-12-12 §13).*
