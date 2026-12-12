@@ -433,8 +433,41 @@ Driver OTA **HELD**; Customer B2 **10%**; no store submit / Customer OTA / DB mi
 | `SENTRY_AUTH_TOKEN` | **unset** |
 | ASC AuthKey on disk | `AuthKey_Q25MCMLNQB.p8` — **Issuer ID missing** |
 
-**Do not upload** mismatched IPAs/dSYMs. Owner: set Sentry token; obtain dSYM whose `dwarfdump --uuid` equals **`482DC033…`** via Xcode Organizer Download Debug Symbols or ASC API with Issuer ID.
+**Do not upload** mismatched IPAs/dSYMs. Owner: set Sentry token; obtain dSYM whose `dwarfdump --uuid` equals **`482DC033…`** via Xcode Organizer Download Debug Symbols or ASC API with Issuer ID. **Do not loop unsupported ASC download attempts** while `dsymurl=null`.
 
-Driver docs: `docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md`, `docs/SENTRY_NATIVE_SYMBOL_RETENTION.md` (updated).
+Driver docs: `docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md`, `docs/SENTRY_NATIVE_SYMBOL_RETENTION.md`, `docs/NATIVE_RELEASE_ARTIFACT_TRACEABILITY.md`.
 
-*End of programme charter + register (updated 2026-12-12 §13).*
+---
+
+## 14. Native crash identity reconciliation (2026-12-12 ~09:10 UTC)
+
+### Same trip window — identity conflict
+
+| Source | Native identity | Time |
+|---|---|---|
+| Sentry DRIVER-APP-P + `driver_active_devices` (MK0007) | app **1.0.6** / runtime **`1.0.6(4)`** / OTA `01a266fd…` | still last_seen after crash |
+| Perf `driver_complete_to_rate` | runtime **`1.0.6(4)`** / OTA `01a266fd…` | 07:22:18Z |
+| Perf Rating→Home | (runtime null in row) | 07:22:22Z |
+| Physical `.ips` (paired iPhone) | App Store **1.0.7(16)** UUID **`482DC033…`** / `EXC_BAD_ACCESS` @ `0x49fb186f2a8` / thread 18 `utility-qos` | capture **07:22:38.590Z** (~16s after Rating→Home) |
+
+**Verdict:** same **teardown window** as DRIVER-APP-P (≈16s after Rating→Home on trip `71922f82…`). **Not** proven same binary: MK0007 telemetry still asserts Expo runtime **`1.0.6(4)`**, while IPS CFBundle is **`1.0.7(16)`**. Without Sentry `debug_meta` image UUID, treat as **same incident class / same window**, dual identity evidence — do not discard either record.
+
+### Why Sentry can report the wrong native release
+
+Driver (and Customer) `Sentry.init` previously set `release`/`dist` from **`Constants.expoConfig`** (OTA-overwritable). Device bind `app_version` used the same. That can tag crashes with JS/OTA marketing identity instead of Info.plist.
+
+**Local repair (this tranche):** `nativeAppIdentity.ts` — Sentry release/dist + Driver bind `resolveAppVersion` + Customer version label prefer `Application.nativeApplicationVersion` / `nativeBuildVersion`; tag `native_version` / `native_build` vs `expo_config_*`.
+
+### EAS build 16 ≠ App Store UUID
+
+EAS `1c9194bd…` labeled build **16** but runtime **1.0.7(17)**; IPA UUID **`0CB0DF1E…`** ≠ App Store crash UUID. Retention process: `docs/NATIVE_RELEASE_ARTIFACT_TRACEABILITY.md`.
+
+### DRIVER-APP-P stack (unsymbolicated)
+
+Faulting thread 18 (`com.apple.root.utility-qos`): `objc_retain` → `ONECABDRIVER` offsets → GCD. Mapbox/Metal loaded in-process but **not** on the faulting frames. Consistent with native lifetime/UAF after async work; **does not alone prove Mapbox**. Keep map teardown guards; **P0 OPEN**.
+
+### Gates
+
+Driver OTA **HELD**; Customer B2 **10%**; no store submit / OTA / Edge / migration without approval.
+
+*End of programme charter + register (updated 2026-12-12 §14).*
