@@ -637,4 +637,50 @@ Token present locally for event read only. Do not upload mismatched IPAs.
 Driver OTA **HELD**; Customer B2 **10%**; no Edge/DB/B2 expansion; no financial/dispatch policy change;
 iOS 27 / Xcode 27 work stays **isolated** from these RCs.
 
-*End of programme charter + register (updated 2026-12-12 §17).*
+---
+
+## 18. Driver consolidated RC prep + APP-P/N hardening (2026-12-12 ~14:35 UTC)
+
+### Customer Android 68 — published; adoption started (read-only)
+
+| Field | Result |
+|---|---|
+| Play | **1.0.9(68)** Available / full rollout |
+| First `customer_active_devices` row | **android `1.0.9(68)`** last_seen **2026-12-12T14:23:04Z** |
+| Apple | **1.0.9(36)** still Waiting for Review · auto-release |
+| Freeze | Customer code/OTA/SDK freeze held · B2 **10%** · Phase C allowlists **empty** |
+| Functional verify | **OPEN** (sounds / Phase C / booking — not claimed from publish) |
+
+### DRIVER-APP-P
+
+- Added **`sessionGeneration`**: bumped on start and stop; utility workers abort when generation mismatches (rapid stop→start cannot resume stale HTTP).
+- Prior NSLock + stop-clear-fix + active-session guards retained.
+- Lock tests updated. Still **P0 OPEN**.
+
+### DRIVER-APP-N
+
+- Confirmed iOS `@rnmapbox/maps` 10.x: **`DidFinishRenderingMapFully` unsupported**; wired **`onDidFinishRenderingFrameFully`** + **`onDidFinishLoadingMap`**.
+- Progress-aware remount deferral (`shouldDeferStyleStallRemount`, max 2 defers) so the 15s cold-start stall is not the only lever.
+- Still **P0 OPEN** — needs physical cold-start p50/p95/p99 (devices offline this tranche).
+
+### Consolidated Driver native RC
+
+| Field | Value |
+|---|---|
+| Versions | iOS **1.0.8(18)** · Android **1.0.8(68)** (Play Driver live was 66; 68 free) |
+| iOS EAS | `313495ac-14d0-438e-9174-d3508e2aa19f` (queued; **no submit**) |
+| Android EAS | `6601d6fd-8122-4d4b-9161-1c8476f49933` (queued; **no submit**) |
+| Doc | Driver `docs/release-candidates/DRIVER_1.0.8_18_68_CANDIDATE.md` |
+| Store submit | **NOT approved** |
+
+### Physical / performance / symbols
+
+- Nav matrix + icon screenshots: **not run** (iPhones offline; no Android adb).
+- Perf p50/p95/p99: no new production cohort this tranche.
+- dSYM `482DC033…`: Sentry still 0 matching files; ASC Issuer ID still owner-gated.
+
+### Gates
+
+Driver OTA **HELD**; Customer B2 **10%**; no Edge/DB/B2 expansion; iOS 27 isolated.
+
+*End of programme charter + register (updated 2026-12-12 §18).*
