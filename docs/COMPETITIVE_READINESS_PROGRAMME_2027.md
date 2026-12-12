@@ -676,7 +676,22 @@ iOS 27 / Xcode 27 work stays **isolated** from these RCs.
 ### Physical / performance / symbols
 
 - Nav matrix + icon screenshots: **not run** (iPhones offline; no Android adb).
-- Perf p50/p95/p99: no new production cohort this tranche.
+- **Driver production telemetry** (last 1000 `driver_app` rows, read-only 2026-12-12):
+
+| Metric | n | p50 | p95 | p99 | Notes |
+|---|---:|---:|---:|---:|---|
+| `driver_accept_ride` | 25 | 1806 | 2333 | 3476 | **Above 1 s target** (17 PERF_WARNING / 8 OK) |
+| `driver_accept_tap_to_server_ack` | 25 | 1617 | 2248 | 2972 | Technical ack path |
+| `driver_offer_receive_to_card` | 54 | 316 | 1092 | 35193 | p50 under 1 s; p99 outlier/timeouts |
+| `driver_arrive_pickup` | 27 | 1308 | 2913 | 4646 | |
+| `driver_start_trip` | 25 | 766 | 9801 | 11897 | p50 OK; heavy tail |
+| `driver_complete_to_rate_passenger` | 25 | 1317 | 3490 | 8239 | |
+| `driver_rating_to_home` | 22 | 216 | 312 | 360 | Consistently sub-second |
+| `driver_scheduled_accept` | 15 | 1217 | 2209 | 2242 | Slightly over 1 s p50 |
+| `driver_cold_start_to_home` | 405 | 756 | 2516 | 15260 | Heavy p99 tail |
+| `driver_go_online` | 198 | 185 | 2002 | 7218 | |
+
+- Customer Android **68** cold-start sample (n=4, same day): p50 **1056** / p95 **1233** / p99 **1251** ms — identity `runtime_version=1.0.9(68)` present; **not** sound/Phase C proof.
 - dSYM `482DC033…`: Sentry still 0 matching files; ASC Issuer ID still owner-gated.
 
 ### Gates
