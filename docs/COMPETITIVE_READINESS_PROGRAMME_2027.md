@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-12 (08:30 UTC)
+**Last updated:** 2026-12-12 (08:45 UTC)
 
 Pointers:
 
@@ -303,4 +303,49 @@ Navigation recovery workstream remains **OPEN** (genuine missing-route recurrenc
 
 Customer B2 remains **10%**. No Customer OTA / backend deploy / store submit in this gate.
 
-*End of programme charter + register (updated 2026-12-12 §10).*
+---
+
+## 11. Physical gate + CU065 deep audit (2026-12-12 ~08:45 UTC)
+
+### Physical install blocker (paired iPhone 15 Pro Max)
+
+- Device: **connected**, Developer Mode **Enabled**, UDID `00008130-00146C260C0A001C`.
+- `com.onecab.driver.app`: **not installed** (only third-party taxi apps present).
+- Mac codesign: **`0` valid identities** — cannot local-sign. Provisioning profiles for Driver exist.
+- Owner steps: `onecab-driver-native/docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md`.
+- EAS IPA for `1.0.6(4)` (`27b118d4…`): artifact URL **404** (expired). Local cached IPA is **`1.0.7(17)`** — wrong UUID for DRIVER-APP-P.
+- Controlled Driver OTA: remains **HELD**.
+
+### CU065 live location (MK-261211-002) — historical publish diagnostics
+
+Trip `71922f82…`. Empty post-trip `customer_live_locations` is **not** treated as proof (privacy cleanup).
+
+| Finding | Evidence |
+|---|---|
+| Customer publisher never `publish_attempted=true` | `driver_location_publish_diagnostics` origin=`customer_client` / source=`customer_live_publisher` |
+| AppState during arm | **`background`** at exclusive activation (`CUSTOMER_LIVE_ARM_WAITING` / `waiting_for_proximity`) and at Arrive (`CUSTOMER_LIVE_WAITING_FOR_FOREGROUND` + `CUSTOMER_LIVE_OPEN_APP_PROMPT`, `force_at_pickup`) |
+| Phase C BG continuation | **Not available** on `1.0.8(35)` (empty allowlists) |
+| Driver marker | `no_live_location` at `en_route_pickup` (~3.27 mi) and `at_pickup`; phase-blocked on `offer` / `in_progress` |
+| Classification | **Locked-phone / background FG-only publisher** — not outdated client; green marker OPEN pending FG verify after customer update |
+
+### CU065 alert sounds — independent of live location
+
+| Finding | Evidence |
+|---|---|
+| Device sync rows | All trip-event keys: `outcome=failed_retryable`, `failure_reason=admin_asset_unavailable`, `effective_source=fallback_or_unknown`, `installed_version=null` |
+| Last sync | `2026-12-11 19:54:57Z` on OTA `01a2605b…` / runtime `1.0.8(35)` |
+| Admin mappings | Active (MESSAGE / Arrived / Notification WAVs) |
+| Root class | **Admin asset install failed → bundled/fallback sounds** despite OTA containing Admin sound code — **OPEN** (not OUTDATED_CLIENT_CONFIRMED) |
+
+### Navigation telemetry ingest proof
+
+- Canary POST to production `ingest-telemetry` → **`ingested:1`**.
+- Persisted allowlisted keys: `stage_name`, `stage`, `kind`, `reason`, `trigger`, `attempt`, `route`, `generation`, `duration_ms`, `outcome`, …
+- Non-allowlisted keys (`milestone`, `leg_id`, `detail`) **stripped** as designed.
+- Driver client remapped to allowlisted aliases (schema v2). Dedicated key allowlist draft: `admin-new/docs/drafts/INGEST_TELEMETRY_NAV_MILESTONE_ALLOWLIST.md` (**not deployed**).
+
+### Still OPEN
+
+DRIVER-APP-P, DRIVER-APP-N, physical nav/icon screenshots, two-hour soak, 12–24h endurance, Sentry dSYM for `1.0.6(4)`, controlled Driver OTA, CU065 marker FG reverify, CU065 sound asset install.
+
+*End of programme charter + register (updated 2026-12-12 §11).*
