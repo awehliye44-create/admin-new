@@ -94,6 +94,16 @@ ok
 - Verify with a single staging/dev emit → `app_performance_events` row containing
   `milestone` (and remapped `stage_name`) with `screen_name = driver_active_trip_navigation`.
 
+## Pre-deploy verification checklist (2026-12-12)
+
+- [x] Payload limits: reuse existing ingest envelope / per-value clamps (no raise).
+- [x] Deduplication: client window + server existing ingest dedupe; no new uniqueness constraint.
+- [x] Privacy: no lat/lon / polyline / address / PII in `detail`.
+- [x] Validation: strip unknown keys; drop non-finite numbers; trim empty strings.
+- [x] Shared CPU: O(1) allowlist membership; insert-only; no Realtime fan-out.
+- [x] Rollback: redeploy prior allowlist; new keys strip harmlessly; remapped canary remains.
+- [x] Production remapped canary: **preserve** (`stage_name` / `route` / `generation`).
+
 ## Explicit non-action
 
 **Do not deploy this Edge change until separately approved.**

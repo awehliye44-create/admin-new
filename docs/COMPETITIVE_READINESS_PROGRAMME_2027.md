@@ -470,4 +470,59 @@ Faulting thread 18 (`com.apple.root.utility-qos`): `objc_retain` → `ONECABDRIV
 
 Driver OTA **HELD**; Customer B2 **10%**; no store submit / OTA / Edge / migration without approval.
 
-*End of programme charter + register (updated 2026-12-12 §14).*
+---
+
+## 15. Controlled Customer iOS sound OTA + Android native prep (2026-12-12 ~09:22 UTC)
+
+### Customer iOS sound OTA — PUBLISHED (adoption / audible proof OPEN)
+
+| Field | Value |
+|---|---|
+| Commit | **`40e3e20`** (includes `807cea0` sound repair + `49211ae` native identity) |
+| Platforms | **iOS only** (`OTA_PLATFORMS=ios`) — Android **not** published |
+| B2 | **10%** preserved; Health V2 OFF |
+| Primary runtime `1.0.8(35)` update ID | **`01a2698c-63c9-71d9-8153-13a1be79d7ae`** (group `5db66d26…`) |
+| Also published | `1.0.7(33)` → `01a2698d-1ca3…`; `1.0.7(32)` → `01a2698d-cfab…`; `1.0.6(31)` → `01a2698e-861d…`; `1.0.6(24)` → `01a2698f-31d7…` |
+| Archives | Customer `.ota-artifacts/20261212T091731Z-40e3e20/` (+ matching `.hbc` / `.map`) |
+| Sentry map upload | **pending_auth_token** |
+| Rollback | Customer `docs/CUSTOMER_IOS_SOUND_OTA_2026-12-12.md` |
+| Device adoption / CU065 audible | **NOT YET EVIDENCED** (cold-start adoption pending; service-role census unavailable at publish) |
+
+Sound workstream remains **OPEN** until genuine device proof of Admin WAV download + native install + audible OS notification. Publication ≠ production verification.
+
+### Android `SOUND_URI_REJECTED` — local native repair (no OTA / no submit)
+
+| Field | Value |
+|---|---|
+| Evidence | 3 devices / 22 `SOUND_URI_REJECTED`; 1 partial sync |
+| Local repair | `OneCabAlertSoundChannelModule` filesDir → **externalFilesDir** FileProvider retry + OEM grants; `onecab_alert_sound_paths.xml` `external-files-path` |
+| Plan | Customer `docs/ANDROID_ADMIN_SOUND_URI_REJECTED_PLAN.md` — proposed Android **1.0.9 (68)** when store submit approved |
+| Ship path | **Native binary required** (Kotlin/XML); not OTA-safe alone |
+
+### Phase C native release prep (no submit)
+
+| Field | Value |
+|---|---|
+| Plan | Customer `docs/PHASE_C_NATIVE_RELEASE_PLAN.md` |
+| Proposed iOS | **1.0.9 (36)** / runtime `1.0.9(36)` |
+| Proposed Android | **1.0.9 (68)** / runtime `1.0.9(68)` (may co-ship Android sound FileProvider fix) |
+| Tip at prep | Customer **`40e3e20`** (Phase C already on master — do not duplicate) |
+| Permissions | When-In-Use + iOS `UIBackgroundModes.location` + Android FGS location; **`ACCESS_BACKGROUND_LOCATION` blocked**; no Always |
+| Signed candidates | **BLOCKED** — Mac still **0** codesigning identities |
+| `VERIFIED_PHASE_C_*` | Remain **empty** until physical PASS + owner unlock |
+
+### Identity reconciliation (continued)
+
+Native-first Sentry / bind identity on Customer **`49211ae`** / Driver **`44beaf3`**. Dual evidence Sentry `1.0.6(4)` vs IPS `1.0.7(16)` for DRIVER-APP-P window **unchanged** — same incident class, not same-binary-proven. Required dSYM UUID still **`482DC033-…`**.
+
+### DRIVER-APP-P / N + nav telemetry
+
+- Both crash streams remain **P0 OPEN**; Driver OTA **HELD**.
+- Nav allowlist draft verified (limits / dedupe / privacy / CPU / rollback) — Edge **not** deployed; production remapped canary preserved.
+- Owner blockers: Apple Development codesign restore, ASC Issuer ID, `SENTRY_AUTH_TOKEN` (no revoke).
+
+### Gates preserved
+
+Driver OTA **HELD**; Customer B2 **10%**; no Android sound OTA; no native store submit; no Edge / DB / B2 expansion / financial or dispatch policy changes.
+
+*End of programme charter + register (updated 2026-12-12 §15).*
