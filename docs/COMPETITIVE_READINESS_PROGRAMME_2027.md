@@ -4,7 +4,7 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-11 (21:15 UTC)
+**Last updated:** 2026-12-12 (08:30 UTC)
 
 Pointers:
 
@@ -247,4 +247,60 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 
 Navigation recovery workstream remains **OPEN** (genuine missing-route recurrence on this trip).
 
-*End of programme charter + register (updated 2026-12-12).*
+---
+
+## 10. MK-261211-002 Controlled OTA Gate Status (2026-12-12 ~08:30 UTC)
+
+### Recorded genuine production achievements (accepted)
+
+| Metric | Value | Classification |
+|---|---|---|
+| Initial scheduled countdown | **45.000 s** | Exact (`offered_at`→`expires_at`) |
+| Offer creation→delivery ACK | **852 ms** | Poll/receipt ACK — **not** visible presentation / actionable card |
+| Arrive | **951 ms** | |
+| Start Trip | **772 ms** | |
+| Complete→Rate | **913 ms** | |
+| Rating→Home | **151 ms** | |
+| Apple Pay capture | **£32.55** | Fully captured |
+| Driver net | **£27.67** | |
+| Invoice | **INV-261212-001** | |
+| Audible countdown physical verification | — | **Not claimed** without owner confirmation |
+
+### CU065 Sophia Tagoe — Customer version / feature audit (read-only)
+
+| Check | Result |
+|---|---|
+| Native / runtime | iOS **`1.0.9(35)` app_version** / runtime **`1.0.8(35)`** (trip telemetry + `customer_active_devices`) |
+| Loaded OTA | **`01a2605b-7caa-700e-b0ed-9777d575f377`** → git **`86ae794`** |
+| Includes Phase A FG live-location recovery | **YES** (ancestor of stationary/publish fixes on that OTA lineage) |
+| Includes Admin alert-sound implementation | **YES** (`bde06895` / `4d1857b` ancestry in OTA) |
+| Phase C background location continuation | **NO** — `VERIFIED_PHASE_C_*_NATIVE_BUILDS` allowlists **empty**; build 35 not Phase-C-capable |
+| Public App Store Customer version | **`1.0.8`** (iTunes GB, released 2026-12-04) — same train as runtime `1.0.8(35)` store build |
+| Last-week native submission | EAS iOS store build **1.0.8 (35)** finished 2026-12-04 (`8e41ffdc…`); ASC was Waiting for Review → now **Ready for Sale** as public `1.0.8` |
+| Newer OTA since trip | **Not adopted** at investigation time (tip beyond `01a2605b` / B2-only `d4d776a` not on device) |
+| `customer_live_locations` for trip | **n = 0** (no published coordinates) |
+| Classification | **NOT `OUTDATED_CLIENT_CONFIRMED`** — latest store-native train + Phase A OTA present; live marker + sound sync remain **OPEN**; reverify after any further Customer update |
+
+### Navigation / map hardening (Driver local, post-`048e020`)
+
+- Soft off-route: **3500 ms** + **4 distinct GPS `sampleKey`s**; stationary soft drift ignored; hard leave-route still responsive.
+- Soft-along-route ignore now uses **pre-commit `prevAlong`** (was incorrectly reading post-hit `matchedPose`).
+- Reconnect grant remains **one-shot**; flap after consume stays `leg_ceiling_exhausted`; exhaustion clears `isRerouting` (no stuck Rerouting…).
+- Bounded nav milestones now also **ingest** → `app_performance_events` via existing `ingest-telemetry` (deduped, no lat/lon; **no new Edge deploy**).
+- Roundabout: structured exit preferred; text parse only when unambiguous; UK road numbers rejected; icon family board archived under Driver `docs/screenshots/nav-icons-mk261211/`.
+- DRIVER-APP-P: `mapMountedRef` + **`mapNativeOpGenerationRef`** guards before native query **and** after async completion — still **defensive mitigation only**; crash **P0 OPEN**.
+- Jest: **465** navigation/OTA-related tests PASS.
+
+### Release gates — controlled Driver OTA
+
+| Gate | Status |
+|---|---|
+| Nav / map / OTA lock regressions | **PASS** (local) |
+| Icon redesign visual board | **PASS** (design board; **physical iOS/Android device screenshots still required**) |
+| Paired iPhone 15 Pro Max stress (Rating→Home / map lifecycle) | **BLOCKED** — device paired/booted but **ONECAB Driver not installed** (only third-party taxi apps present) |
+| `SENTRY_AUTH_TOKEN` + matching dSYM upload | **BLOCKED** — token unset; no matching `1.0.6(4)` dSYMs / Xcode archives recovered; permanent retention process still required |
+| `OTA_CRITICAL=1` publication | **HELD** until physical iPhone stress + icon device screenshots clear |
+
+Customer B2 remains **10%**. No Customer OTA / backend deploy / store submit in this gate.
+
+*End of programme charter + register (updated 2026-12-12 §10).*
