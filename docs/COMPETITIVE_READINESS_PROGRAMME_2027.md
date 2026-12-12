@@ -210,4 +210,41 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 - **Sentry & Sourcemap Archival:**
   - Verified `96cecc3` `.hbc.map` files were NOT archived on the compat branch and are NOT retrievable from EAS (no approximate sourcemaps fabricated). Permanent `otaSourcemapArchiveLock.test.ts` added on Driver `master`. `SENTRY_AUTH_TOKEN` + native iOS dSYMs remain blocked on credentials.
 
-*End of programme charter + register (updated 2026-12-11).*
+---
+
+## 9. MK-261211-002 P0 Incident Audit (2026-12-12)
+
+### Genuine trip lifecycle (read-only production evidence)
+
+| Event | Timestamp (UTC) | Evidence |
+|---|---|---|
+| Booking created / broadcast | 2026-12-11 19:54:41Z | `trips.created_at` / `scheduled_broadcast_at` |
+| Apple Pay authorised £32.55 | 2026-12-11 19:54:44Z | `payment_sessions.authorised_at`, Revolut `6b1c54ee…` |
+| Marketplace accept (confirmed driver MK0007) | 2026-12-12 05:31:09Z | `scheduled_accepted_at` |
+| Exclusive activation arm + 45s offer | 2026-12-12 06:23:02.280Z → expires 06:23:47.280Z | `ride_offers.offered_at` / `expires_at` (exactly 45s) |
+| Offer delivered + ACK (poll) | 2026-12-12 06:23:03.132Z | `delivered_at` = `ack_at`, `delivery_method=poll` |
+| Departure ACK → Heading to Pickup | 2026-12-12 06:23:12.346Z | `scheduled_ack_acknowledged_at`, `scheduled_jit_activated_at`, source `departure_ack` |
+| Arrive pickup | 2026-12-12 06:32:24.663Z | `pickup_arrived_at`; perf `driver_arrive_pickup` 951 ms |
+| Start Trip | 2026-12-12 06:44:03.458Z | `started_at`; perf `driver_start_trip` 772 ms |
+| Complete Trip | 2026-12-12 07:22:17.716Z | `completed_at`; Complete-to-Rate 913 ms; Rating-to-Home 151 ms (07:22:22Z) |
+| Capture £32.55 + wallet net £27.67 | 2026-12-12 07:42:19–20Z | `payment_sessions.captured_at`, `TRIP_EARNING_NET` 2767p; invoice `INV-261212-001` |
+
+**Driver device:** MK0007 / iOS / runtime `1.0.6(4)` / loaded OTA **`01a266fd-7170-7b6a-882f-2e060772cbb7`** (`96cecc3`) — confirmed by Sentry DRIVER-APP-P + `driver_active_devices` + perf events.  
+**Customer:** iOS journey telemetry on OTA `01a2605b-7caa-700e-b0ed-9777d575f377`.
+
+### Owner physical observations (not DB-verifiable alone)
+
+- 06:24 GMT: “Rerouting…” + missing blue route while ETA 13 min / 5.0 mi still shown — **CONFIRMED owner observation**; route milestones were logger-only (not in `app_performance_events`), so Directions/reroute trigger timeline cannot be reconstructed from DB alone.
+- 07:00 GMT: “10 yd — Roundabout — continue straight” without exit number / unclear icon — **CONFIRMED owner observation**.
+
+### Local repairs prepared (Driver `master`, pending separate OTA approval)
+
+1. **False reroute hardening:** soft-only evidence now requires sustained duration (`softMinDurationMs=3500`) + raised `minSamples=4`; soft XT ignored while progressing along-route with aligned heading; hard leave-route still responsive.
+2. **Recovery ceiling:** one-shot `connectivityRestoredGrant` after offline exhaustion so reconnect cannot permanently strand; manual Tap-to-retry still resets.
+3. **Map teardown guard (DRIVER-APP-P class):** `mapMountedRef` drops late `queryRenderedFeaturesInRect` after unmount (crash was **16s after Rating-to-Home**, not mid-trip).
+4. **Roundabout copy + exit parse:** “Take Nth exit” when Mapbox exit / instruction text is authoritative; never fabricate; directional yellow/grey icon redesign per owner screenshots.
+5. **Sentry symbolication:** still blocked — `SENTRY_AUTH_TOKEN` unset; matching dSYMs for `1.0.6(4)` not uploaded. Crash **NOT declared resolved**.
+
+Navigation recovery workstream remains **OPEN** (genuine missing-route recurrence on this trip).
+
+*End of programme charter + register (updated 2026-12-12).*
