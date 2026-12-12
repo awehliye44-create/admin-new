@@ -348,4 +348,62 @@ Trip `71922f82…`. Empty post-trip `customer_live_locations` is **not** treated
 
 DRIVER-APP-P, DRIVER-APP-N, physical nav/icon screenshots, two-hour soak, 12–24h endurance, Sentry dSYM for `1.0.6(4)`, controlled Driver OTA, CU065 marker FG reverify, CU065 sound asset install.
 
-*End of programme charter + register (updated 2026-12-12 §11).*
+---
+
+## 12. Permanent Customer recovery continuation (2026-12-12 ~morning UTC)
+
+### Live location — confirmed root cause (MK-261211-002)
+
+Recorded as a **genuine production occurrence** of the **foreground-only Customer location publisher** limitation (Phase A installed; Phase C absent on binary).
+
+**Not** `OUTDATED_CLIENT_CONFIRMED`.
+
+| Submitted Customer iOS train | Value |
+|---|---|
+| Version / build | **1.0.8 (35)** |
+| Git commit | **`27d5473c`** |
+| Runtime | **1.0.8(35)** |
+| EAS build | `8e41ffdc…` finished 2026-12-04 |
+| ASC / public | **Ready for Sale** since **2026-12-04** (iTunes GB `1.0.8`) — **no** manual release pending |
+| Phase C | **Missing** — `UIBackgroundModes` had no `location`; verified allowlists empty |
+| Release plan | Customer `docs/PHASE_C_NATIVE_RELEASE_PLAN.md` — **no submit without approval** |
+
+### Admin alert sounds — root cause + local repair
+
+| Scope (14d) | Result |
+|---|---|
+| iOS | **5 devices** / **45** event rows — `failed_retryable` / `admin_asset_unavailable` / `fallback_or_unknown` / runtime **1.0.8(35)** |
+| Android | **3 devices** / **22** rows — `SOUND_URI_REJECTED`; **1** device partial `synced_admin` (5) on **1.0.9(67)** |
+| CU065 | `ios-5c46bbb4…` — 9 failed keys @ 2026-12-11 19:54Z (OTA `01a2605b…`) |
+| Storage | Bucket `alert-sounds` **public**; objects present; sample WAVs **HTTP 200 RIFF** |
+
+**Underlying reason (iOS `admin_asset_unavailable`):** client download/install path failed to materialise a validated local Admin WAV (generic reason collapsed all download/install failures). Server objects and public URLs are healthy — **not** missing Admin mappings / not outdated-client.
+
+**Local Customer repair (commit pending push):**
+
+- `alertSoundCache`: `downloadAsync` → **fetch+base64 write fallback**; concurrent coalescing; granular `reason` via `resolveCachedAlertSoundUriDetailed`
+- `syncOs`: surfaces granular reasons; iOS Library install **base64 rewrite** if `copyAsync` fails; preserves prior Library version marker on failure
+- Coordinator: **progressive recovery backoff** (30s → 2m → 5m) on reconnect
+- Heads-up still uses bundled temporary fallback; OS sync never falsely stamps Admin installed
+- Jest alert-sound suites: **73 PASS**
+
+Android `SOUND_URI_REJECTED` remains a **native NotificationManager/FileProvider acceptance** class (post-download) — tracked separately; may need native follow-up after OTA proves iOS recovery.
+
+### Physical Driver / Sentry (still blocked — independent)
+
+- Codesign: still **0** identities — owner restore/create steps in Driver `docs/PHYSICAL_DEVICE_INSTALL_AND_SENTRY.md` (Keychain restore first; new Development cert only if absent; **no revoke**)
+- Baseline = App Store `1.0.6(4)`; Candidate = local `86cf277+` — must not be conflated
+- No Device DiagnosticReports recovered; EAS IPA for `27b118d4…` (`1.0.6(4)`) still **404**; cached IPA is **1.0.7(17)** — do not upload
+- DRIVER-APP-P / DRIVER-APP-N remain **P0 OPEN**
+
+### Navigation telemetry allowlist draft
+
+- Remapped aliases preserve meaning (canary PASS acknowledged)
+- Draft expanded: `admin-new/docs/drafts/INGEST_TELEMETRY_NAV_MILESTONE_ALLOWLIST.md` (keys, validation, limits, dedupe, volume, CPU, privacy, rollback)
+- **Edge deploy NOT executed** — awaiting separate approval
+
+### Gates preserved
+
+Driver OTA **HELD**; Customer B2 **10%**; no store submit / Customer OTA / DB migration / Edge deploy in this tranche.
+
+*End of programme charter + register (updated 2026-12-12 §12).*
