@@ -22274,8 +22274,6 @@ export type Database = {
       }
       regions: {
         Row: {
-          archived_at: string | null
-          archived_by: string | null
           country_code: string | null
           created_at: string
           currency_code: string
@@ -22292,8 +22290,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          archived_at?: string | null
-          archived_by?: string | null
           country_code?: string | null
           created_at?: string
           currency_code?: string
@@ -22309,8 +22305,6 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          archived_at?: string | null
-          archived_by?: string | null
           country_code?: string | null
           created_at?: string
           currency_code?: string
@@ -32751,10 +32745,7 @@ export type Database = {
         }
         Returns: Json
       }
-      admin_delete_region: {
-        Args: { p_actor_user_id?: string; p_region_id: string }
-        Returns: Json
-      }
+      admin_delete_region: { Args: { p_region_id: string }; Returns: Json }
       admin_delete_staff_role: {
         Args: { _correlation_id?: string; _role_id: string }
         Returns: undefined

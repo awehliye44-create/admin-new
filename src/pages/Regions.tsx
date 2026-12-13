@@ -355,12 +355,18 @@ export default function Regions() {
 
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('regions')
-        .delete()
-        .eq('id', selectedRegion.id);
+      const { data, error } = await supabase.functions.invoke('admin-delete-region', {
+        body: { region_id: selectedRegion.id },
+      });
 
-      if (error) throw error;
+      if (error) {
+        const response = (error as { context?: Response }).context;
+        const payload = response
+          ? await response.clone().json().catch(() => null) as { error?: string } | null
+          : null;
+        throw new Error(payload?.error || error.message || 'Failed to delete region');
+      }
+      if (!data?.success) throw new Error(data?.error || 'Failed to delete region');
 
       setRegions(prev => prev.filter(r => r.id !== selectedRegion.id));
       toast.success('Region deleted successfully');
