@@ -299,7 +299,7 @@ BEGIN
     'settlement_formula_version', CASE WHEN v_settle THEN v_formula_version ELSE NULL END
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.accept_ride_offer_core(p_offer_id uuid, p_driver_id uuid, p_allow_customer_counter boolean DEFAULT false)
  RETURNS jsonb
@@ -632,4 +632,4 @@ BEGIN
     'accepted_via', 'accept_ride_offer'
   );
 END;
-$function$
+$function$;

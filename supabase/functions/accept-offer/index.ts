@@ -886,9 +886,9 @@ Deno.serve(async (req) => {
       customerCounterFare > 0
       && ["waiting_driver_final", "waiting_driver", "driver_accepted_counter"].includes(ns);
 
-    // Parity with driver-fare-final: counter accept must re-cover authorised hold
-    // before accept_ride_offer (same-order increment SSOT). Prior COUNTER cover is
-    // usually sufficient; this closes the accept-offer divergence path.
+    // Parity with driver-fare-final: live counter accept must re-cover authorised
+    // hold before accept_ride_offer. COUNTER itself no longer increments — cover
+    // runs here (and on rematch binding Z below) so assign never races payment.
     if (allowCustomerCounter) {
       const tripIdForCover = String(offerRow?.trip_id ?? "").trim();
       if (!tripIdForCover || !isValidUUID(tripIdForCover)) {
@@ -916,6 +916,56 @@ Deno.serve(async (req) => {
         waitingBasis: "none",
         logPrefix: "accept-offer",
       });
+    } else {
+      // G-C: rematch after binding £Z > £X stamps trip final_customer_fare=Z with
+      // rebroadcast_counter_binding. New-driver Accept is idle marketplace (not
+      // waiting_driver_final) — still must cover Z before assign / payment gate.
+      const tripIdForCover = String(offerRow?.trip_id ?? "").trim();
+      if (tripIdForCover && isValidUUID(tripIdForCover)) {
+        const { data: tripBinding } = await supabase
+          .from("trips")
+          .select(
+            "final_customer_fare_pence, fare_snapshot_json, authorised_amount_pence, authorized_amount_pence, total_authorized_amount_pence",
+          )
+          .eq("id", tripIdForCover)
+          .maybeSingle();
+        const snap =
+          tripBinding?.fare_snapshot_json &&
+            typeof tripBinding.fare_snapshot_json === "object" &&
+            !Array.isArray(tripBinding.fare_snapshot_json)
+            ? tripBinding.fare_snapshot_json as Record<string, unknown>
+            : null;
+        const binding = snap?.rebroadcast_counter_binding === true;
+        const requiredZ = Math.round(
+          Number(tripBinding?.final_customer_fare_pence ?? 0),
+        );
+        const authorised = Math.max(
+          Number(tripBinding?.authorised_amount_pence ?? 0),
+          Number(tripBinding?.authorized_amount_pence ?? 0),
+          Number(tripBinding?.total_authorized_amount_pence ?? 0),
+        );
+        if (binding && requiredZ > 0 && authorised < requiredZ) {
+          const cover = await ensureNegotiationPayableAuthorised({
+            supabase,
+            tripId: tripIdForCover,
+            requiredFarePence: requiredZ,
+            owner: `accept_offer_rebroadcast_binding:${tripIdForCover}:${offer_id}`,
+          });
+          if (!cover.ok) {
+            return businessFailureResponse(cover.code, cover.message);
+          }
+          await writePayableSnapshotOrLog(supabase, {
+            tripId: tripIdForCover,
+            trip: {
+              locked_base_fare_pence: requiredZ,
+              final_customer_fare_pence: requiredZ,
+            },
+            source: "negotiation_commit",
+            waitingBasis: "none",
+            logPrefix: "accept-offer",
+          });
+        }
+      }
     }
 
     console.log("[accept-offer] ACCEPT_ORIGINAL_RPC_REQUEST", {

@@ -129,6 +129,16 @@ Deno.test("binding Z>X rematch: migration forces gross=Z and accept prefers coun
     "COALESCE((v_trip.fare_snapshot_json->>'rebroadcast_counter_binding')::boolean, false)",
   );
 
+  // G-A: every CREATE FUNCTION body must close with `$function$;` (not bare `$function$`).
+  const closes = mig.match(/\$function\$;?/g) ?? [];
+  const openers = closes.filter((c) => c === "$function$");
+  const terminators = closes.filter((c) => c === "$function$;");
+  // Two AS $function$ openers + two closed terminators.
+  assertEquals(openers.length, 2);
+  assertEquals(terminators.length, 2);
+  assertEquals(mig.includes("$function$\n\nCREATE"), false);
+  assertEquals(mig.trimEnd().endsWith("$function$;"), true);
+
   // Payment gate remains on accept path (existing safeguard).
   const payable = await read("functions/_shared/negotiationPayableAuthorisation.ts");
   assertStringIncludes(payable, "ensureNegotiationPayableAuthorised");
@@ -136,6 +146,16 @@ Deno.test("binding Z>X rematch: migration forces gross=Z and accept prefers coun
   assertStringIncludes(fareFinal, "ensureNegotiationPayableAuthorised");
   assertStringIncludes(fareFinal, 'fareSource: "original_fare"');
   assertStringIncludes(fareFinal, "customer_counter_offer");
+
+  // G-C: rematch binding Z cover on accept-offer (not only live waiting_driver_final).
+  const acceptOffer = await read("functions/accept-offer/index.ts");
+  assertStringIncludes(acceptOffer, "rebroadcast_counter_binding");
+  assertStringIncludes(acceptOffer, "accept_offer_rebroadcast_binding");
+  assertStringIncludes(acceptOffer, "ensureNegotiationPayableAuthorised");
+
+  // G-F: rematch clears Customer negotiation stamp.
+  const rematch = await read("functions/_shared/negotiationFailureRematch.ts");
+  assertStringIncludes(rematch, "clearCustomerNegotiationViewOnTrip");
 });
 
 Deno.test("legacy accept-trip blocks all live negotiation statuses; second chance uses driver-fare-final", async () => {

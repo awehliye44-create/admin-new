@@ -3,6 +3,7 @@ import { assertGlobalRebroadcastAllowed } from "./rebroadcastPolicy.ts";
 import { notifyCustomerTripLifecycle } from "./customerTripLifecycleNotify.ts";
 import { FINDING_ANOTHER_DRIVER_UPDATED_FARE_BODY } from "./negotiationPushCopy.ts";
 import { scheduleReliableEdgeNotify } from "./scheduleReliableEdgeNotify.ts";
+import { clearCustomerNegotiationViewOnTrip } from "./stampCustomerNegotiationView.ts";
 
 export type FinalizeNegotiationFailureParams = {
   tripId: string;
@@ -74,6 +75,9 @@ export async function finalizeNegotiationFailureAndRebroadcast(
   });
 
   const tripId = row.trip_id ?? params.tripId;
+  // G-F: expiry/decline rematch must clear sticky Customer negotiation stamp so
+  // restore/get-active-trip cannot re-paint a dead countdown after rematch.
+  await clearCustomerNegotiationViewOnTrip(supabase, tripId);
 
   const runContinuation = async (): Promise<{ rebroadcast_skipped: boolean }> => {
     const allowed = await assertGlobalRebroadcastAllowed(
