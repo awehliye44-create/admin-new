@@ -1,0 +1,33 @@
+---
+description: One canonical git tree per ONECAB app; no parallel iOS/Android sources
+alwaysApply: true
+---
+
+# Canonical source tree lock
+
+## One authoritative tree per app
+
+| App | Repository | Canonical branch |
+|---|---|---|
+| Customer | `onecab-customer-native` | `master` |
+| Driver | `onecab-driver-native` | `master` |
+| Admin | `admin-new` | `main` |
+
+iOS and Android of the same app must ship from that tree. Do not keep a permanent iOS-only or Android-only development clone.
+
+Do not keep parallel dirty working trees that hold different approved product behaviour. Land approved UI on the canonical branch before (or as part of) the next production OTA.
+
+## Compatibility OTAs
+
+Temporary runtime-compat branches are allowed only when a native runtime cannot take canonical master bytecode.
+
+They must:
+
+- Fork from a verified compatible production base
+- Carry all previously approved features and repairs that apply to that runtime
+- Carry the latest approved incremental change
+- Document every delta vs canonical master
+- Never become an independent development source
+- Be archived after publish
+
+Do not blindly publish canonical master onto an incompatible native runtime.
