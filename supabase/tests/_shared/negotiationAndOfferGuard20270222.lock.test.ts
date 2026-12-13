@@ -231,10 +231,14 @@ Deno.test("airport split 190000 (pushed history; superseded for global_offer by 
   assert(!/payment_sessions|ledger|settlement|revolut|capture/i.test(code), "no payment / settlement change");
   // TypeScript twin keeps the same rule for NON-subsidised discounts; global_offer adds the ONECAB-funded
   // promotion back first (MK-007 6820, see globalOfferPrePromotionCommissionBaseLock.test.ts + 20270222210000).
+  // Scheduled booking fee is also carved from commissionable (platform-retained; not driver_net).
   const ts = await read("../../functions/_shared/airportChargeFareSplitSSOT.ts");
   assertStringIncludes(ts, "const preGross = prePromotionCustomerPence(payable, input.lockedPromotionPence);");
-  assertStringIncludes(ts, "const rideCoveredByPayable = ride > 0 && (payable <= 0 || preGross >= ride + airport);");
-  assertStringIncludes(ts, "Math.max(0, preGross - airport)");
+  assertStringIncludes(
+    ts,
+    "&& (payable <= 0 || preGross >= ride + airport + scheduledFee)",
+  );
+  assertStringIncludes(ts, "Math.max(0, preGross - airport - scheduledFee)");
   const superseding = await read(`${M}20270222210000_global_offer_commission_base_pre_promotion.sql`);
   assertStringIncludes(superseding, "v_payable + v_promo >= v_trip_fare + v_airport");
 });
