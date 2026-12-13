@@ -42,6 +42,8 @@ interface DeleteBody {
   target: DeleteTarget;
   profile_id: string;
   reason?: string;
+  /** Optional repair hint when profile.user_id was already nulled. */
+  auth_user_id?: string;
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -120,7 +122,7 @@ Deno.serve(async (req) => {
     return fail(400, 'INVALID_JSON', 'Invalid JSON body');
   }
 
-  const { target, profile_id, reason } = body || {};
+  const { target, profile_id, reason, auth_user_id: authUserIdHint } = body || {};
   if (!target || (target !== 'driver' && target !== 'customer')) {
     return fail(400, 'INVALID_TARGET', 'target must be "driver" or "customer"');
   }
@@ -130,6 +132,7 @@ Deno.serve(async (req) => {
 
   const profileTable = target === 'driver' ? 'drivers' : 'customers';
   const statusColumn = target === 'driver' ? 'driver_status' : 'rider_status';
+  const targetRole = target; // user_roles.role matches 'customer' | 'driver'
   const { data: profile, error: profileErr } = await admin
     .from(profileTable)
     .select(`id, user_id, deleted_at, ${statusColumn}`)
@@ -155,32 +158,54 @@ Deno.serve(async (req) => {
   let targetUserId = profileRow.user_id;
   const profileColumn = target === 'driver' ? 'driver_id' : 'customer_id';
 
+  // Recover orphaned Auth after a prior partial delete (profile minimised /
+  // user_id nulled while user_roles still blocked auth.admin.deleteUser).
   if (alreadySoftDeleted && !targetUserId) {
-    const { data: leftover } = await admin
-      .from('support_conversations')
-      .select('id')
-      .eq('category', 'account_deletion')
-      .in('status', PENDING_DELETION_STATUSES)
-      .eq(profileColumn, profile_id);
-    const leftoverIds = (leftover ?? []).map((r: { id: string }) => r.id);
-    if (leftoverIds.length > 0) {
-      await admin
-        .from('support_conversations')
-        .update({ status: 'resolved', resolved_at: new Date().toISOString() })
-        .in('id', leftoverIds);
+    if (typeof authUserIdHint === 'string' && authUserIdHint.length > 0) {
+      targetUserId = authUserIdHint;
+    } else {
+      const { data: auditRows } = await admin
+        .from('audit_logs')
+        .select('user_id, details')
+        .eq('event_type', `${target}_account_deleted`)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      const match = (auditRows ?? []).find((row: { user_id: string | null; details: unknown }) => {
+        const details = (row.details ?? {}) as Record<string, unknown>;
+        return details.profile_id === profile_id && typeof row.user_id === 'string' && row.user_id.length > 0;
+      });
+      if (match?.user_id) {
+        targetUserId = match.user_id;
+      }
     }
-    return jsonResponse({
-      ok: true,
-      success: true,
-      idempotent: true,
-      target,
-      profile_id,
-      profile_mode: 'soft_deleted',
-      auth_user_deleted: true,
-      sessions_revoked: true,
-      deletion_requests_resolved: leftoverIds.length,
-      message: 'Account already deleted',
-    });
+
+    if (!targetUserId) {
+      const { data: leftover } = await admin
+        .from('support_conversations')
+        .select('id')
+        .eq('category', 'account_deletion')
+        .in('status', PENDING_DELETION_STATUSES)
+        .eq(profileColumn, profile_id);
+      const leftoverIds = (leftover ?? []).map((r: { id: string }) => r.id);
+      if (leftoverIds.length > 0) {
+        await admin
+          .from('support_conversations')
+          .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+          .in('id', leftoverIds);
+      }
+      return jsonResponse({
+        ok: true,
+        success: true,
+        idempotent: true,
+        target,
+        profile_id,
+        profile_mode: 'soft_deleted',
+        auth_user_deleted: true,
+        sessions_revoked: true,
+        deletion_requests_resolved: leftoverIds.length,
+        message: 'Account already deleted',
+      });
+    }
   }
 
   if (!targetUserId) {
@@ -290,6 +315,27 @@ Deno.serve(async (req) => {
     // optional
   }
 
+  // Drop the role we just deleted. Leaving user_roles.customer/driver behind
+  // made hasOtherProfiles true and skipped Auth delete (CU088 partial delete).
+  const { error: roleCleanupErr } = await admin
+    .from('user_roles')
+    .delete()
+    .eq('user_id', targetUserId)
+    .eq('role', targetRole);
+  if (roleCleanupErr) {
+    return fail(
+      500,
+      'ROLE_CLEANUP_FAILED',
+      `Profile soft_deleted, but failed to clear ${targetRole} role: ${roleCleanupErr.message}`,
+      {
+        profile_deleted: true,
+        profile_mode: profileMode,
+        auth_user_deleted: false,
+        auth_user_id: targetUserId,
+      },
+    );
+  }
+
   const [{ count: remainingDrivers }, { count: remainingCustomers }] =
     await Promise.all([
       admin.from('drivers').select('id', { count: 'exact', head: true }).eq('user_id', targetUserId),
@@ -311,17 +357,22 @@ Deno.serve(async (req) => {
   if (!hasOtherProfiles) {
     const { error: delAuthErr } = await admin.auth.admin.deleteUser(targetUserId);
     if (delAuthErr) {
-      return fail(
-        500,
-        'AUTH_DELETE_FAILED',
-        `Profile soft_deleted, but failed to remove auth user: ${delAuthErr.message}`,
-        {
-          profile_deleted: true,
-          profile_mode: profileMode,
-          auth_user_deleted: false,
-          auth_user_id: targetUserId,
-        },
-      );
+      const msg = delAuthErr.message || '';
+      // Idempotent: Auth already gone after a prior successful delete.
+      const alreadyGone = /user not found|not found/i.test(msg);
+      if (!alreadyGone) {
+        return fail(
+          500,
+          'AUTH_DELETE_FAILED',
+          `Profile soft_deleted, but failed to remove auth user: ${msg}`,
+          {
+            profile_deleted: true,
+            profile_mode: profileMode,
+            auth_user_deleted: false,
+            auth_user_id: targetUserId,
+          },
+        );
+      }
     }
     authUserDeleted = true;
   }

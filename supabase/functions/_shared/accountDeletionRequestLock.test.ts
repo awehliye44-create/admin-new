@@ -85,6 +85,7 @@ Deno.test("admin-delete-account returns structured error codes (not opaque non-2
   assertMatch(adminDelete, /ACTIVE_TRIPS_BLOCK_DELETION/);
   assertMatch(adminDelete, /AUTH_DELETE_FAILED/);
   assertMatch(adminDelete, /CUSTOMER_MINIMISE_FAILED/);
+  assertMatch(adminDelete, /ROLE_CLEANUP_FAILED/);
   assertMatch(adminDelete, /idempotent: true/);
 });
 
@@ -93,4 +94,23 @@ Deno.test("admin-delete-account clears push tokens before Auth delete", () => {
   const push = adminDelete.indexOf("customer_push_tokens");
   const authDelete = adminDelete.indexOf("admin.auth.admin.deleteUser(targetUserId)");
   assert(push > 0 && authDelete > push, "push tokens must be cleared before Auth delete");
+});
+
+Deno.test("admin-delete-account removes the target user_roles row before Auth delete", () => {
+  assertMatch(adminDelete, /\.from\('user_roles'\)\s*\.delete\(\)\s*\.eq\('user_id', targetUserId\)\s*\.eq\('role', targetRole\)/);
+  const roleCleanup = adminDelete.indexOf(".eq('role', targetRole)");
+  const authDelete = adminDelete.indexOf("admin.auth.admin.deleteUser(targetUserId)");
+  assert(
+    roleCleanup > 0 && authDelete > roleCleanup,
+    "leaving user_roles.customer/driver blocks Auth delete (CU088)",
+  );
+});
+
+Deno.test("idempotent path recovers orphaned Auth via audit_logs instead of false auth_user_deleted", () => {
+  assertMatch(adminDelete, /event_type', `\$\{target\}_account_deleted`/);
+  assertMatch(adminDelete, /auth_user_id/);
+  const recover = adminDelete.indexOf("Recover orphaned Auth");
+  const falseClaim = adminDelete.indexOf("Account already deleted");
+  assert(recover > 0 && falseClaim > recover, "must attempt Auth recovery before claiming complete");
+  assertMatch(adminDelete, /user not found\|not found/i);
 });
