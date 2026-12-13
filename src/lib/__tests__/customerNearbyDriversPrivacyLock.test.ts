@@ -29,6 +29,8 @@ describe('customerNearbyDriversPrivacyLock', () => {
     expect(sql).toContain('IF p_trip_id IS NULL OR v_uid IS NULL THEN');
     expect(sql).toContain('t.pickup_latitude');
     expect(sql).toContain('c.user_id = v_uid');
+    expect(sql).toContain("'completed', 'complete', 'finished'");
+    expect(sql).toContain("'cancelled', 'canceled'");
     expect(sql).toContain('passenger_map_snap_degrees');
     expect(sql).toContain("v_context = 'home' AND v_service_area_id IS NULL");
   });
@@ -39,6 +41,7 @@ describe('customerNearbyDriversPrivacyLock', () => {
     expect(sql).toContain('NEARBY_FLEET_RATE_LIMITED');
     expect(sql).toContain('UNLOGGED TABLE');
     expect(sql).toContain('ON CONFLICT (user_id) DO NOTHING');
+    expect(sql).toContain('RETURNING user_id INTO v_inserted');
     expect(sql).toContain("FUNCTION public.passenger_map_nearby_rate_allow(p_user_id uuid)");
     expect(sql).toMatch(/passenger_map_nearby_rate_allow[\s\S]*SECURITY DEFINER/);
     expect(sql).not.toMatch(/FROM public\.dispatch_trip_offers/);

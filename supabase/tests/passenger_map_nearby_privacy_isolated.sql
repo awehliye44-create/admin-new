@@ -42,13 +42,15 @@ DECLARE
   v_hits60 integer;
   v_start10 timestamptz;
   v_start60 timestamptz;
+  v_inserted uuid;
 BEGIN
   IF p_user_id IS NULL THEN RETURN true; END IF;
+  INSERT INTO public.passenger_map_nearby_rate VALUES (p_user_id, v_now, 1, v_now, 1)
+  ON CONFLICT (user_id) DO NOTHING
+  RETURNING user_id INTO v_inserted;
+  IF v_inserted IS NOT NULL THEN RETURN true; END IF;
   SELECT * INTO v_row FROM public.passenger_map_nearby_rate WHERE user_id = p_user_id FOR UPDATE;
-  IF NOT FOUND THEN
-    INSERT INTO public.passenger_map_nearby_rate VALUES (p_user_id, v_now, 1, v_now, 1);
-    RETURN true;
-  END IF;
+  IF NOT FOUND THEN RETURN false; END IF;
   v_start10 := v_row.window_10s_start; v_hits10 := v_row.hits_10s;
   IF v_now - v_row.window_10s_start > interval '10 seconds' THEN v_start10 := v_now; v_hits10 := 0; END IF;
   v_start60 := v_row.window_60s_start; v_hits60 := v_row.hits_60s;
@@ -109,6 +111,19 @@ BEGIN
   END LOOP;
   IF allowed <> 8 THEN
     RAISE EXCEPTION '10s burst should allow 8, got %', allowed;
+  END IF;
+
+  -- Session ids are not in the limiter key: two sessions share the user budget.
+  DELETE FROM public.passenger_map_nearby_rate;
+  allowed := 0;
+  FOR i IN 1..8 LOOP
+    IF public.passenger_map_nearby_rate_allow(u) THEN allowed := allowed + 1; END IF;
+  END LOOP;
+  IF public.passenger_map_nearby_rate_allow(u) THEN
+    RAISE EXCEPTION 'same user must share budget across sessions';
+  END IF;
+  IF NOT public.passenger_map_nearby_rate_allow('44444444-4444-4444-8444-444444444444') THEN
+    RAISE EXCEPTION 'different user must have an independent budget';
   END IF;
 
   -- HMAC + snap cost for 0 / 1 / 6 / 40 / 200 synthetic drivers (no PostGIS).

@@ -57,6 +57,7 @@ DECLARE
   v_hits60 integer;
   v_start10 timestamptz;
   v_start60 timestamptz;
+  v_inserted uuid;
 BEGIN
   IF p_user_id IS NULL THEN
     RETURN true;
@@ -64,7 +65,12 @@ BEGIN
 
   INSERT INTO public.passenger_map_nearby_rate (user_id, window_10s_start, hits_10s, window_60s_start, hits_60s)
   VALUES (p_user_id, v_now, 1, v_now, 1)
-  ON CONFLICT (user_id) DO NOTHING;
+  ON CONFLICT (user_id) DO NOTHING
+  RETURNING user_id INTO v_inserted;
+
+  IF v_inserted IS NOT NULL THEN
+    RETURN true;
+  END IF;
 
   SELECT * INTO v_row
     FROM public.passenger_map_nearby_rate
@@ -73,14 +79,6 @@ BEGIN
 
   IF NOT FOUND THEN
     RETURN false;
-  END IF;
-
-  -- First inserter already counted this request.
-  IF v_row.hits_10s = 1
-     AND v_row.hits_60s = 1
-     AND v_row.window_10s_start = v_now
-     AND v_row.window_60s_start = v_now THEN
-    RETURN true;
   END IF;
 
   v_start10 := v_row.window_10s_start;
@@ -191,6 +189,15 @@ BEGIN
       JOIN public.customers c ON c.id = t.passenger_id
      WHERE t.id = p_trip_id
        AND c.user_id = v_uid
+       AND lower(replace(COALESCE(t.status::text, ''), '-', '_'))
+         NOT IN (
+           'completed', 'complete', 'finished',
+           'cancelled', 'canceled', 'customer_cancelled', 'customer_canceled',
+           'passenger_cancelled', 'cancelled_by_admin', 'canceled_by_admin',
+           'admin_cancelled', 'admin_canceled', 'rejected', 'declined', 'failed',
+           'no_driver_found', 'no_drivers_available', 'expired', 'expired_no_driver',
+           'timeout', 'unfulfilled', 'no_show'
+         )
      LIMIT 1;
 
     IF v_trip_lat IS NULL OR v_trip_lng IS NULL THEN
