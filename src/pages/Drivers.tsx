@@ -479,27 +479,30 @@ export default function Drivers() {
   const updateDriverOperationalStatus = async (driverId: string, newStatus: string) => {
     setIsUpdating(driverId);
     try {
-      // Hard delete: route through admin-delete-account edge function so the
-      // Supabase Auth user is removed when no other profiles remain.
+      // Soft-delete via admin-delete-account (retains payout / settlement history).
       if (newStatus === 'deleted') {
-        const { data, error } = await supabase.functions.invoke('admin-delete-account', {
-          body: { target: 'driver', profile_id: driverId },
+        const { invokeAdminDeleteAccount } = await import('@/lib/adminDeleteAccount');
+        const result = await invokeAdminDeleteAccount({
+          target: 'driver',
+          profileId: driverId,
         });
 
-        if (error) {
-          console.error('Hard delete failed:', error);
-          toast.error(error.message || 'Failed to delete driver');
+        if (result.ok === false) {
+          console.error('Account deletion failed:', result);
+          toast.error('Failed to delete driver', {
+            description: `${result.code}: ${result.error}`,
+          });
           return;
         }
 
-        const authDeleted = (data as { auth_user_deleted?: boolean } | null)?.auth_user_deleted;
         toast.success(
-          authDeleted
-            ? 'Driver permanently deleted (auth account removed)'
-            : 'Driver profile deleted (auth account kept — other roles remain)',
+          result.idempotent
+            ? 'Driver was already deleted'
+            : result.auth_user_deleted
+              ? 'Driver deleted — signed out and auth account removed'
+              : 'Driver profile deleted (auth kept — other roles remain)',
         );
 
-        // Remove the driver from local list (it no longer exists)
         setDrivers(prev => prev.filter(d => d.id !== driverId));
         if (selectedDriver?.id === driverId) {
           setSelectedDriver(null);

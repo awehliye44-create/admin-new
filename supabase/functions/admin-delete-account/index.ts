@@ -1,10 +1,15 @@
-// Admin delete account — hard delete a role profile (driver or customer).
-// If the user has no remaining role profiles after the delete, also delete
-// the underlying Supabase Auth user so they cannot sign in again.
+// Admin delete account — anonymise, mark deleted and detach a role profile
+// (driver or customer) from Auth. If the user has no remaining role profiles,
+// also delete the underlying Supabase Auth user so the old login is gone and
+// the person can sign up again. Always signs the user out of every device and
+// resolves the profile's pending account_deletion support request. Trip,
+// payment, invoice, wallet, payout, verification and safety records are
+// retained (see step 5).
 //
 // Body: { target: 'driver' | 'customer', profile_id: string, reason?: string }
 //
 // Auth: caller must be an authenticated admin (verified via user_roles).
+// Idempotent for already soft-deleted profiles.
 
 import { createClient } from 'npm:@supabase/supabase-js@2.57.2';
 
@@ -17,10 +22,28 @@ const corsHeaders = {
 
 type DeleteTarget = 'driver' | 'customer';
 
+/** Matches the pending-request unique indexes on support_conversations. */
+const PENDING_DELETION_STATUSES = ['open', 'waiting'];
+
+const ACTIVE_TRIP_STATUSES = [
+  'searching',
+  'broadcasting',
+  'offered',
+  'assigned',
+  'driver_en_route',
+  'arrived',
+  'in_progress',
+  'waiting',
+  'scheduled',
+  'confirmed',
+];
+
 interface DeleteBody {
   target: DeleteTarget;
   profile_id: string;
   reason?: string;
+  /** Optional repair hint when profile.user_id was already nulled. */
+  auth_user_id?: string;
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -30,13 +53,22 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+function fail(
+  status: number,
+  code: string,
+  error: string,
+  details: Record<string, unknown> = {},
+) {
+  return jsonResponse({ ok: false, code, error, ...details }, status);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return fail(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
   }
 
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -44,13 +76,12 @@ Deno.serve(async (req) => {
   const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
-    return jsonResponse({ error: 'Server misconfiguration' }, 500);
+    return fail(500, 'SERVER_MISCONFIGURED', 'Server misconfiguration');
   }
 
-  // 1. Identify caller
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) {
-    return jsonResponse({ error: 'Missing Authorization header' }, 401);
+    return fail(401, 'MISSING_AUTH', 'Missing Authorization header');
   }
 
   const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -63,14 +94,13 @@ Deno.serve(async (req) => {
   } = await userClient.auth.getUser();
 
   if (callerErr || !caller) {
-    return jsonResponse({ error: 'Invalid session' }, 401);
+    return fail(401, 'INVALID_SESSION', 'Invalid session');
   }
 
   const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // 2. Verify caller is admin
   const { data: roleRow, error: roleErr } = await admin
     .from('user_roles')
     .select('role')
@@ -79,110 +109,239 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (roleErr) {
-    return jsonResponse({ error: 'Role lookup failed' }, 500);
+    return fail(500, 'ROLE_LOOKUP_FAILED', 'Role lookup failed');
   }
   if (!roleRow) {
-    return jsonResponse({ error: 'Forbidden: admin role required' }, 403);
+    return fail(403, 'FORBIDDEN', 'Forbidden: admin role required');
   }
 
-  // 3. Parse + validate body
   let body: DeleteBody;
   try {
     body = (await req.json()) as DeleteBody;
   } catch {
-    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+    return fail(400, 'INVALID_JSON', 'Invalid JSON body');
   }
 
-  const { target, profile_id, reason } = body || {};
+  const { target, profile_id, reason, auth_user_id: authUserIdHint } = body || {};
   if (!target || (target !== 'driver' && target !== 'customer')) {
-    return jsonResponse({ error: 'target must be "driver" or "customer"' }, 400);
+    return fail(400, 'INVALID_TARGET', 'target must be "driver" or "customer"');
   }
   if (!profile_id || typeof profile_id !== 'string') {
-    return jsonResponse({ error: 'profile_id is required' }, 400);
+    return fail(400, 'MISSING_PROFILE_ID', 'profile_id is required');
   }
 
-  // 4. Look up the profile to find its auth user_id
   const profileTable = target === 'driver' ? 'drivers' : 'customers';
+  const statusColumn = target === 'driver' ? 'driver_status' : 'rider_status';
+  const targetRole = target; // user_roles.role matches 'customer' | 'driver'
   const { data: profile, error: profileErr } = await admin
     .from(profileTable)
-    .select('id, user_id')
+    .select(`id, user_id, deleted_at, ${statusColumn}`)
     .eq('id', profile_id)
     .maybeSingle();
 
   if (profileErr) {
-    return jsonResponse({ error: `Failed to load ${target}: ${profileErr.message}` }, 500);
+    return fail(500, 'PROFILE_LOAD_FAILED', `Failed to load ${target}: ${profileErr.message}`);
   }
   if (!profile) {
-    return jsonResponse({ error: `${target} not found` }, 404);
+    return fail(404, 'PROFILE_NOT_FOUND', `${target} not found`);
   }
 
-  const targetUserId = (profile as { user_id: string }).user_id;
-  if (!targetUserId) {
-    return jsonResponse({ error: `${target} has no linked auth user` }, 422);
+  const profileRow = profile as {
+    id: string;
+    user_id: string | null;
+    deleted_at: string | null;
+    [key: string]: unknown;
+  };
+  const alreadySoftDeleted =
+    !!profileRow.deleted_at || profileRow[statusColumn] === 'deleted';
+
+  let targetUserId = profileRow.user_id;
+  const profileColumn = target === 'driver' ? 'driver_id' : 'customer_id';
+
+  // Recover orphaned Auth after a prior partial delete (profile minimised /
+  // user_id nulled while user_roles still blocked auth.admin.deleteUser).
+  if (alreadySoftDeleted && !targetUserId) {
+    if (typeof authUserIdHint === 'string' && authUserIdHint.length > 0) {
+      targetUserId = authUserIdHint;
+    } else {
+      const { data: auditRows } = await admin
+        .from('audit_logs')
+        .select('user_id, details')
+        .eq('event_type', `${target}_account_deleted`)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      const match = (auditRows ?? []).find((row: { user_id: string | null; details: unknown }) => {
+        const details = (row.details ?? {}) as Record<string, unknown>;
+        return details.profile_id === profile_id && typeof row.user_id === 'string' && row.user_id.length > 0;
+      });
+      if (match?.user_id) {
+        targetUserId = match.user_id;
+      }
+    }
+
+    if (!targetUserId) {
+      const { data: leftover } = await admin
+        .from('support_conversations')
+        .select('id')
+        .eq('category', 'account_deletion')
+        .in('status', PENDING_DELETION_STATUSES)
+        .eq(profileColumn, profile_id);
+      const leftoverIds = (leftover ?? []).map((r: { id: string }) => r.id);
+      if (leftoverIds.length > 0) {
+        await admin
+          .from('support_conversations')
+          .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+          .in('id', leftoverIds);
+      }
+      return jsonResponse({
+        ok: true,
+        success: true,
+        idempotent: true,
+        target,
+        profile_id,
+        profile_mode: 'soft_deleted',
+        auth_user_deleted: true,
+        sessions_revoked: true,
+        deletion_requests_resolved: leftoverIds.length,
+        message: 'Account already deleted',
+      });
+    }
   }
+
+  if (!targetUserId) {
+    return fail(422, 'NO_AUTH_USER', `${target} has no linked auth user`, {
+      profile_id,
+      already_soft_deleted: alreadySoftDeleted,
+    });
+  }
+
+  if (target === 'customer' && !alreadySoftDeleted) {
+    const { count: activeTripCount, error: tripErr } = await admin
+      .from('trips')
+      .select('id', { count: 'exact', head: true })
+      .eq('passenger_id', profile_id)
+      .in('status', ACTIVE_TRIP_STATUSES);
+    if (tripErr) {
+      return fail(500, 'ACTIVE_TRIP_CHECK_FAILED', tripErr.message);
+    }
+    if ((activeTripCount ?? 0) > 0) {
+      return fail(
+        409,
+        'ACTIVE_TRIPS_BLOCK_DELETION',
+        `Cannot delete customer while ${activeTripCount} active or scheduled trip(s) remain. Complete or cancel them first.`,
+        { active_trip_count: activeTripCount },
+      );
+    }
+  }
+
+  const { data: pendingDeletionRows, error: pendingDeletionErr } = await admin
+    .from('support_conversations')
+    .select('id')
+    .eq('category', 'account_deletion')
+    .in('status', PENDING_DELETION_STATUSES)
+    .eq(profileColumn, profile_id);
+  if (pendingDeletionErr) {
+    return fail(
+      500,
+      'DELETION_REQUEST_LOAD_FAILED',
+      `Failed to load deletion requests: ${pendingDeletionErr.message}`,
+    );
+  }
+  const pendingDeletionIds = (pendingDeletionRows ?? []).map((row: { id: string }) => row.id);
 
   // 5. Remove the role profile.
-  // Drivers: soft-delete + detach Auth. Commission wallet / payout / settlement
-  // rows keep driver_id (NOT NULL) — hard-deleting the driver aborts Auth delete.
-  // Customers: hard-delete (payment_sessions SET NULL; history retained).
-  let profileMode: 'hard_deleted' | 'soft_deleted' = 'hard_deleted';
+  // Drivers: soft-delete + detach Auth.
+  // Customers: minimise + detach Auth (never hard-delete — blocked by
+  // booking_payment_quotes / customer_receivables; cascades wallets/feedback).
+  const profileMode = 'soft_deleted' as const;
 
-  if (target === 'driver') {
-    const { error: softErr } = await admin
-      .from('drivers')
-      .update({
-        user_id: null,
-        deleted_at: new Date().toISOString(),
-        driver_status: 'deleted',
-        is_online: false,
-        first_name: 'Deleted',
-        last_name: 'Driver',
-        email: `deleted+${profile_id}@onecab.invalid`,
-        phone: `deleted:${profile_id}`,
-        profile_photo_url: null,
-        residential_address: null,
-        postcode: null,
-      })
-      .eq('id', profile_id);
+  if (!alreadySoftDeleted) {
+    if (target === 'driver') {
+      const { error: softErr } = await admin
+        .from('drivers')
+        .update({
+          user_id: null,
+          deleted_at: new Date().toISOString(),
+          driver_status: 'deleted',
+          is_online: false,
+          first_name: 'Deleted',
+          last_name: 'Driver',
+          email: `deleted+${profile_id}@onecab.invalid`,
+          phone: `deleted:${profile_id}`,
+          profile_photo_url: null,
+          residential_address: null,
+          postcode: null,
+        })
+        .eq('id', profile_id);
 
-    if (softErr) {
-      return jsonResponse(
-        { error: `Failed to soft-delete driver profile: ${softErr.message}` },
-        500,
-      );
-    }
-    // Plate release: trg_drivers_release_vehicles_on_soft_delete scrubs
-    // vehicles.license_plate when deleted_at is stamped (see migration
-    // 20261106160000_release_soft_deleted_driver_vehicle_plates.sql).
-    profileMode = 'soft_deleted';
-  } else {
-    const { error: delProfileErr } = await admin
-      .from(profileTable)
-      .delete()
-      .eq('id', profile_id);
+      if (softErr) {
+        return fail(
+          500,
+          'DRIVER_SOFT_DELETE_FAILED',
+          `Failed to soft-delete driver profile: ${softErr.message}`,
+        );
+      }
+    } else {
+      const { error: minimiseErr } = await admin.rpc('admin_minimise_deleted_customer', {
+        p_customer_id: profile_id,
+      });
 
-    if (delProfileErr) {
-      return jsonResponse(
-        { error: `Failed to delete ${target} profile: ${delProfileErr.message}` },
-        500,
-      );
+      if (minimiseErr) {
+        const msg = minimiseErr.message || 'unknown';
+        const code = /active|trip|rider_status/i.test(msg)
+          ? 'CUSTOMER_STATUS_BLOCKED'
+          : 'CUSTOMER_MINIMISE_FAILED';
+        return fail(500, code, `Failed to delete customer profile: ${msg}`);
+      }
     }
   }
 
-  // 6. Check for any remaining role profiles for this auth user
+  try {
+    await admin.from('customer_push_tokens').delete().eq('user_id', targetUserId);
+  } catch (pushErr) {
+    console.warn('ADMIN_DELETE_PUSH_TOKEN_CLEANUP_FAILED', JSON.stringify({
+      user_id: targetUserId,
+      error: pushErr instanceof Error ? pushErr.message : 'unknown',
+    }));
+  }
+  try {
+    await admin.from('push_tokens').delete().eq('user_id', targetUserId);
+  } catch {
+    // optional
+  }
+  try {
+    await admin.from('push_subscriptions').delete().eq('user_id', targetUserId);
+  } catch {
+    // optional
+  }
+
+  // Drop the role we just deleted. Leaving user_roles.customer/driver behind
+  // made hasOtherProfiles true and skipped Auth delete (CU088 partial delete).
+  const { error: roleCleanupErr } = await admin
+    .from('user_roles')
+    .delete()
+    .eq('user_id', targetUserId)
+    .eq('role', targetRole);
+  if (roleCleanupErr) {
+    return fail(
+      500,
+      'ROLE_CLEANUP_FAILED',
+      `Profile soft_deleted, but failed to clear ${targetRole} role: ${roleCleanupErr.message}`,
+      {
+        profile_deleted: true,
+        profile_mode: profileMode,
+        auth_user_deleted: false,
+        auth_user_id: targetUserId,
+      },
+    );
+  }
+
   const [{ count: remainingDrivers }, { count: remainingCustomers }] =
     await Promise.all([
-      admin
-        .from('drivers')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', targetUserId),
-      admin
-        .from('customers')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', targetUserId),
+      admin.from('drivers').select('id', { count: 'exact', head: true }).eq('user_id', targetUserId),
+      admin.from('customers').select('id', { count: 'exact', head: true }).eq('user_id', targetUserId),
     ]);
 
-  // Also preserve admin/staff users — never delete an auth user that has any role assignment
   const { count: remainingRoles } = await admin
     .from('user_roles')
     .select('id', { count: 'exact', head: true })
@@ -198,23 +357,61 @@ Deno.serve(async (req) => {
   if (!hasOtherProfiles) {
     const { error: delAuthErr } = await admin.auth.admin.deleteUser(targetUserId);
     if (delAuthErr) {
-      // Profile is gone/detached but auth deletion failed — surface for retry.
-      return jsonResponse(
-        {
-          error: `Profile ${profileMode}, but failed to remove auth user: ${delAuthErr.message}`,
-          profile_deleted: true,
-          profile_mode: profileMode,
-          auth_user_deleted: false,
-        },
-        500,
-      );
+      const msg = delAuthErr.message || '';
+      // Idempotent: Auth already gone after a prior successful delete.
+      const alreadyGone = /user not found|not found/i.test(msg);
+      if (!alreadyGone) {
+        return fail(
+          500,
+          'AUTH_DELETE_FAILED',
+          `Profile soft_deleted, but failed to remove auth user: ${msg}`,
+          {
+            profile_deleted: true,
+            profile_mode: profileMode,
+            auth_user_deleted: false,
+            auth_user_id: targetUserId,
+          },
+        );
+      }
     }
     authUserDeleted = true;
   }
 
-  // 7. Audit log
+  let sessionsRevoked = authUserDeleted;
+  let sessionsRevokedCount: number | null = null;
+  if (!authUserDeleted) {
+    const { data: revoked, error: revokeErr } = await admin.rpc('admin_revoke_user_sessions', {
+      p_user_id: targetUserId,
+    });
+    if (revokeErr) {
+      console.warn('ADMIN_DELETE_SESSION_REVOKE_FAILED', JSON.stringify({
+        user_id: targetUserId,
+        error: revokeErr.message,
+      }));
+    } else {
+      sessionsRevoked = true;
+      sessionsRevokedCount = typeof revoked === 'number' ? revoked : null;
+    }
+  }
+
+  let deletionRequestsResolved = 0;
+  if (pendingDeletionIds.length > 0) {
+    const { error: resolveErr } = await admin
+      .from('support_conversations')
+      .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+      .in('id', pendingDeletionIds);
+    if (resolveErr) {
+      console.warn('ADMIN_DELETE_REQUEST_RESOLVE_FAILED', JSON.stringify({
+        conversation_ids: pendingDeletionIds,
+        error: resolveErr.message,
+      }));
+    } else {
+      deletionRequestsResolved = pendingDeletionIds.length;
+    }
+  }
+
   await admin.from('audit_logs').insert({
-    event_type: `${target}_hard_deleted`,
+    event_type: `${target}_account_deleted`,
     user_id: targetUserId,
     details: {
       profile_id,
@@ -225,16 +422,23 @@ Deno.serve(async (req) => {
       remaining_drivers: remainingDrivers ?? 0,
       remaining_customers: remainingCustomers ?? 0,
       remaining_roles: remainingRoles ?? 0,
+      sessions_revoked: sessionsRevoked,
+      sessions_revoked_count: sessionsRevokedCount,
+      deletion_request_ids: pendingDeletionIds,
+      deletion_requests_resolved: deletionRequestsResolved,
       deleted_by: caller.id,
     },
   });
 
   return jsonResponse({
+    ok: true,
     success: true,
     target,
     profile_id,
     profile_mode: profileMode,
     auth_user_deleted: authUserDeleted,
+    sessions_revoked: sessionsRevoked,
+    deletion_requests_resolved: deletionRequestsResolved,
     remaining_profiles: {
       drivers: remainingDrivers ?? 0,
       customers: remainingCustomers ?? 0,
