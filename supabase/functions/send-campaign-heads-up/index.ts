@@ -26,8 +26,10 @@ import {
   resolveDriverIdsForAudience,
 } from "./lib/campaignHeadsUpAudience.ts";
 import { customerAlertSoundProfile } from "../_shared/customerAlertSoundContract.ts";
+import { driverAlertSoundProfile } from "../_shared/driverAlertSoundContract.ts";
 import {
   buildCampaignHeadsUpFcmData,
+  buildDriverCampaignHeadsUpFcmData,
   CAMPAIGN_ANDROID_CHANNEL_ID,
   CAMPAIGN_IOS_CATEGORY,
   CAMPAIGN_PUSH_TYPE,
@@ -143,18 +145,29 @@ async function sendFCMv1(
   // Customer: Admin Alert Sounds `campaign_heads_up` key — local iOS filename the
   // app installs from Admin (Library/Sounds) and the Admin-synced `promotions`
   // channel on Android. Never OS "default" for Customer (audit 2026-12-06).
-  // Driver campaign delivery is unchanged (separate app, not in this contract).
+  // Driver: Universal Notification Admin key (`message_received`) — never OS
+  // "default". BG/locked must play the Admin WAV installed into Library/Sounds
+  // / promotions channel (DRIVER-ALERT-UNIVERSAL incident 2026-12-13).
   const customerProfile = app === "customer"
     ? customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)
+    : null;
+  const driverProfile = app === "driver"
+    ? driverAlertSoundProfile({ type: CAMPAIGN_PUSH_TYPE })
     : null;
   if (platform === "android") {
     message.android = {
       priority: androidPriority,
       notification: {
-        channel_id: CAMPAIGN_ANDROID_CHANNEL_ID,
+        channel_id: customerProfile
+          ? CAMPAIGN_ANDROID_CHANNEL_ID
+          : (driverProfile?.androidChannelId || CAMPAIGN_ANDROID_CHANNEL_ID),
         tag: data.notificationId,
         notification_priority: priority === "high" ? "PRIORITY_HIGH" : "PRIORITY_DEFAULT",
-        ...(customerProfile ? { sound: customerProfile.androidRawSound } : {}),
+        ...(customerProfile
+          ? { sound: customerProfile.androidRawSound }
+          : driverProfile?.androidRawSound
+          ? { sound: driverProfile.androidRawSound }
+          : {}),
       },
     };
   } else {
@@ -163,12 +176,16 @@ async function sendFCMv1(
       payload: {
         aps: {
           alert: { title, body },
-          sound: customerProfile ? customerProfile.iosSoundFile : "default",
+          sound: customerProfile
+            ? customerProfile.iosSoundFile
+            : (driverProfile?.iosSoundFile || "message_received.wav"),
           "thread-id": data.campaignId,
-          category: CAMPAIGN_IOS_CATEGORY,
-          ...(customerProfile
-            ? { "interruption-level": customerProfile.iosInterruptionLevel }
-            : {}),
+          category: customerProfile
+            ? CAMPAIGN_IOS_CATEGORY
+            : (driverProfile?.iosCategory || CAMPAIGN_IOS_CATEGORY),
+          "interruption-level": customerProfile
+            ? customerProfile.iosInterruptionLevel
+            : (driverProfile?.iosInterruptionLevel || "active"),
         },
       },
     };
@@ -487,7 +504,7 @@ async function dispatchCampaign(opts: {
         return { sent: 0, delivered: 0, failed: 1 };
       }
 
-      const dataPayload = buildCampaignHeadsUpFcmData({
+      const visual = {
         campaignId,
         notificationId: dedupeKey,
         title: campaign.title,
@@ -501,7 +518,10 @@ async function dispatchCampaign(opts: {
         ctaUrl: campaign.cta_url as string | null,
         deepLink: campaign.deep_link as string | null,
         priority: campaign.priority,
-      });
+      };
+      const dataPayload = row.app === "driver"
+        ? buildDriverCampaignHeadsUpFcmData(visual)
+        : buildCampaignHeadsUpFcmData(visual);
 
       const result = await sendFCMv1(
         projectId,

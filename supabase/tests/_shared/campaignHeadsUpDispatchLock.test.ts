@@ -155,18 +155,23 @@ Deno.test("send-campaign-heads-up lock", async () => {
   const taxiBrandingSweep = await read(
     "supabase/migrations/20261028140000_campaign_heads_up_remove_taxi_branding.sql",
   );
-  const sharedTemplates = await read("shared/campaignHeadsUpTemplates.ts");
+  // Read the Edge SSOT (shared/ is a re-export stub without the symbol bodies).
+  const sharedTemplates = await read(
+    "supabase/functions/send-campaign-heads-up/lib/campaignHeadsUpTemplates.ts",
+  );
 
   assert(src.includes("listActiveCustomerUserIds"));
   assert(src.includes("listActiveDriverIds"));
   assert(src.includes("assertCronOrServiceRoleAuth"));
   assert(src.includes('source === "pg_cron"'));
-  // Customer campaign pushes use the Admin `campaign_heads_up` sound key
-  // (local iOS filename + Admin-synced promotions channel); Driver keeps default.
+  // Customer: Admin `campaign_heads_up`. Driver: Universal Notification
+  // (`message_received.wav`) — never OS default (DRIVER-ALERT-UNIVERSAL incident).
   assert(src.includes("customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)"));
-  assert(src.includes('sound: customerProfile ? customerProfile.iosSoundFile : "default"'));
+  assert(src.includes("driverAlertSoundProfile"));
+  assert(src.includes("buildDriverCampaignHeadsUpFcmData"));
   assert(src.includes("row.app,"));
   assert(payload.includes("sound_key: CAMPAIGN_PUSH_TYPE"));
+  assert(payload.includes('data.sound_key = "message_received"'));
   assert(src.includes("normalizeCampaignPushPlatform"));
   assert(src.includes("campaignIsDueAt"));
   assert(src.includes("nextRepeatDueAfter"));
