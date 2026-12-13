@@ -467,6 +467,14 @@ export function resolveReusableStickyJitDeadlineMs(input: {
 /** Consecutive reliable route_fresh passes required before postponing sticky. */
 export const SCHEDULED_JIT_POSTPONE_CONFIRM_SAMPLES = 2;
 
+/**
+ * Minimum wall time between first pending stamp and second confirm.
+ * Prevents overlapping cron workers (even when the second reads after the
+ * first CAS-updates samples) from counting as two independent monitoring passes.
+ * Must span distinct scheduled-dispatch ticks (~1 min cron).
+ */
+export const SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS = 45_000;
+
 export type StickyJitReconcileReason =
   | "initial"
   | "pulled_earlier"
@@ -484,6 +492,8 @@ export type StickyPostponePendingState = {
   candidateDeadlineMs: number;
   confirmSamples: number;
   evidenceKey: string;
+  /** Wall time when this pending sample was first accepted (gap gate). */
+  observedAtMs: number;
 };
 
 /**
@@ -511,18 +521,59 @@ export function readStickyPostponePending(input: {
   candidateAtIso?: string | null;
   confirmSamples?: number | null;
   evidenceKey?: string | null;
+  observedAtIso?: string | null;
 }): StickyPostponePendingState | null {
   const key = String(input.evidenceKey ?? "").trim();
   const candidateMs = input.candidateAtIso
     ? Date.parse(String(input.candidateAtIso))
     : NaN;
   const samples = Math.floor(Number(input.confirmSamples) || 0);
-  if (!key || !Number.isFinite(candidateMs) || samples < 1) return null;
+  const observedAtMs = input.observedAtIso
+    ? Date.parse(String(input.observedAtIso))
+    : NaN;
+  if (
+    !key ||
+    !Number.isFinite(candidateMs) ||
+    samples < 1 ||
+    !Number.isFinite(observedAtMs)
+  ) {
+    return null;
+  }
   return {
     candidateDeadlineMs: candidateMs,
     confirmSamples: samples,
     evidenceKey: key,
+    observedAtMs,
   };
+}
+
+/**
+ * Stale-arm guard: after another worker postpones activate_at, a worker holding
+ * an outdated due decision must not arm. Re-read deadline; arm only if still due.
+ */
+export function shouldArmAfterFreshDeadlineRead(input: {
+  nowMs: number;
+  freshActivateAtMs: number | null | undefined;
+  freshScheduledStatus?: string | null;
+  freshDriverId?: string | null;
+}): { allowArm: boolean; reason: string } {
+  const status = String(input.freshScheduledStatus ?? "").trim().toLowerCase();
+  if (status === "awaiting_activation_accept") {
+    return { allowArm: false, reason: "already_armed" };
+  }
+  if (input.freshDriverId != null && String(input.freshDriverId).trim() !== "") {
+    return { allowArm: false, reason: "already_activated_driver" };
+  }
+  const deadline = input.freshActivateAtMs;
+  if (deadline == null || !Number.isFinite(deadline)) {
+    // No sticky stamp — allow arm only via fixed-fallback / overdue paths that
+    // already decided due; caller still owns that decision.
+    return { allowArm: true, reason: "no_sticky_deadline" };
+  }
+  if (input.nowMs < deadline) {
+    return { allowArm: false, reason: "deadline_postponed_not_due" };
+  }
+  return { allowArm: true, reason: "deadline_still_due" };
 }
 
 /**
@@ -551,6 +602,8 @@ export function resolveAdaptivePostponeFlagOffRollback(input: {
   }
   const pre = input.prePostponeDeadlineMs;
   const cur = input.currentDeadlineMs;
+  // Only restore when current sticky is *later* than pre-postpone.
+  // Never override a newer earlier pull (cur <= pre).
   if (
     pre != null &&
     Number.isFinite(pre) &&
@@ -651,6 +704,9 @@ export function reconcileStickyJitDeadline(input: {
   postponeConfirmSamplesRequired?: number;
   /** When stored deadline is already due — never wait for a second sample. */
   previousDeadlineAlreadyDue?: boolean;
+  /** Wall clock for min-gap between confirmation observations. */
+  nowMs?: number;
+  minConfirmGapMs?: number;
 }): {
   deadlineMs: number;
   changed: boolean;
@@ -658,6 +714,13 @@ export function reconcileStickyJitDeadline(input: {
   pendingPostpone: StickyPostponePendingState | null;
 } {
   const candidate = input.candidateDeadlineMs;
+  const nowMs = Number.isFinite(input.nowMs) ? Number(input.nowMs) : Date.now();
+  const minGap = Math.max(
+    0,
+    Math.floor(
+      input.minConfirmGapMs ?? SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+    ),
+  );
   const clearPending = {
     pendingPostpone: null as StickyPostponePendingState | null,
   };
@@ -755,6 +818,7 @@ export function reconcileStickyJitDeadline(input: {
         candidateDeadlineMs: candidate,
         confirmSamples: 1,
         evidenceKey,
+        observedAtMs: nowMs,
       },
     };
   }
@@ -770,6 +834,26 @@ export function reconcileStickyJitDeadline(input: {
     };
   }
 
+  // Overlapping cron: second worker that reads after first CAS'd samples=1 must
+  // NOT count as an independent pass until min gap elapses.
+  const observedAt = pending!.observedAtMs;
+  if (
+    !Number.isFinite(observedAt) ||
+    nowMs - observedAt < minGap
+  ) {
+    return {
+      deadlineMs: prev,
+      changed: false,
+      reason: "postpone_pending",
+      pendingPostpone: {
+        candidateDeadlineMs: conservative,
+        confirmSamples: pending!.confirmSamples,
+        evidenceKey,
+        observedAtMs: observedAt,
+      },
+    };
+  }
+
   const samples = pending!.confirmSamples + 1;
   if (samples < required) {
     return {
@@ -780,6 +864,7 @@ export function reconcileStickyJitDeadline(input: {
         candidateDeadlineMs: conservative,
         confirmSamples: samples,
         evidenceKey,
+        observedAtMs: nowMs,
       },
     };
   }

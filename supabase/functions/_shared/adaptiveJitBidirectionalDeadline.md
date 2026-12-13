@@ -10,8 +10,9 @@ Sticky reconcile was earlier-only. Trip MK-261213-002 armed at 19:42 while a fre
 
 - **Formula unchanged:** `scheduled_at − 5 − ETA − buffer(3 local / 5 long)`.
 - **Pull earlier:** immediate (≥2 min oscillation tolerance); no confirm delay.
-- **Postpone later:** only when `global_dispatch_settings.jit_adaptive_postpone_enabled = true` **and** all safety gates pass (pre-arm, same identity, fresh GPS, reliable `route_cache` road ETA — cache HIT or fresh Google MISS — two consecutive CAS-guarded confirms, conservative `min` candidate).
+- **Postpone later:** only when `global_dispatch_settings.jit_adaptive_postpone_enabled = true` **and** all safety gates pass (pre-arm, same identity, fresh GPS, reliable `route_cache` road ETA — cache HIT or fresh Google MISS — two consecutive CAS-guarded confirms ≥45s apart, conservative `min` candidate).
 - **Due / armed:** never postpone; never wait for a second sample when the stored deadline is already due.
+- **Stale arm:** before exclusive arm, re-read `scheduled_jit_activate_at`; skip if another worker postponed it into the future.
 - **Flag default:** `false` (earlier-only).
 
 ## Rollback when flag turns OFF

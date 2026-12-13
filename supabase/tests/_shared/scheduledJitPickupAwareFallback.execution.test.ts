@@ -321,7 +321,7 @@ Deno.test("14b. adaptive postpone after two reliable route_fresh passes", () => 
   assertEquals(pass1.deadlineMs, committed);
 
   const pass2 = resolvePickupAwareJitDeadline({
-    nowMs: Date.parse("2026-11-14T18:01:00.000Z"),
+    nowMs: Date.parse("2026-11-14T18:00:00.000Z") + 45_000,
     scheduledAtMs: PICKUP,
     jitConfig: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
     freshRouteEtaMinutes: 8,

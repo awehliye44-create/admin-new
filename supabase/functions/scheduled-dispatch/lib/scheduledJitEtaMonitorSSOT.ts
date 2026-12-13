@@ -399,11 +399,13 @@ export function buildJitPostponePendingFields(
     candidateDeadlineMs: number;
     confirmSamples: number;
     evidenceKey: string;
+    observedAtMs?: number;
   } | null | undefined,
 ): {
   scheduled_jit_postpone_candidate_at: string | null;
   scheduled_jit_postpone_confirm_samples: number;
   scheduled_jit_postpone_evidence_key: string | null;
+  scheduled_jit_postpone_observed_at: string | null;
 } {
   if (
     !pending ||
@@ -415,14 +417,19 @@ export function buildJitPostponePendingFields(
       scheduled_jit_postpone_candidate_at: null,
       scheduled_jit_postpone_confirm_samples: 0,
       scheduled_jit_postpone_evidence_key: null,
+      scheduled_jit_postpone_observed_at: null,
     };
   }
+  const observedMs = Number.isFinite(pending.observedAtMs)
+    ? Number(pending.observedAtMs)
+    : Date.now();
   return {
     scheduled_jit_postpone_candidate_at: new Date(
       pending.candidateDeadlineMs,
     ).toISOString(),
     scheduled_jit_postpone_confirm_samples: Math.floor(pending.confirmSamples),
     scheduled_jit_postpone_evidence_key: String(pending.evidenceKey).trim(),
+    scheduled_jit_postpone_observed_at: new Date(observedMs).toISOString(),
   };
 }
 
@@ -489,6 +496,7 @@ export function buildJitMonitorClearPatch(nowIso: string): Record<string, unknow
     scheduled_jit_basis_scheduled_at: null,
     scheduled_jit_eta_spike_samples: 0,
     scheduled_jit_pre_postpone_activate_at: null,
+    scheduled_jit_postpone_observed_at: null,
     ...buildJitPostponePendingFields(null),
     updated_at: nowIso,
   };

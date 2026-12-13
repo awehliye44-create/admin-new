@@ -24,6 +24,8 @@ import {
   readStickyPostponePending,
   resolveAdaptivePostponeFlagOffRollback,
   resolveScheduledJitActivationConfig,
+  SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+  shouldArmAfterFreshDeadlineRead,
   shouldEmitAdaptiveDeadlineAudit,
   validateJitEtaMinutes,
   type ScheduledJitActivationConfig,
@@ -96,6 +98,7 @@ export type JitPassTrip = {
   scheduled_jit_postpone_candidate_at?: string | null;
   scheduled_jit_postpone_confirm_samples?: number | null;
   scheduled_jit_postpone_evidence_key?: string | null;
+  scheduled_jit_postpone_observed_at?: string | null;
   scheduled_jit_pre_postpone_activate_at?: string | null;
   scheduled_jit_activated_at?: string | null;
   scheduled_ack_status?: string | null;
@@ -437,6 +440,7 @@ export async function runConfirmedJitActivationPass(input: {
       candidateAtIso: trip.scheduled_jit_postpone_candidate_at,
       confirmSamples: trip.scheduled_jit_postpone_confirm_samples,
       evidenceKey: trip.scheduled_jit_postpone_evidence_key,
+      observedAtIso: trip.scheduled_jit_postpone_observed_at,
     });
     const prePostponeMs = trip.scheduled_jit_pre_postpone_activate_at
       ? Date.parse(String(trip.scheduled_jit_pre_postpone_activate_at))
@@ -659,6 +663,19 @@ export async function runConfirmedJitActivationPass(input: {
             expectedSamples,
           );
         }
+        // Second confirm: observation must be old enough (overlapping cron CAS).
+        if (
+          aware.stickyReason === "postponed" &&
+          trip.scheduled_jit_postpone_observed_at
+        ) {
+          const maxObservedIso = new Date(
+            nowMs - SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+          ).toISOString();
+          persistQuery = persistQuery.lte(
+            "scheduled_jit_postpone_observed_at",
+            maxObservedIso,
+          );
+        }
         await persistQuery;
       } else if (shouldPersistPostponeState) {
         let pendingQuery = supabase
@@ -685,6 +702,18 @@ export async function runConfirmedJitActivationPass(input: {
           pendingQuery = pendingQuery.eq(
             "scheduled_jit_postpone_confirm_samples",
             expectedSamples,
+          );
+        }
+        if (
+          aware.stickyReason === "postponed" &&
+          trip.scheduled_jit_postpone_observed_at
+        ) {
+          const maxObservedIso = new Date(
+            nowMs - SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+          ).toISOString();
+          pendingQuery = pendingQuery.lte(
+            "scheduled_jit_postpone_observed_at",
+            maxObservedIso,
           );
         }
         await pendingQuery;
@@ -1238,6 +1267,45 @@ export async function runConfirmedJitActivationPass(input: {
     }
 
     if (decision.action === "arm_ack" || decision.action === "arm_exclusive_nro") {
+      // Re-read sticky deadline under concurrency: another worker may have
+      // postponed activate_at after this pass decided "due" from a stale row.
+      try {
+        const { data: freshArmRow } = await supabase
+          .from("trips")
+          .select(
+            "scheduled_jit_activate_at, scheduled_status, driver_id",
+          )
+          .eq("id", trip.id)
+          .maybeSingle();
+        const freshDeadlineMs = freshArmRow?.scheduled_jit_activate_at
+          ? Date.parse(String(freshArmRow.scheduled_jit_activate_at))
+          : NaN;
+        const armGate = shouldArmAfterFreshDeadlineRead({
+          nowMs,
+          freshActivateAtMs: Number.isFinite(freshDeadlineMs) ? freshDeadlineMs : null,
+          freshScheduledStatus: freshArmRow?.scheduled_status ?? null,
+          freshDriverId: freshArmRow?.driver_id ?? null,
+        });
+        if (!armGate.allowArm) {
+          console.log("SCHEDULED_JIT_ARM_SKIPPED_STALE_DEADLINE", {
+            trip_id: trip.id,
+            driver_id: confirmedDriverId,
+            reason: armGate.reason,
+            fresh_deadline_iso: Number.isFinite(freshDeadlineMs)
+              ? new Date(freshDeadlineMs).toISOString()
+              : null,
+          });
+          continue;
+        }
+      } catch (freshErr) {
+        console.warn("SCHEDULED_JIT_ARM_FRESH_DEADLINE_READ_FAILED", {
+          trip_id: trip.id,
+          error: freshErr instanceof Error ? freshErr.message : String(freshErr),
+        });
+        // Fail closed on read error — retry next cron rather than arm on stale.
+        continue;
+      }
+
       const departureAck = decision.action === "arm_ack";
       const countdownSeconds = departureAck
         ? Math.max(

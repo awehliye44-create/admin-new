@@ -87,6 +87,7 @@ Deno.test("Bug #22: clear assignment state drops JIT + commitment stamps", () =>
   assertEquals(cleared.scheduled_jit_postpone_candidate_at, null);
   assertEquals(cleared.scheduled_jit_postpone_confirm_samples, 0);
   assertEquals(cleared.scheduled_jit_postpone_evidence_key, null);
+  assertEquals(cleared.scheduled_jit_postpone_observed_at, null);
   assertEquals(cleared.scheduled_jit_pre_postpone_activate_at, null);
 });
 

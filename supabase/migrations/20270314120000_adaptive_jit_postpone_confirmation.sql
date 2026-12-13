@@ -30,6 +30,7 @@ ALTER TABLE public.trips
   ADD COLUMN IF NOT EXISTS scheduled_jit_postpone_candidate_at timestamptz,
   ADD COLUMN IF NOT EXISTS scheduled_jit_postpone_confirm_samples integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS scheduled_jit_postpone_evidence_key text,
+  ADD COLUMN IF NOT EXISTS scheduled_jit_postpone_observed_at timestamptz,
   ADD COLUMN IF NOT EXISTS scheduled_jit_pre_postpone_activate_at timestamptz;
 
 COMMENT ON COLUMN public.trips.scheduled_jit_postpone_candidate_at IS
@@ -38,5 +39,7 @@ COMMENT ON COLUMN public.trips.scheduled_jit_postpone_confirm_samples IS
   'Adaptive JIT: consecutive reliable route_fresh passes supporting postpone (CAS-guarded; cleared on pull-earlier / identity reset / arm / flag-off).';
 COMMENT ON COLUMN public.trips.scheduled_jit_postpone_evidence_key IS
   'Adaptive JIT: trip|driver|pickup|basis identity key for postpone confirmation continuity.';
+COMMENT ON COLUMN public.trips.scheduled_jit_postpone_observed_at IS
+  'Adaptive JIT: wall time of the last accepted confirmation observation — second confirm requires ≥45s gap so overlapping cron workers cannot double-count.';
 COMMENT ON COLUMN public.trips.scheduled_jit_pre_postpone_activate_at IS
   'Adaptive JIT: sticky activate_at captured before first successful postpone — restored when jit_adaptive_postpone_enabled is turned OFF.';

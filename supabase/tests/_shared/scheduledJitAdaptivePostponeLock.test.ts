@@ -17,6 +17,8 @@ import {
   resolveScheduledJitActivationConfig,
   SCHEDULED_JIT_ACTIVATION_DEFAULTS,
   SCHEDULED_JIT_POSTPONE_CONFIRM_SAMPLES,
+  SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+  shouldArmAfterFreshDeadlineRead,
   shouldEmitAdaptiveDeadlineAudit,
 } from "../../functions/_shared/scheduledJitActivationSSOT.ts";
 import { fromFileUrl } from "https://deno.land/std@0.224.0/path/from_file_url.ts";
@@ -76,6 +78,7 @@ Deno.test("CAS expected samples prevent overlapping double-count", () => {
         candidateDeadlineMs: 1,
         confirmSamples: 1,
         evidenceKey: "k",
+        observedAtMs: 1,
       },
     }),
     1,
@@ -87,6 +90,7 @@ Deno.test("CAS expected samples prevent overlapping double-count", () => {
         candidateDeadlineMs: 1,
         confirmSamples: 1,
         evidenceKey: "k",
+        observedAtMs: 1,
       },
     }),
     1,
@@ -146,6 +150,7 @@ Deno.test("adaptive postpone: two-pass confirm + conservative candidate", () => 
     lifecycleAllowsPostpone: true,
     evidenceKey: key,
     pendingPostpone: p1.pendingPostpone,
+    nowMs: (p1.pendingPostpone?.observedAtMs ?? 0) + SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
   });
   assertEquals(p2.reason, "postponed");
   assertEquals(p2.deadlineMs, c2); // conservative = min(c1, c2)
@@ -217,6 +222,7 @@ Deno.test("adaptive postpone: pull-earlier remains immediate", () => {
       candidateDeadlineMs: sticky + 20 * 60_000,
       confirmSamples: 1,
       evidenceKey: "k",
+      observedAtMs: Date.parse("2026-12-13T18:00:00.000Z"),
     },
   });
   assertEquals(pulled.reason, "pulled_earlier");
@@ -247,6 +253,109 @@ Deno.test("adaptive postpone: formula still 5 early + local/long buffers", () =>
   assertEquals(long.kind, "long");
 });
 
+
+Deno.test("overlapping cron cannot double-count within min confirm gap", () => {
+  const pickup = Date.parse("2026-12-13T20:30:00.000Z");
+  const sticky = Date.parse("2026-12-13T19:42:00.000Z");
+  const later = sticky + 30 * 60_000;
+  const t0 = Date.parse("2026-12-13T18:00:00.000Z");
+  const key = "k";
+  const pass1 = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: later,
+    oscillationToleranceMinutes: 2,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    evidenceKey: key,
+    nowMs: t0,
+  });
+  assertEquals(pass1.reason, "postpone_pending");
+  assertEquals(pass1.pendingPostpone?.confirmSamples, 1);
+
+  // Worker B reads after A wrote samples=1, same second — must NOT postpone.
+  const overlap = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: later + 60_000,
+    oscillationToleranceMinutes: 2,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    evidenceKey: key,
+    pendingPostpone: pass1.pendingPostpone,
+    nowMs: t0 + 5_000,
+  });
+  assertEquals(overlap.reason, "postpone_pending");
+  assertEquals(overlap.deadlineMs, sticky);
+  assertEquals(overlap.pendingPostpone?.confirmSamples, 1);
+
+  const pass2 = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: later,
+    oscillationToleranceMinutes: 2,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    evidenceKey: key,
+    pendingPostpone: pass1.pendingPostpone,
+    nowMs: t0 + SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+  });
+  assertEquals(pass2.reason, "postponed");
+  assertEquals(pass2.deadlineMs, later);
+});
+
+Deno.test("stale arm blocked after deadline postponed", () => {
+  const postponed = Date.parse("2026-12-13T20:18:00.000Z");
+  const now = Date.parse("2026-12-13T19:43:00.000Z");
+  const blocked = shouldArmAfterFreshDeadlineRead({
+    nowMs: now,
+    freshActivateAtMs: postponed,
+  });
+  assertEquals(blocked.allowArm, false);
+  assertEquals(blocked.reason, "deadline_postponed_not_due");
+
+  const due = shouldArmAfterFreshDeadlineRead({
+    nowMs: postponed + 1_000,
+    freshActivateAtMs: postponed,
+  });
+  assertEquals(due.allowArm, true);
+});
+
+Deno.test("flag-off rollback preserves newer earlier sticky", () => {
+  const pre = Date.parse("2026-12-13T19:42:00.000Z");
+  const pulledEarlier = Date.parse("2026-12-13T19:30:00.000Z");
+  const keep = resolveAdaptivePostponeFlagOffRollback({
+    adaptivePostponeEnabled: false,
+    currentDeadlineMs: pulledEarlier,
+    prePostponeDeadlineMs: pre,
+    hadPendingPostpone: false,
+  });
+  assertEquals(keep.shouldRestore, false);
+  assertEquals(keep.reason, "flag_off_noop");
+});
+
+Deno.test("flag-off restore that is already due remains armable", () => {
+  const pre = Date.parse("2026-12-13T19:42:00.000Z");
+  const postponed = Date.parse("2026-12-13T20:18:00.000Z");
+  const now = Date.parse("2026-12-13T19:45:00.000Z");
+  const rb = resolveAdaptivePostponeFlagOffRollback({
+    adaptivePostponeEnabled: false,
+    currentDeadlineMs: postponed,
+    prePostponeDeadlineMs: pre,
+    hadPendingPostpone: false,
+  });
+  assertEquals(rb.restoreDeadlineMs, pre);
+  const arm = shouldArmAfterFreshDeadlineRead({
+    nowMs: now,
+    freshActivateAtMs: rb.restoreDeadlineMs,
+  });
+  assertEquals(arm.allowArm, true);
+  assertEquals(arm.reason, "deadline_still_due");
+});
+
 Deno.test("adaptive postpone: pass + migration + SSOT wiring locked", async () => {
   const ssot = await Deno.readTextFile(
     join(REPO, "supabase/functions/_shared/scheduledJitActivationSSOT.ts"),
@@ -266,6 +375,8 @@ Deno.test("adaptive postpone: pass + migration + SSOT wiring locked", async () =
   assert(pass.includes("buildJitPostponeEvidenceKey"));
   assert(pass.includes("allowPostpone: adaptiveFlagOn && postponeEvidenceReliable"));
   assert(pass.includes("expectedPostponeConfirmSamplesForCas"));
+  assert(pass.includes("shouldArmAfterFreshDeadlineRead"));
+  assert(pass.includes("SCHEDULED_JIT_ARM_SKIPPED_STALE_DEADLINE"));
   assert(pass.includes("resolveAdaptivePostponeFlagOffRollback"));
   assert(pass.includes('is("scheduled_jit_activated_at", null)'));
   assert(pass.includes("scheduled_jit_postpone_confirm_samples"));
@@ -289,6 +400,7 @@ Deno.test("adaptive postpone: pass + migration + SSOT wiring locked", async () =
   assert(migration.includes("scheduled_jit_postpone_confirm_samples"));
   assert(migration.includes("scheduled_jit_postpone_evidence_key"));
   assert(migration.includes("scheduled_jit_pre_postpone_activate_at"));
+  assert(migration.includes("scheduled_jit_postpone_observed_at"));
   assert(migration.includes("canonical ordering"));
 
   const index = await Deno.readTextFile(

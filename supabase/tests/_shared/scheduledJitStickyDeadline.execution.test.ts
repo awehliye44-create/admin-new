@@ -209,6 +209,7 @@ Deno.test("INCIDENT MK-261213-002: adaptive postpone needs two reliable passes",
     identityUnchanged: true,
     evidenceKey,
     previousDeadlineAlreadyDue: false,
+    nowMs: Date.parse("2026-12-13T18:00:00.000Z"),
   });
   assertEquals(pass1.reason, "postpone_pending");
   assertEquals(pass1.deadlineMs, sticky);
@@ -227,6 +228,7 @@ Deno.test("INCIDENT MK-261213-002: adaptive postpone needs two reliable passes",
     evidenceKey,
     pendingPostpone: pass1.pendingPostpone,
     previousDeadlineAlreadyDue: false,
+    nowMs: (pass1.pendingPostpone?.observedAtMs ?? Date.now()) + 45_000,
   });
   assertEquals(pass2.reason, "postponed");
   assertEquals(pass2.deadlineMs, candidate.deadlineMs);

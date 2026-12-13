@@ -258,6 +258,7 @@ export function resolvePickupAwareJitDeadline(input: {
       evidenceKey: input.postponeEvidenceKey,
       pendingPostpone: input.pendingPostpone ?? null,
       previousDeadlineAlreadyDue,
+      nowMs: input.nowMs,
     });
     return finish(
       sticky.deadlineMs,
