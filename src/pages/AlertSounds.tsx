@@ -123,13 +123,18 @@ function DeviceSyncBadge({
   app: 'driver' | 'customer';
   summary: CustomerDeviceSyncSummary | null;
 }) {
-  if (app !== 'customer') {
-    return <span className="text-muted-foreground text-xs">—</span>;
-  }
   if (!summary || summary.applied + summary.lagging + summary.locked + summary.unknown === 0) {
     return (
-      <Badge variant="outline" className="text-xs text-muted-foreground">
-        No device reports
+      <Badge
+        variant="outline"
+        className="text-xs text-muted-foreground"
+        title={
+          app === 'driver'
+            ? 'Saved ≠ applied. Waiting for Driver device sync telemetry.'
+            : 'Saved ≠ applied. No recent device reports.'
+        }
+      >
+        {app === 'driver' ? 'Awaiting device sync' : 'No device reports'}
       </Badge>
     );
   }
@@ -170,7 +175,7 @@ interface EventRow {
 
 export default function AlertSounds() {
   const {
-    sounds, mappings, deviceStatusRows, isLoading, uploadSound, toggleSound, deleteSound,
+    sounds, mappings, deviceStatusRows, driverDeviceStatusRows, isLoading, uploadSound, toggleSound, deleteSound,
     upsertMapping, removeMapping, getPublicUrl,
   } = useAlertSounds();
 
@@ -202,7 +207,7 @@ export default function AlertSounds() {
         updatedAt: mapping?.updated_at ?? null,
         mappingId: mapping?.id ?? null,
         alertSoundId: mapping?.alert_sound_id ?? null,
-        deviceSync: null,
+        deviceSync: summariseCustomerDeviceSync(driverDeviceStatusRows, e.value),
       };
     }),
     ...CUSTOMER_EVENT_TYPES.map(e => {

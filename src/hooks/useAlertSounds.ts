@@ -28,10 +28,23 @@ export interface AlertSoundMapping {
   alert_sounds?: AlertSound;
 }
 
+/**
+ * Driver Admin-configurable sound rows (exactly two).
+ * - `new_ride_offer` — dedicated NRO / stacked / scheduled activation
+ * - `message_received` — Universal Notification (all other Driver heads-up)
+ *
+ * Legacy DB key `trip_cancelled` is NOT shown here. Upsert of Universal
+ * Notification mirrors the same sound_id onto `trip_cancelled` so older
+ * Driver binaries keep working without a re-upload.
+ */
 export const DRIVER_EVENT_TYPES = [
   { value: 'new_ride_offer', label: 'New Ride Offer' },
-  { value: 'trip_cancelled', label: 'Trip Cancelled' },
-  { value: 'message_received', label: 'Message Received' },
+  { value: 'message_received', label: 'Universal Notification' },
+] as const;
+
+/** Hidden compat aliases kept in DB for older Driver installs. */
+export const DRIVER_UNIVERSAL_NOTIFICATION_COMPAT_ALIASES = [
+  'trip_cancelled',
 ] as const;
 
 export const CUSTOMER_EVENT_TYPES = [
@@ -77,32 +90,48 @@ export function useAlertSounds() {
     },
   });
 
+  type DeviceStatusRow = {
+    event_key: string;
+    effective_source: string;
+    outcome: string;
+    locked_sound: boolean;
+    last_synced_at: string;
+    configured_version: string | null;
+    installed_version: string | null;
+    failure_reason: string | null;
+  };
+
   /** Fleet device sync — never equate Saved mapping with applied-on-device. */
   const deviceStatusQuery = useQuery({
-    queryKey: ['customer-alert-sound-device-status'],
+    queryKey: ['alert-sound-device-status'],
     queryFn: async () => {
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data, error } = await supabase
-        .from('customer_alert_sound_device_status')
-        .select(
-          'event_key, effective_source, outcome, locked_sound, last_synced_at, configured_version, installed_version, failure_reason',
-        )
-        .gte('last_synced_at', since);
-      if (error) {
-        // Table may not exist yet on older environments — soft-fail.
-        console.warn('customer_alert_sound_device_status', error.message);
-        return [] as Array<{
-          event_key: string;
-          effective_source: string;
-          outcome: string;
-          locked_sound: boolean;
-          last_synced_at: string;
-          configured_version: string | null;
-          installed_version: string | null;
-          failure_reason: string | null;
-        }>;
+      const selectCols =
+        'event_key, effective_source, outcome, locked_sound, last_synced_at, configured_version, installed_version, failure_reason';
+
+      const [customer, driver] = await Promise.all([
+        supabase
+          .from('customer_alert_sound_device_status')
+          .select(selectCols)
+          .gte('last_synced_at', since),
+        supabase
+          .from('driver_alert_sound_device_status')
+          .select(selectCols)
+          .gte('last_synced_at', since),
+      ]);
+
+      if (customer.error) {
+        console.warn('customer_alert_sound_device_status', customer.error.message);
       }
-      return data ?? [];
+      if (driver.error) {
+        // Table may not exist until migration applies — soft-fail.
+        console.warn('driver_alert_sound_device_status', driver.error.message);
+      }
+
+      return {
+        customer: (customer.data ?? []) as DeviceStatusRow[],
+        driver: (driver.data ?? []) as DeviceStatusRow[],
+      };
     },
     staleTime: 30_000,
   });
@@ -171,12 +200,29 @@ export function useAlertSounds() {
       target_app: string; event_type: string; alert_sound_id: string;
     }) => {
       // Use upsert with the unique constraint on (target_app, event_type)
+      const rows: Array<{
+        target_app: string;
+        event_type: string;
+        alert_sound_id: string;
+        is_active: boolean;
+      }> = [{ target_app, event_type, alert_sound_id, is_active: true }];
+
+      // Driver Universal Notification → keep legacy trip_cancelled mapping in
+      // lockstep so older binaries that still read that Admin key stay correct.
+      if (target_app === 'driver' && event_type === 'message_received') {
+        for (const alias of DRIVER_UNIVERSAL_NOTIFICATION_COMPAT_ALIASES) {
+          rows.push({
+            target_app: 'driver',
+            event_type: alias,
+            alert_sound_id,
+            is_active: true,
+          });
+        }
+      }
+
       const { error } = await supabase
         .from('alert_sound_mappings')
-        .upsert(
-          { target_app, event_type, alert_sound_id, is_active: true },
-          { onConflict: 'target_app,event_type' }
-        );
+        .upsert(rows, { onConflict: 'target_app,event_type' });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -207,7 +253,8 @@ export function useAlertSounds() {
   return {
     sounds: soundsQuery.data ?? [],
     mappings: mappingsQuery.data ?? [],
-    deviceStatusRows: deviceStatusQuery.data ?? [],
+    deviceStatusRows: deviceStatusQuery.data?.customer ?? [],
+    driverDeviceStatusRows: deviceStatusQuery.data?.driver ?? [],
     isLoading: soundsQuery.isLoading || mappingsQuery.isLoading,
     uploadSound,
     toggleSound,
