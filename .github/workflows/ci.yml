@@ -96,6 +96,8 @@ jobs:
             supabase/tests/_shared/authorisationProjection103Lock.test.ts \
             supabase/tests/_shared/bug116NegotiationRematchBroadcastHold.lock.test.ts \
             supabase/tests/_shared/fareNegotiationBusinessPolicyLock.test.ts \
+            supabase/tests/_shared/fareNegotiationMk261212001ApprovalLock.test.ts \
+            supabase/tests/_shared/fareNegotiationBindingCounterSettlementLock.test.ts \
             supabase/tests/_shared/driverSecondChanceOriginalFareLock.test.ts \
             supabase/tests/_shared/bug118StaleDriverCurrentTrip.lock.test.ts \
             supabase/tests/_shared/presenceLocationEligibilityFastPathLock.test.ts \
