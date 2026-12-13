@@ -234,29 +234,32 @@ export default function Riders() {
     setIsActing(true);
 
     try {
-      // Hard delete: route through admin-delete-account edge function so the
-      // Supabase Auth user is also removed when no other profiles remain.
+      // Soft-delete / minimise via admin-delete-account (retains trip+payment history).
       if (actionType === 'delete') {
-        const { data, error } = await supabase.functions.invoke('admin-delete-account', {
-          body: {
-            target: 'customer',
-            profile_id: actionTarget.id,
-            reason: actionReason || null,
-          },
+        const { invokeAdminDeleteAccount } = await import('@/lib/adminDeleteAccount');
+        const result = await invokeAdminDeleteAccount({
+          target: 'customer',
+          profileId: actionTarget.id,
+          reason: actionReason || null,
         });
 
-        if (error) {
-          console.error('Hard delete failed:', error);
-          toast.error(error.message || 'Failed to delete rider');
+        if (result.ok === false) {
+          console.error('Account deletion failed:', result);
+          toast.error('Failed to delete rider', {
+            description: `${result.code}: ${result.error}`,
+          });
+          // Keep dialog open / leave support request open on failure.
           return;
         }
 
-        const authDeleted = (data as { auth_user_deleted?: boolean } | null)?.auth_user_deleted;
         toast.success(
-          authDeleted
-            ? 'Rider permanently deleted (auth account removed)'
-            : 'Rider profile deleted (auth account kept — other roles remain)',
+          result.idempotent
+            ? 'Rider was already deleted'
+            : result.auth_user_deleted
+              ? 'Rider deleted — signed out and auth account removed'
+              : 'Rider profile deleted (auth kept — other roles remain)',
         );
+        setActionDialogOpen(false);
         refreshData();
         return;
       }
@@ -369,9 +372,9 @@ export default function Riders() {
       buttonClass: 'bg-green-600 hover:bg-green-700 text-white',
     },
     delete: {
-      title: 'Permanently Delete Rider',
-      description: `Permanently delete ${actionTarget ? getFullName(actionTarget) : ''}? This removes their profile and — if they have no other roles (driver/admin) — also deletes their login account so they cannot sign in again. They would need to sign up as a new user. This cannot be undone.`,
-      buttonLabel: 'Delete Permanently',
+      title: 'Delete rider account',
+      description: `Delete ${actionTarget ? getFullName(actionTarget) : ''}? Personal details are anonymised and their login is removed (unless they also have another role). Trip, payment and legal records are retained. Active or scheduled trips must be finished or cancelled first. This cannot be undone.`,
+      buttonLabel: isActing ? 'Deleting…' : 'Delete account',
       buttonClass: 'bg-destructive hover:bg-destructive/90',
     },
   };
