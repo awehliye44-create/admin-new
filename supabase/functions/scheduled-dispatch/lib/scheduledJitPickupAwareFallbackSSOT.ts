@@ -20,6 +20,8 @@ import {
   reconcileStickyJitDeadline,
   resolveReusableStickyJitDeadlineMs,
   type ScheduledJitActivationConfig,
+  type StickyJitReconcileReason,
+  type StickyPostponePendingState,
 } from "../../_shared/scheduledJitActivationSSOT.ts";
 
 export type JitPickupEtaTier =
@@ -148,8 +150,9 @@ export function evaluateJitLateRisk(input: {
 
 /**
  * Resolve a pickup-aware deadline for a confirmed scheduled commitment.
- * Prefer earlier safe deadlines; never postpone a sticky because a later ETA
- * is missing or temporarily improved (caller uses reconcileSticky for pulls).
+ * Prefer earlier safe deadlines. Later postponement is allowed only via
+ * reconcileStickyJitDeadline when the caller supplies reliable route_fresh
+ * evidence and adaptive-postpone gates (never haversine / degraded / sticky-only).
  */
 export function resolvePickupAwareJitDeadline(input: {
   nowMs: number;
@@ -169,11 +172,18 @@ export function resolvePickupAwareJitDeadline(input: {
   currentDriverLng?: number | null;
   /** Tier D. */
   lastKnown?: LastKnownLocationSample | null;
-  /**
-   * Previous sticky deadline ms already accepted this tick (after reconcile).
-   * When set with a new candidate, never postpone.
-   */
+  /** Previous sticky deadline ms. */
   previousDeadlineMs?: number | null;
+  /**
+   * Adaptive postpone (route_fresh only). When omitted/false, sticky stays
+   * earlier-only for this tick.
+   */
+  allowPostpone?: boolean;
+  postponeEvidenceReliable?: boolean;
+  lifecycleAllowsPostpone?: boolean;
+  identityUnchanged?: boolean;
+  postponeEvidenceKey?: string | null;
+  pendingPostpone?: StickyPostponePendingState | null;
 }): {
   deadlineMs: number;
   etaMinutes: number | null;
@@ -181,6 +191,8 @@ export function resolvePickupAwareJitDeadline(input: {
   tier: JitPickupEtaTier;
   lateRisk: JitLateRiskAssessment;
   reason: string;
+  stickyReason: StickyJitReconcileReason | null;
+  pendingPostpone: StickyPostponePendingState | null;
 } {
   const fallback = input.fallbackConfig ?? SCHEDULED_JIT_FALLBACK_DEFAULTS;
   const cfg = input.jitConfig;
@@ -191,6 +203,8 @@ export function resolvePickupAwareJitDeadline(input: {
     kind: string,
     tier: JitPickupEtaTier,
     reason: string,
+    stickyReason: StickyJitReconcileReason | null = null,
+    pendingPostpone: StickyPostponePendingState | null = null,
   ) => {
     const lateRisk = evaluateJitLateRisk({
       nowMs: input.nowMs,
@@ -209,6 +223,9 @@ export function resolvePickupAwareJitDeadline(input: {
       tier,
       lateRisk,
       reason: lateRisk.cannotMeetTarget ? `${reason}+late_risk_arm_now` : reason,
+      stickyReason,
+      // Late-risk arm-now must not leave postpone pending (activation is due).
+      pendingPostpone: lateRisk.cannotMeetTarget ? null : pendingPostpone,
     };
   };
 
@@ -223,11 +240,24 @@ export function resolvePickupAwareJitDeadline(input: {
       driverToPickupEtaMinutes: input.freshRouteEtaMinutes,
       config: cfg,
     });
+    const prev = input.previousDeadlineMs;
+    const previousDeadlineAlreadyDue =
+      prev != null && Number.isFinite(prev) && input.nowMs >= prev;
     const sticky = reconcileStickyJitDeadline({
-      previousDeadlineMs: input.previousDeadlineMs,
+      previousDeadlineMs: prev,
       candidateDeadlineMs: computed.deadlineMs,
       oscillationToleranceMinutes: cfg.oscillationToleranceMinutes,
       currentScheduledAtMs: input.scheduledAtMs,
+      basisScheduledAtMs: input.stickyBasisScheduledAtIso
+        ? Date.parse(String(input.stickyBasisScheduledAtIso))
+        : null,
+      allowPostpone: input.allowPostpone === true,
+      postponeEvidenceReliable: input.postponeEvidenceReliable === true,
+      lifecycleAllowsPostpone: input.lifecycleAllowsPostpone !== false,
+      identityUnchanged: input.identityUnchanged !== false,
+      evidenceKey: input.postponeEvidenceKey,
+      pendingPostpone: input.pendingPostpone ?? null,
+      previousDeadlineAlreadyDue,
     });
     return finish(
       sticky.deadlineMs,
@@ -235,10 +265,12 @@ export function resolvePickupAwareJitDeadline(input: {
       computed.kind,
       "route_fresh",
       `route_fresh:${sticky.reason}`,
+      sticky.reason,
+      sticky.pendingPostpone,
     );
   }
 
-  // B — sticky
+  // B — sticky (never postpone from missing/improved ETA alone)
   const stickyReuse = resolveReusableStickyJitDeadlineMs({
     activateAtIso: input.stickyActivateAtIso,
     basisScheduledAtIso: input.stickyBasisScheduledAtIso,
@@ -253,10 +285,12 @@ export function resolvePickupAwareJitDeadline(input: {
       "jit",
       "sticky",
       stickyReuse.reason,
+      null,
+      null,
     );
   }
 
-  // C — recent route
+  // C — recent route (never adaptive postpone — not route_fresh)
   const recent = input.recentRoute;
   if (recent && Number.isFinite(recent.durationMin) && recent.durationMin > 0) {
     const ageSec = (input.nowMs - recent.cachedAtMs) / 1000;

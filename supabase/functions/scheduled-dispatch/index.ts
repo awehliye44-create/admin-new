@@ -477,6 +477,7 @@ Deno.serve(async (req) => {
          jit_long_safety_buffer_minutes, jit_long_distance_eta_threshold_minutes,
          jit_oscillation_tolerance_minutes, jit_planning_horizon_minutes,
          jit_max_early_pull_ahead_of_fixed_minutes, jit_auto_activate_enabled,
+         jit_adaptive_postpone_enabled,
          scheduled_departure_ack_enabled, scheduled_departure_ack_seconds,
          scheduled_departure_ack_grace_seconds,
          scheduled_departure_ack_capability_key,

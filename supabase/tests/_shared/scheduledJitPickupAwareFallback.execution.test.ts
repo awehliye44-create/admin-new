@@ -270,7 +270,7 @@ Deno.test("13. earlier deadline recalculation applied", () => {
   assert(aware.deadlineMs < Date.parse("2026-11-14T19:46:00.000Z"));
 });
 
-Deno.test("14. improved ETA does not postpone committed sticky deadline", () => {
+Deno.test("14. improved ETA without adaptive gates does not postpone sticky", () => {
   const committed = Date.parse("2026-11-14T19:46:00.000Z");
   const improved = computeJitDepartureDeadlineMs({
     scheduledAtMs: PICKUP,
@@ -284,8 +284,64 @@ Deno.test("14. improved ETA does not postpone committed sticky deadline", () => 
     oscillationToleranceMinutes: 2,
     currentScheduledAtMs: PICKUP,
   });
-  assertEquals(sticky.reason, "unchanged");
+  assertEquals(sticky.reason, "postpone_blocked_unreliable");
   assertEquals(sticky.deadlineMs, committed);
+
+  const aware = resolvePickupAwareJitDeadline({
+    nowMs: Date.parse("2026-11-14T18:00:00.000Z"),
+    scheduledAtMs: PICKUP,
+    jitConfig: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
+    freshRouteEtaMinutes: 10,
+    previousDeadlineMs: committed,
+    evaluatingConfirmedDriverId: DRIVER,
+    tripConfirmedDriverId: DRIVER,
+    // allowPostpone omitted → earlier-only for this tick
+  });
+  assertEquals(aware.deadlineMs, committed);
+  assertEquals(aware.stickyReason, "postpone_blocked_unreliable");
+});
+
+Deno.test("14b. adaptive postpone after two reliable route_fresh passes", () => {
+  const committed = Date.parse("2026-11-14T19:46:00.000Z");
+  const key = `${DRIVER}|pickup|${PICKUP}`;
+  const pass1 = resolvePickupAwareJitDeadline({
+    nowMs: Date.parse("2026-11-14T18:00:00.000Z"),
+    scheduledAtMs: PICKUP,
+    jitConfig: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
+    freshRouteEtaMinutes: 10,
+    previousDeadlineMs: committed,
+    evaluatingConfirmedDriverId: DRIVER,
+    tripConfirmedDriverId: DRIVER,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    postponeEvidenceKey: key,
+  });
+  assertEquals(pass1.stickyReason, "postpone_pending");
+  assertEquals(pass1.deadlineMs, committed);
+
+  const pass2 = resolvePickupAwareJitDeadline({
+    nowMs: Date.parse("2026-11-14T18:01:00.000Z"),
+    scheduledAtMs: PICKUP,
+    jitConfig: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
+    freshRouteEtaMinutes: 8,
+    previousDeadlineMs: committed,
+    evaluatingConfirmedDriverId: DRIVER,
+    tripConfirmedDriverId: DRIVER,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    postponeEvidenceKey: key,
+    pendingPostpone: pass1.pendingPostpone,
+  });
+  // Conservative = min(ETA10 deadline, ETA8 deadline) = ETA10 (earlier of the two later).
+  const eta10 = computeJitDepartureDeadlineMs({
+    scheduledAtMs: PICKUP,
+    driverToPickupEtaMinutes: 10,
+    config: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
+  });
+  assertEquals(pass2.stickyReason, "postponed");
+  assertEquals(pass2.deadlineMs, eta10.deadlineMs);
 });
 
 Deno.test("15. confirmed driver reassignment invalidates old sticky", () => {
