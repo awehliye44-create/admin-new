@@ -45,6 +45,14 @@ describe('customerNearbyDriversPrivacyLock', () => {
     expect(sql).toContain("FUNCTION public.passenger_map_nearby_rate_allow(p_user_id uuid)");
     expect(sql).toMatch(/passenger_map_nearby_rate_allow[\s\S]*SECURITY DEFINER/);
     expect(sql).toContain("window_60s_start < v_now - interval '24 hours'");
+    expect(sql).toContain('LIMIT 32');
+    expect(sql).toContain('IF v_hits10 = 0 OR v_hits60 <= 2 THEN');
+    expect(sql).toContain(
+      'DROP FUNCTION IF EXISTS public.passenger_map_nearby_drivers(double precision, double precision, double precision, integer, integer);',
+    );
+    expect(sql).toContain(
+      'DROP FUNCTION IF EXISTS public.passenger_map_nearby_drivers(double precision, double precision, double precision, integer, integer, uuid);',
+    );
     expect(sql).not.toMatch(/FROM public\.dispatch_trip_offers/);
   });
 

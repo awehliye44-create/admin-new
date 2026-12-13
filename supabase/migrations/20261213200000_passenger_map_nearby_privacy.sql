@@ -108,12 +108,19 @@ BEGIN
          hits_60s = v_hits60 + 1
    WHERE user_id = p_user_id;
 
-  -- Opportunistic prune (no cron): drop rows idle > 24h. UNLOGGED — restart
-  -- / failover empties the table (fail-open until refill). Growth is otherwise
-  -- one row per authenticated caller who ever hit the RPC.
-  DELETE FROM public.passenger_map_nearby_rate
-   WHERE window_60s_start < v_now - interval '24 hours'
-     AND user_id IS DISTINCT FROM p_user_id;
+  -- Opportunistic prune (no cron): drop at most 32 idle (>24h) rows per allow.
+  -- Bounded so a large idle set cannot turn every fleet poll into a full-table
+  -- DELETE. UNLOGGED — restart / failover empties the table (fail-open).
+  IF v_hits10 = 0 OR v_hits60 <= 2 THEN
+    DELETE FROM public.passenger_map_nearby_rate
+     WHERE ctid IN (
+       SELECT ctid
+         FROM public.passenger_map_nearby_rate
+        WHERE window_60s_start < v_now - interval '24 hours'
+          AND user_id IS DISTINCT FROM p_user_id
+        LIMIT 32
+     );
+  END IF;
 
   RETURN true;
 END;
@@ -125,6 +132,10 @@ GRANT EXECUTE ON FUNCTION public.passenger_map_nearby_rate_allow(uuid) TO postgr
 REVOKE ALL ON FUNCTION public.passenger_map_snap_degrees(double precision, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.passenger_map_snap_degrees(double precision, double precision) TO postgres;
 
+-- Drop every prior overload so PostgREST never sees PGRST203 ambiguity.
+-- Environments may still have the pre-eligibility 5-arg shape and/or the
+-- eligibility 6-arg shape; CREATE OR REPLACE cannot replace a different arity.
+DROP FUNCTION IF EXISTS public.passenger_map_nearby_drivers(double precision, double precision, double precision, integer, integer);
 DROP FUNCTION IF EXISTS public.passenger_map_nearby_drivers(double precision, double precision, double precision, integer, integer, uuid);
 
 CREATE OR REPLACE FUNCTION public.passenger_map_nearby_drivers(
