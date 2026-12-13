@@ -59,9 +59,21 @@ export function buildCampaignHeadsUpFcmData(
     priority: (input.priority ?? "normal").trim() || "normal",
     channelId: CAMPAIGN_ANDROID_CHANNEL_ID,
     channel_id: CAMPAIGN_ANDROID_CHANNEL_ID,
-    // Admin Alert Sounds key — Customer FG playOnce + OS channel both resolve it.
+    // Customer: campaign_heads_up Admin row. Driver: Universal Notification
+    // (`message_received`) — producers must not leave sound_key as a key with
+    // no Admin assignment (DRIVER-ALERT-UNIVERSAL incident 2026-12-13).
+    // Callers targeting Driver overwrite via buildCampaignHeadsUpFcmDataForApp.
     sound_key: CAMPAIGN_PUSH_TYPE,
   };
+}
+
+/** Driver campaign FCM data — Universal Notification Admin sound assignment. */
+export function buildDriverCampaignHeadsUpFcmData(
+  input: CampaignHeadsUpVisualInput,
+): Record<string, string> {
+  const data = buildCampaignHeadsUpFcmData(input);
+  data.sound_key = "message_received";
+  return data;
 }
 
 export function campaignDeliveryDedupeKey(opts: {
