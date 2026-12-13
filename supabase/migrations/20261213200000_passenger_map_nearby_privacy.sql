@@ -108,6 +108,13 @@ BEGIN
          hits_60s = v_hits60 + 1
    WHERE user_id = p_user_id;
 
+  -- Opportunistic prune (no cron): drop rows idle > 24h. UNLOGGED — restart
+  -- / failover empties the table (fail-open until refill). Growth is otherwise
+  -- one row per authenticated caller who ever hit the RPC.
+  DELETE FROM public.passenger_map_nearby_rate
+   WHERE window_60s_start < v_now - interval '24 hours'
+     AND user_id IS DISTINCT FROM p_user_id;
+
   RETURN true;
 END;
 $$;

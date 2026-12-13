@@ -44,6 +44,7 @@ describe('customerNearbyDriversPrivacyLock', () => {
     expect(sql).toContain('RETURNING user_id INTO v_inserted');
     expect(sql).toContain("FUNCTION public.passenger_map_nearby_rate_allow(p_user_id uuid)");
     expect(sql).toMatch(/passenger_map_nearby_rate_allow[\s\S]*SECURITY DEFINER/);
+    expect(sql).toContain("window_60s_start < v_now - interval '24 hours'");
     expect(sql).not.toMatch(/FROM public\.dispatch_trip_offers/);
   });
 
