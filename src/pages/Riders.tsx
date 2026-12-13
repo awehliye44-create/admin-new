@@ -373,7 +373,7 @@ export default function Riders() {
     },
     delete: {
       title: 'Delete rider account',
-      description: `Delete ${actionTarget ? getFullName(actionTarget) : ''}? Personal details are anonymised and their login is removed (unless they also have another role). Trip, payment and legal records are retained. Active or scheduled trips must be finished or cancelled first. This cannot be undone.`,
+      description: `Delete ${actionTarget ? getFullName(actionTarget) : ''}? Personal details are anonymised and their login is removed (unless they also have another role). Trip, payment and legal records are retained. Works for active, suspended and disabled accounts (e.g. scam suspensions). Active or scheduled trips must be finished or cancelled first. This cannot be undone.`,
       buttonLabel: isActing ? 'Deleting…' : 'Delete account',
       buttonClass: 'bg-destructive hover:bg-destructive/90',
     },
@@ -598,10 +598,6 @@ export default function Riders() {
                                 <Ban className="h-4 w-4 mr-2 text-red-600" />
                                 Disable Rider
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => openActionDialog(rider, 'delete')} className="text-destructive">
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                Delete Rider
-                              </DropdownMenuItem>
                             </>
                           )}
 
@@ -616,6 +612,19 @@ export default function Riders() {
                             <DropdownMenuItem onClick={() => openActionDialog(rider, 'enable')}>
                               <CheckCircle className="h-4 w-4 mr-2 text-green-600" />
                               Unsuspend Rider
+                            </DropdownMenuItem>
+                          )}
+
+                          {/* Suspended/disabled scam accounts must be deletable without unsuspend-first. */}
+                          {(rider.rider_status === 'active' ||
+                            rider.rider_status === 'suspended' ||
+                            rider.rider_status === 'disabled') && (
+                            <DropdownMenuItem
+                              onClick={() => openActionDialog(rider, 'delete')}
+                              className="text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              Delete Rider
                             </DropdownMenuItem>
                           )}
                         </DropdownMenuContent>

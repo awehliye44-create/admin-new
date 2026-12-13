@@ -12,7 +12,6 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import {
   adminLookupByIds,
-  adminPageMutate,
   adminPageSelect,
 } from '@/lib/adminPageGatedData';
 import {
@@ -220,21 +219,31 @@ export function RiderDetailsDialog({ open, onOpenChange, rider, onRiderUpdate }:
     setIsUpdating(true);
     try {
       if (newStatus === 'deleted') {
-        try {
-          await adminPageMutate('riders', 'customers', 'update', {
-            id: rider.id,
-            patch: { rider_status: newStatus, updated_at: new Date().toISOString() },
+        const { invokeAdminDeleteAccount } = await import('@/lib/adminDeleteAccount');
+        const result = await invokeAdminDeleteAccount({
+          target: 'customer',
+          profileId: rider.id,
+          reason: 'admin_rider_details_delete',
+        });
+        if (result.ok === false) {
+          toast.error('Failed to delete rider', {
+            description: `${result.code}: ${result.error}`,
           });
-        } catch (error: any) {
-          if (error?.message?.includes('active trip')) {
-            toast.error('Cannot change status: rider has an active trip');
-          } else {
-            throw error;
-          }
           return;
         }
-        toast.success('Rider deleted successfully');
-        if (onRiderUpdate) onRiderUpdate({ ...rider, rider_status: newStatus });
+        toast.success(
+          result.auth_user_deleted
+            ? 'Rider deleted — signed out and auth account removed'
+            : 'Rider profile deleted (auth kept — other roles remain)',
+        );
+        if (onRiderUpdate) {
+          onRiderUpdate({
+            ...rider,
+            rider_status: 'deleted',
+            first_name: 'Deleted',
+            last_name: 'Customer',
+          });
+        }
         return;
       }
 
@@ -567,10 +576,6 @@ export function RiderDetailsDialog({ open, onOpenChange, rider, onRiderUpdate }:
                       <Ban className="mr-2 h-4 w-4" />
                       Disable
                     </Button>
-                    <Button variant="destructive" onClick={() => handleStatusChange('deleted')} disabled={isUpdating}>
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      Delete
-                    </Button>
                   </>
                 )}
                 {rider.rider_status === 'disabled' && (
@@ -583,6 +588,18 @@ export function RiderDetailsDialog({ open, onOpenChange, rider, onRiderUpdate }:
                   <Button variant="outline" className="text-green-600 hover:text-green-700" onClick={() => handleStatusChange('active')} disabled={isUpdating}>
                     <CheckCircle className="mr-2 h-4 w-4" />
                     Unsuspend
+                  </Button>
+                )}
+                {(rider.rider_status === 'active' ||
+                  rider.rider_status === 'suspended' ||
+                  rider.rider_status === 'disabled') && (
+                  <Button
+                    variant="destructive"
+                    onClick={() => handleStatusChange('deleted')}
+                    disabled={isUpdating}
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Delete
                   </Button>
                 )}
                 {isUpdating && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground self-center" />}
