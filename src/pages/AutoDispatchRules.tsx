@@ -60,7 +60,7 @@ import {
 } from '../../shared/edgePresentation/fleetMaxPickupDistanceSSOT.ts';
 
 /** Mirrors global_dispatch_settings_customer_nearby_radius_range. */
-const CUSTOMER_NEARBY_RADIUS_DEFAULT_METERS = 25000;
+const CUSTOMER_NEARBY_RADIUS_DEFAULT_METERS = 8000;
 const CUSTOMER_NEARBY_RADIUS_MIN_METERS = 1000;
 const CUSTOMER_NEARBY_RADIUS_MAX_METERS = 100000;
 

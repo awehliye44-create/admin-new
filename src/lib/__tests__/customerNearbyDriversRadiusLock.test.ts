@@ -67,10 +67,12 @@ describe('customerNearbyDriversRadiusLock', () => {
     const page = read(PAGE);
     expect(page).toContain('Customer Map — Nearby Drivers Radius');
     expect(page).toContain('customer_nearby_drivers_radius_meters: Math.round(settings.customerNearbyDriversRadiusMeters)');
-    expect(page).toContain('const CUSTOMER_NEARBY_RADIUS_DEFAULT_METERS = 25000;');
+    expect(page).toContain('const CUSTOMER_NEARBY_RADIUS_DEFAULT_METERS = 8000;');
     expect(page).toContain('const CUSTOMER_NEARBY_RADIUS_MIN_METERS = 1000;');
     expect(page).toContain('const CUSTOMER_NEARBY_RADIUS_MAX_METERS = 100000;');
     expect(page).toContain('Nearby Drivers Radius ({unitShort})');
+    expect(page).toContain('Map display only');
+    expect(page).toContain('does not change who receives ride offers');
     expect(page).toMatch(/Customer map nearby drivers radius must be between/);
   });
 });
