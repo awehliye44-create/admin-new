@@ -163,6 +163,9 @@ Deno.test("senders route through the contract; divergent per-file tables are gon
   const campaign = await read("send-campaign-heads-up/index.ts");
   assertStringIncludes(campaign, 'from "../_shared/customerAlertSoundContract.ts"');
   assertStringIncludes(campaign, "customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)");
-  assertStringIncludes(campaign, "sound: customerProfile ? customerProfile.iosSoundFile");
-  assertStringIncludes(campaign, "...(customerProfile ? { sound: customerProfile.androidRawSound } : {})");
+  // Customer campaign still owns Admin campaign_heads_up filenames via customerProfile.
+  // Driver branch uses driverAlertSoundProfile (Universal) — covered by driverAlertSoundContractLock.
+  assertStringIncludes(campaign, "customerProfile.iosSoundFile");
+  assertStringIncludes(campaign, "customerProfile.androidRawSound");
+  assertEquals(campaign.includes('sound: "default"'), false);
 });
