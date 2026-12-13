@@ -843,4 +843,51 @@ Cold-start max **1.7e6 ms** remains classified as **measurement anomaly**; p99 ~
 
 DRIVER-APP-P/N **OPEN** · nav physical **OPEN** · Accept p50 still Edge/transport-bound · Customer freeze · B2 **10%** · Phase C empty · no Edge/DB · no store submit.
 
-*End of programme charter + register (updated 2026-12-12 §20).*
+---
+
+## 21. Replacement native RC 19/69 + nav trip evidence (2026-12-13)
+
+### Navigation OTA (MK-261211-004) — continued monitoring
+
+| Field | Result |
+|---|---|
+| MK0007 resolved | Driver UUID `56136f5f-1a3a-4a14-bb23-439b3951415a` = **Ahmed Osman Wehliye** via `driver_active_devices` (not name/email) |
+| MK0007 device | iOS · runtime `1.0.6(4)` · loaded `01a26ae3-a530-7913-8f95-1678631f9486` · online |
+| Second adopter | Android · runtime `1.0.7(67)` · loaded `01a26ae1-cf38-7d34-b912-17e95e9509cd` · driver `c40dd8a6…` (AHMED OSMAN WEHLIYE) |
+| Other four runtimes | Still **0** devices on MK-261211-004 (cold-start pending) |
+| Nav milestones since publish | **101** rows (`driver_active_trip_navigation`) — **not** instrumentation/ingestion failure |
+| Correlated trip | `049fd0a5-cb59-4d74-9fe5-71c915d9c6f8` · MK0007 · completed · stages include `off_route` success + `route_recovery_initiated` / `route_recovery_completed` |
+| Physical verification | Remains **OPEN** for user-visible blue route / icons / roundabouts confirmation (telemetry proves session + recovery path; not a full repair PASS) |
+| Additional OTA | **None** (no approval) |
+
+Zero milestones at §20 (~15:45Z) was **absence of an active navigation session** before this trip — distinguish from emit/ingest failure.
+
+### Replacement native candidates — FINISHED (no store submit)
+
+| Platform | Build | Status |
+|---|---|---|
+| iOS 1.0.8(19) | `1d1254bc…` · tip `6f74c921` · UUID `BA76174A-15F5-32DD-8B80-7E008CB393DA` | FINISHED · TestFlight submit `aa327521…` ASC processing |
+| Android 1.0.8(69) APK | `b79c1600…` · production keystore SHA-256 `62bb406f…` · 280801102 B | FINISHED · upgrade-compatible sideload |
+| Android 1.0.8(69) AAB | `4ff66de4…` · fingerprint `905e548c…` · 163275377 B | FINISHED · archive only |
+
+Tip completeness verified: `sessionGeneration` + `NSLock` + FrameFully/LoadingMap + nav + identity SSOT + action recovery + telemetry repairs. Prior 68 universal APK remains **debug-signed** — not production-upgrade compatible. DRIVER-APP-P/N still **P0 OPEN** until physical endurance on 19/69.
+
+Archive: `onecab-driver-native/docs/release-candidates/artifacts-1.0.8-19-69/IDENTITY.md` (+ local IPA/APK/AAB gitignored).
+
+### Accept optimisation
+
+Proposals retained in `docs/performance/ACCEPT_LATENCY_OPTIMISATION_PROPOSALS_2026-12-12.md` (transport gap ~1115 ms + Edge ~646 ms). **No Edge deploy**.
+
+### Offer presentation tail latency
+
+Both historical PERF_TIMEOUT outliers retained (Android `1.0.6(64)` / `notification_tap`). Live OTA tip `e3072bf1` contains `presentOfferFromPushLifecycle`, ghost Realtime repair, bounded exclusive recovery, `fetch_miss` handling. Post-publish offer-to-card rows on new OTAs: success &lt;1 s (incl. `notification_tap`).
+
+### Decline / cancel-sheet
+
+Anon ingest DISPROVEN (unchanged). Client repairs for decline always-emit + cancel-sheet open/dismiss are on tip `6f74c921` (shipped in 19/69 binary; production OTA not republished). Continue monitoring for new decline/cancel-sheet rows after device adoption of 19/69 or future approved OTA. **No Edge deploy**.
+
+### Boundaries (unchanged)
+
+Customer freeze · B2 **10%** · Phase C empty · no unapproved backend/DB · no public native store submit · no additional production OTA · DRIVER-APP-P/N **OPEN**.
+
+*End of programme charter + register (updated 2026-12-13 §21).*
