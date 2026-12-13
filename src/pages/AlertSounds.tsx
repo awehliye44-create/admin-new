@@ -123,8 +123,18 @@ function DeviceSyncBadge({
   app: 'driver' | 'customer';
   summary: CustomerDeviceSyncSummary | null;
 }) {
-  if (app !== 'customer') {
-    return <span className="text-muted-foreground text-xs">—</span>;
+  // Driver fleets do not yet report into customer_alert_sound_device_status.
+  // Never imply "applied" from Saved alone — dash means awaiting Driver telemetry.
+  if (app === 'driver') {
+    return (
+      <Badge
+        variant="outline"
+        className="text-xs text-muted-foreground"
+        title="Saved ≠ applied. Driver device sync telemetry not wired yet."
+      >
+        Awaiting device sync
+      </Badge>
+    );
   }
   if (!summary || summary.applied + summary.lagging + summary.locked + summary.unknown === 0) {
     return (

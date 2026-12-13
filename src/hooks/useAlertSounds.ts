@@ -28,10 +28,23 @@ export interface AlertSoundMapping {
   alert_sounds?: AlertSound;
 }
 
+/**
+ * Driver Admin-configurable sound rows (exactly two).
+ * - `new_ride_offer` — dedicated NRO / stacked / scheduled activation
+ * - `message_received` — Universal Notification (all other Driver heads-up)
+ *
+ * Legacy DB key `trip_cancelled` is NOT shown here. Upsert of Universal
+ * Notification mirrors the same sound_id onto `trip_cancelled` so older
+ * Driver binaries keep working without a re-upload.
+ */
 export const DRIVER_EVENT_TYPES = [
   { value: 'new_ride_offer', label: 'New Ride Offer' },
-  { value: 'trip_cancelled', label: 'Trip Cancelled' },
-  { value: 'message_received', label: 'Message Received' },
+  { value: 'message_received', label: 'Universal Notification' },
+] as const;
+
+/** Hidden compat aliases kept in DB for older Driver installs. */
+export const DRIVER_UNIVERSAL_NOTIFICATION_COMPAT_ALIASES = [
+  'trip_cancelled',
 ] as const;
 
 export const CUSTOMER_EVENT_TYPES = [
@@ -171,12 +184,29 @@ export function useAlertSounds() {
       target_app: string; event_type: string; alert_sound_id: string;
     }) => {
       // Use upsert with the unique constraint on (target_app, event_type)
+      const rows: Array<{
+        target_app: string;
+        event_type: string;
+        alert_sound_id: string;
+        is_active: boolean;
+      }> = [{ target_app, event_type, alert_sound_id, is_active: true }];
+
+      // Driver Universal Notification → keep legacy trip_cancelled mapping in
+      // lockstep so older binaries that still read that Admin key stay correct.
+      if (target_app === 'driver' && event_type === 'message_received') {
+        for (const alias of DRIVER_UNIVERSAL_NOTIFICATION_COMPAT_ALIASES) {
+          rows.push({
+            target_app: 'driver',
+            event_type: alias,
+            alert_sound_id,
+            is_active: true,
+          });
+        }
+      }
+
       const { error } = await supabase
         .from('alert_sound_mappings')
-        .upsert(
-          { target_app, event_type, alert_sound_id, is_active: true },
-          { onConflict: 'target_app,event_type' }
-        );
+        .upsert(rows, { onConflict: 'target_app,event_type' });
       if (error) throw error;
     },
     onSuccess: () => {

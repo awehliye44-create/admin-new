@@ -32,12 +32,15 @@ describe('customerAlertSoundAdminEventsLock', () => {
     );
   });
 
-  it('keeps Driver events unchanged and uploaded sounds assignable to any Customer event', () => {
+  it('keeps Driver Admin rows at New Ride Offer + Universal Notification and Customer assignable', () => {
     expect(DRIVER_EVENT_TYPES.map((e) => e.value)).toEqual([
       'new_ride_offer',
-      'trip_cancelled',
       'message_received',
     ]);
+    expect(DRIVER_EVENT_TYPES.find((e) => e.value === 'message_received')?.label).toBe(
+      'Universal Notification',
+    );
+    expect(DRIVER_EVENT_TYPES.map((e) => e.value)).not.toContain('trip_cancelled');
     const page = read('src/pages/AlertSounds.tsx');
     // Existing uploads (customer or global) must be offered for every Customer row.
     expect(page).toMatch(/s\.target_app === changeTarget\.app \|\| s\.target_app === 'global'/);
@@ -48,9 +51,12 @@ describe('customerAlertSoundAdminEventsLock', () => {
     expect(page).toContain('DeviceSyncBadge');
     expect(page).toContain('Saved');
     expect(page).toContain('Saved does not mean every handset already plays that WAV');
+    expect(page).toContain('Awaiting device sync');
     const hook = read('src/hooks/useAlertSounds.ts');
     expect(hook).toMatch(/onConflict:\s*'target_app,event_type'/);
     expect(hook).toContain('customer_alert_sound_device_status');
     expect(hook).toContain('summariseCustomerDeviceSync');
+    expect(hook).toContain('DRIVER_UNIVERSAL_NOTIFICATION_COMPAT_ALIASES');
+    expect(hook).toContain('trip_cancelled');
   });
 });
