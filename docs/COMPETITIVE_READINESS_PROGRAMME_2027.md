@@ -890,4 +890,41 @@ Anon ingest DISPROVEN (unchanged). Client repairs for decline always-emit + canc
 
 Customer freeze · B2 **10%** · Phase C empty · no unapproved backend/DB · no public native store submit · no additional production OTA · DRIVER-APP-P/N **OPEN**.
 
-*End of programme charter + register (updated 2026-12-13 §21).*
+---
+
+## 22. Genuine trip MK-261212-001 + nav icon discrepancy (2026-12-13)
+
+**Trip** `MK-261212-001` / `049fd0a5…` · completed 2026-12-12 · Driver MK0007 iOS `1.0.6(4)` OTA `01a26ae3-a530…` (= published tip `e3072bf1`) · Customer Android `1.0.9(68)` OTA `ad5f101f…` embedded.
+
+### Physical evidence
+
+| Evidence | Verdict |
+|---|---|
+| Customer FG location-sharing UI (owner) | **PASS** — do **not** unlock Phase C |
+| Driver blue route (3 screenshots + telemetry) | **PASS** sampled moments |
+| Approved curved turn icons | **FAIL** — flat horizontal yellow arrows on Turn left/right |
+| Icon redesign physically verified | **NO** |
+
+### Icon root cause
+
+OTA included `ActiveTripManoeuvreIcon`, but `ARROW_LEFT`/`ARROW_RIGHT` were flat chevrons — not owner-board curved L-stems. Repair prepared on Driver master + lock test; **OTA hold** pending approval. Comparison: `MK261212_001_NAV_ICON_COMPARISON.svg`. Full audit: Driver `docs/release-candidates/MK261212_001_TRIP_AUDIT.md`.
+
+### Headline measured latencies (ms)
+
+| Step | ms | Sub-s? |
+|---|---:|:---:|
+| Driver Accept total / Edge exec | **861** / **402** | yes / yes |
+| Offer→card (accept wave) | **921** | yes |
+| Start Trip | **687** | yes |
+| Arrive | **1071** | no |
+| Complete→Rate / Rating→Home | **1139** / **194** | no / yes |
+| Preauth Edge / trip-create Edge | **3312** / **1168** | no / no |
+| Customer loc publish / Driver marker | — | observability gap |
+
+Finance: fare **£6.38** · commission **14%/89p** · driver net **549p** · captured · wallet net exactly-once · invoice `INV-261212-002`.
+
+Nav reliability: Start recovery ~100 ms; **3** late `off_route` success clusters; continuous `route_source_applied` ≠ uninterrupted visual proof.
+
+Boundaries unchanged: Customer freeze · B2 **10%** · Phase C empty · APP-P/N **OPEN** · no unapproved OTA/Edge/DB/store.
+
+*End of programme charter + register (updated 2026-12-13 §22).*
