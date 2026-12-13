@@ -338,6 +338,8 @@ export function buildMinimalTripInsertRow(input: MinimalTripBuildInput): Record<
     region_id: input.regionId,
     surge_multiplier: input.surgeMultiplier ?? 1.0,
     is_scheduled: isScheduled,
+    // Snapshot default; authoritative airport stamp overwrites from fare quote evidence.
+    scheduled_booking_fee_pence: 0,
     job_type: "ride",
     total_stops: totalStops,
     current_stop_index: 0,

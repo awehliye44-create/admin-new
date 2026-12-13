@@ -1,7 +1,10 @@
 /**
  * Driver commission breakdown — delegates to tripSettlement SSOT.
  *
- * Non-commissionable ONLY: airport charges + driver tips.
+ * Non-commissionable / platform carve-outs:
+ * - airport charges (pass-through to driver_net)
+ * - driver tips
+ * - scheduled_booking_fee_pence (ONECAB retains — not commissionable, not driver_net)
  * Waiting and other trip extras inside the customer fare are commissionable.
  */
 
@@ -18,6 +21,8 @@ export type DriverCommissionInput = {
   totalCustomerFarePence: number;
   airportChargePence: number;
   otherPassThroughChargesPence: number;
+  /** Platform-retained Scheduled booking fee — excluded from commissionable/driver_net. */
+  scheduledBookingFeePence?: number;
   tipsPence: number;
   /** 0–100 from driver tier snapshot. */
   commissionPercent: number;
@@ -66,6 +71,7 @@ export function computeDriverCommissionBreakdown(
   const settlement = calculateTripSettlement({
     final_fare_pence: finalFarePence,
     airport_charge_pence: input.airportChargePence,
+    scheduled_booking_fee_pence: input.scheduledBookingFeePence ?? 0,
     // v2: pass-through is commissionable when inside customer fare — do not strip.
     other_pass_through_charges_pence: 0,
     tips_pence: tipsPence,

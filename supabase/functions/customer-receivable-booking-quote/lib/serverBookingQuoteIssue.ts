@@ -25,6 +25,11 @@ import {
   buildBookingPricingFingerprint,
   resolveServerBookingDiscount,
 } from "../../_shared/serverBookingDiscountSSOT.ts";
+import {
+  clientSupportsScheduledBookingFee,
+  isScheduledBookingMode,
+  resolveScheduledBookingFeePence,
+} from "../../_shared/scheduledBookingFeeSSOT.ts";
 
 export const FARE_UNAVAILABLE_COPY =
   "We couldn't confirm the fare for this trip. Please refresh and try again.";
@@ -38,6 +43,7 @@ export async function issueServerAuthoritativeBookingQuote(
     body: Record<string, unknown>;
     nowMs?: number;
     gate?: { enabled: boolean; allowlist: Set<string> };
+    headers?: Headers | null;
   },
 ): Promise<ServerBookingQuoteResult> {
   const fields = parseBookingQuoteRequestBody(input.body);
@@ -59,10 +65,24 @@ export async function issueServerAuthoritativeBookingQuote(
     };
   }
 
+  const body = input.body;
+  const isScheduled = isScheduledBookingMode({
+    bookingMode: body.booking_mode ?? body.bookingMode,
+    isScheduled: body.is_scheduled ?? body.isScheduled,
+    when: body.when,
+    scheduledAt: body.scheduled_at ?? body.scheduledAt,
+  });
+  const clientSupportsFee = clientSupportsScheduledBookingFee(
+    body.capabilities ?? body.client_capabilities ?? body.supports_scheduled_booking_fee,
+    input.headers ?? null,
+  );
+
   const nowMs = input.nowMs ?? Date.now();
   const [{ data: customer }, { data: serviceArea }, fareArtifact] = await Promise.all([
     admin.from("customers").select("id").eq("user_id", input.userId).maybeSingle(),
-    admin.from("service_areas").select("id, is_active").eq("id", fields.service_area_id)
+    admin.from("service_areas")
+      .select("id, is_active, scheduled_booking_fee_enabled, scheduled_booking_fee_pence")
+      .eq("id", fields.service_area_id)
       .maybeSingle(),
     loadServerFareArtifactForQuote(admin, {
       userId: input.userId,
@@ -99,13 +119,41 @@ export async function issueServerAuthoritativeBookingQuote(
     };
   }
 
+  // Fee is normally already inside artifact.gross (calculate-fare + capability).
+  // If the artifact was priced without the fee but this request is scheduled +
+  // capable and SA is enabled, add it once server-side (never trust client claim).
+  const { data: evidenceRow } = await admin
+    .from("server_fare_quotes")
+    .select("pricing_evidence")
+    .eq("id", artifact.id)
+    .maybeSingle();
+  const evidence = evidenceRow?.pricing_evidence && typeof evidenceRow.pricing_evidence === "object"
+    ? evidenceRow.pricing_evidence as Record<string, unknown>
+    : {};
+  const feeAlreadyInGross = evidence.scheduled_booking_fee_applied === true
+    || Math.max(0, Math.round(Number(evidence.scheduled_booking_fee_pence) || 0)) > 0;
+  const resolvedFeePence = resolveScheduledBookingFeePence({
+    serviceArea: serviceArea as {
+      scheduled_booking_fee_enabled?: boolean | null;
+      scheduled_booking_fee_pence?: number | null;
+    },
+    isScheduled,
+    clientSupportsFee,
+  });
+  const scheduledBookingFeePence = feeAlreadyInGross
+    ? Math.max(0, Math.round(Number(evidence.scheduled_booking_fee_pence) || 0)) || resolvedFeePence
+    : resolvedFeePence;
+  const grossFarePence = feeAlreadyInGross
+    ? artifact.gross_fare_pence
+    : artifact.gross_fare_pence + scheduledBookingFeePence;
+
   const outstandingP = sumOpenReceivableOutstandingForCustomer(admin, {
     customer_id: customerId,
     currency: artifact.currency,
   });
   const discountResult = await resolveServerBookingDiscount(admin, {
     serviceAreaId: artifact.service_area_id,
-    grossFarePence: artifact.gross_fare_pence,
+    grossFarePence,
     userId: input.userId,
     customerId,
     personalVoucherCode: fields.personal_voucher_code,
@@ -118,7 +166,7 @@ export async function issueServerAuthoritativeBookingQuote(
     };
   }
   const discount = discountResult.discount;
-  const serverTripFarePence = artifact.gross_fare_pence - discount.discount_pence;
+  const serverTripFarePence = grossFarePence - discount.discount_pence;
   if (serverTripFarePence <= 0) {
     await outstandingP.catch(() => 0);
     return {
@@ -144,7 +192,7 @@ export async function issueServerAuthoritativeBookingQuote(
   const pricingFingerprint = buildBookingPricingFingerprint({
     server_fare_quote_id: artifact.id,
     pricing_hash: artifact.pricing_hash,
-    gross_fare_pence: artifact.gross_fare_pence,
+    gross_fare_pence: grossFarePence,
     discount,
     trip_fare_pence: serverTripFarePence,
     buffer_pence: serverBuffer.bufferPence,
@@ -176,7 +224,10 @@ export async function issueServerAuthoritativeBookingQuote(
       server_fare_quote_id: artifact.id,
       route_quote_id: artifact.route_quote_id,
       pricing_hash: artifact.pricing_hash,
-      gross_fare_pence: artifact.gross_fare_pence,
+      gross_fare_pence: grossFarePence,
+      artifact_gross_fare_pence: artifact.gross_fare_pence,
+      scheduled_booking_fee_pence: scheduledBookingFeePence,
+      booking_mode: isScheduled ? "scheduled" : "now",
       discount_pence: discount.discount_pence,
       discount_source: discount.discount_source,
       applied_offer_id: discount.applied_offer_id,

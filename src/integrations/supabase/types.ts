@@ -24253,6 +24253,8 @@ export type Database = {
           per_booking_fee_pence: number
           pickup_waiting_charges: Json | null
           region_id: string
+          scheduled_booking_fee_enabled: boolean
+          scheduled_booking_fee_pence: number
           scheduled_overlap_buffer_minutes: number
           stops_waiting_charges: Json | null
           timezone: string | null
@@ -24301,6 +24303,8 @@ export type Database = {
           per_booking_fee_pence?: number
           pickup_waiting_charges?: Json | null
           region_id: string
+          scheduled_booking_fee_enabled?: boolean
+          scheduled_booking_fee_pence?: number
           scheduled_overlap_buffer_minutes?: number
           stops_waiting_charges?: Json | null
           timezone?: string | null
@@ -24348,6 +24352,8 @@ export type Database = {
           per_booking_fee_pence?: number
           pickup_waiting_charges?: Json | null
           region_id?: string
+          scheduled_booking_fee_enabled?: boolean
+          scheduled_booking_fee_pence?: number
           scheduled_overlap_buffer_minutes?: number
           stops_waiting_charges?: Json | null
           timezone?: string | null
@@ -27289,6 +27295,7 @@ export type Database = {
           scheduled_ack_resolved_at: string | null
           scheduled_ack_status: string | null
           scheduled_at: string | null
+          scheduled_booking_fee_pence: number
           scheduled_broadcast_at: string | null
           scheduled_committed_at: string | null
           scheduled_convert_at: string | null
@@ -27656,6 +27663,7 @@ export type Database = {
           scheduled_ack_resolved_at?: string | null
           scheduled_ack_status?: string | null
           scheduled_at?: string | null
+          scheduled_booking_fee_pence?: number
           scheduled_broadcast_at?: string | null
           scheduled_committed_at?: string | null
           scheduled_convert_at?: string | null
@@ -27994,6 +28002,7 @@ export type Database = {
           scheduled_ack_resolved_at?: string | null
           scheduled_ack_status?: string | null
           scheduled_at?: string | null
+          scheduled_booking_fee_pence?: number
           scheduled_broadcast_at?: string | null
           scheduled_committed_at?: string | null
           scheduled_convert_at?: string | null

@@ -78,6 +78,10 @@ serve(async (req) => {
   }
 
   const admin = createClient(supabaseUrl, serviceKey);
-  const result = await issueServerAuthoritativeBookingQuote(admin, { userId: user.id, body });
+  const result = await issueServerAuthoritativeBookingQuote(admin, {
+    userId: user.id,
+    body,
+    headers: req.headers,
+  });
   return json(result.body, result.status);
 });

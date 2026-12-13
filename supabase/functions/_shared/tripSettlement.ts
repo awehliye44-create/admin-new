@@ -5,9 +5,10 @@
  * webhook recovery, capture) must use calculateTripSettlement().
  *
  * Formula v2 / Slice 4 (waiting commissionable):
- *   commissionable = final_fare − airport_charge
+ *   commissionable = final_fare − airport_charge − scheduled_booking_fee
  *   (waiting / stop waiting / commissionable extras stay inside final_fare)
- *   Non-commissionable ONLY: airport charges + driver tips
+ *   Non-commissionable / platform-retained: airport (pass-through to driver) +
+ *   scheduled booking fee (ONECAB retains — not driver earning) + driver tips
  *   tips are usually outside final_fare and added to driver_total only
  *
  * global_offer (this feature, no waiting in this path):
@@ -35,6 +36,11 @@ export type TripSettlementInput = {
   final_fare_pence: number;
   airport_charge_pence?: number;
   /**
+   * Platform-retained Scheduled booking fee snapshot (trips.scheduled_booking_fee_pence).
+   * Excluded from commissionable and NOT added to driver_net (unlike airport).
+   */
+  scheduled_booking_fee_pence?: number;
+  /**
    * @deprecated v2 — pass-through is commissionable when inside final_fare.
    * Kept for call-site compat; ignored for commissionable math.
    */
@@ -47,7 +53,7 @@ export type TripSettlementInput = {
   /** Locked global_offer amount (`offer_discount_pence`). Deducted from ONECAB only. */
   locked_promotion_pence?: number;
   /**
-   * Pre-promotion commissionable base. When set, used instead of final_fare − airport.
+   * Pre-promotion commissionable base. When set, used instead of final_fare − airport − fee.
    * Must be original ride + full-price modifications — never snapshot+gross double-count.
    */
   pre_promotion_commissionable_fare_pence?: number;
@@ -101,6 +107,7 @@ export type TripSettlementTripRow = {
   total_waiting_charge_pence?: number | null;
   waiting_charge_pence?: number | null;
   airport_charge_pence?: number | null;
+  scheduled_booking_fee_pence?: number | null;
   other_pass_through_charges_pence?: number | null;
   tip_pence?: number | null;
   tip_amount_pence?: number | null;
@@ -252,6 +259,7 @@ export function recoveredDebtTripFareComponentPence(session: {
 export function calculateTripSettlement(input: TripSettlementInput): TripSettlementResult {
   const finalFarePence = nonNegInt(input.final_fare_pence);
   const airportChargePence = nonNegInt(input.airport_charge_pence);
+  const scheduledBookingFeePence = nonNegInt(input.scheduled_booking_fee_pence);
   const tipsPence = nonNegInt(input.tips_pence);
   const lockedPromotionPence = nonNegInt(input.locked_promotion_pence);
   const tierPercentUsed = capTierCommissionPercent(input.driver_tier_commission_percent);
@@ -262,8 +270,12 @@ export function calculateTripSettlement(input: TripSettlementInput): TripSettlem
 
   if (lockedPromotionPence === 0 && input.pre_promotion_commissionable_fare_pence == null) {
     const authoritative = computeAuthoritativeSettlement({
-      ride_fare_pence: Math.max(0, finalFarePence - airportChargePence),
+      ride_fare_pence: Math.max(
+        0,
+        finalFarePence - airportChargePence - scheduledBookingFeePence,
+      ),
       airport_charge_pence: airportChargePence,
+      scheduled_booking_fee_pence: scheduledBookingFeePence,
       tip_pence: tipsPence,
       commission_percent: tierPercentUsed,
       provider_processing_fee_pence: feePending ? null : providerFeePence,
@@ -293,10 +305,16 @@ export function calculateTripSettlement(input: TripSettlementInput): TripSettlem
   }
 
   const authoritative = computeAuthoritativeSettlement({
-    ride_fare_pence: Math.max(0, (input.pre_promotion_commissionable_fare_pence ?? finalFarePence) - airportChargePence),
+    ride_fare_pence: Math.max(
+      0,
+      (input.pre_promotion_commissionable_fare_pence ?? finalFarePence)
+        - airportChargePence
+        - scheduledBookingFeePence,
+    ),
     pre_promotion_commissionable_fare_pence: input.pre_promotion_commissionable_fare_pence,
     locked_promotion_pence: lockedPromotionPence,
     airport_charge_pence: airportChargePence,
+    scheduled_booking_fee_pence: scheduledBookingFeePence,
     tip_pence: tipsPence,
     commission_percent: tierPercentUsed,
     provider_processing_fee_pence: feePending ? null : providerFeePence,
@@ -450,11 +468,13 @@ export function calculateTripSettlementFromTripRow(
 
   if (lockedPromotionPence > 0 && prePromotionCommissionable > 0) {
     const airport = nonNegInt(trip.airport_charge_pence);
+    const scheduledFee = nonNegInt(trip.scheduled_booking_fee_pence);
     return calculateTripSettlement({
-      final_fare_pence: prePromotionCommissionable + airport,
+      final_fare_pence: prePromotionCommissionable + airport + scheduledFee,
       pre_promotion_commissionable_fare_pence: prePromotionCommissionable,
       locked_promotion_pence: lockedPromotionPence,
       airport_charge_pence: airport,
+      scheduled_booking_fee_pence: scheduledFee,
       tips_pence: trip.tip_pence ?? trip.tip_amount_pence ?? 0,
       driver_tier_commission_percent: resolveTripTierPercent(trip),
       provider_fee_pence: providerFeePence || nonNegInt(trip.provider_fee_pence),
@@ -468,6 +488,7 @@ export function calculateTripSettlementFromTripRow(
   return calculateTripSettlement({
     final_fare_pence: finalFarePence,
     airport_charge_pence: trip.airport_charge_pence ?? 0,
+    scheduled_booking_fee_pence: trip.scheduled_booking_fee_pence ?? 0,
     tips_pence: trip.tip_pence ?? trip.tip_amount_pence ?? 0,
     driver_tier_commission_percent: resolveTripTierPercent(trip),
     provider_fee_pence: providerFeePence,

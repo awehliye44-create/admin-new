@@ -41,6 +41,12 @@ import {
   type RouteArtifactRow,
   SERVICE_AREA_MISMATCH,
 } from "../_shared/serverFareAuthoritySSOT.ts";
+import {
+  clientSupportsScheduledBookingFee,
+  isScheduledBookingMode,
+  resolveScheduledBookingFeePence,
+  scheduledBookingFeeFareDetailLine,
+} from "../_shared/scheduledBookingFeeSSOT.ts";
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: "£", USD: "$", EUR: "€", KES: "KSh", NGN: "₦",
@@ -71,6 +77,15 @@ interface CalculateFareRequest {
   intermediateStops?: LatLng[];
   /** Opaque calculate-route artifact id. Optional: (user, route) lookup otherwise. */
   route_quote_id?: string;
+  /** Book Schedule vs Book now — Scheduled booking fee only when scheduled. */
+  booking_mode?: string;
+  is_scheduled?: boolean | string | number;
+  when?: string;
+  scheduled_at?: string;
+  /** Capability advertisement (also accepted via x-onecab-capabilities header). */
+  capabilities?: unknown;
+  client_capabilities?: unknown;
+  supports_scheduled_booking_fee?: boolean;
 }
 
 type FareTimings = {
@@ -182,11 +197,22 @@ Deno.serve(async (req) => {
     // ── Wave A: everything known from request body (service_area_id / pickup) ──
     // SA+region remains required for currency/unit and region-scoped zones, but
     // SA-id-only catalogue/config/surge must not wait on it.
+    const isScheduledRequest = isScheduledBookingMode({
+      bookingMode: body.booking_mode,
+      isScheduled: body.is_scheduled,
+      when: body.when,
+      scheduledAt: body.scheduled_at,
+    });
+    const clientSupportsFee = clientSupportsScheduledBookingFee(
+      body.capabilities ?? body.client_capabilities ?? body.supports_scheduled_booking_fee,
+      req.headers,
+    );
+
     const saPromise = timedMs(() =>
       supabase
         .from("service_areas")
         .select(
-          "id, name, region_id, financial_model, commission_wallet_enabled, customer_payment_policy, regions!inner(id, name, currency_code, distance_unit)",
+          "id, name, region_id, financial_model, commission_wallet_enabled, customer_payment_policy, scheduled_booking_fee_enabled, scheduled_booking_fee_pence, regions!inner(id, name, currency_code, distance_unit)",
         )
         .eq("id", service_area_id)
         .maybeSingle()
@@ -375,6 +401,15 @@ Deno.serve(async (req) => {
       customer_payment_policy: (saRow as { customer_payment_policy?: string | null })
         .customer_payment_policy,
     };
+    const scheduledBookingFeePence = resolveScheduledBookingFeePence({
+      serviceArea: saRow as {
+        scheduled_booking_fee_enabled?: boolean | null;
+        scheduled_booking_fee_pence?: number | null;
+      },
+      isScheduled: isScheduledRequest,
+      clientSupportsFee,
+    });
+    const scheduledFeeDetailLine = scheduledBookingFeeFareDetailLine(scheduledBookingFeePence);
     const saPairing = classifyServiceAreaFinancialPairing(saConfig);
     const skipPlatformPreauth = shouldSkipPlatformPreauthForCommissionWallet(saConfig);
     const financialModel = saPairing.ok ? saPairing.financial_model : null;
@@ -591,6 +626,22 @@ Deno.serve(async (req) => {
           appliedSurgeMultiplier = surged.appliedMultiplier;
         }
 
+        // Platform-retained Scheduled booking fee — after meter/surge, never folded into meter booking_fee.
+        totalFarePence = totalFarePence + scheduledBookingFeePence;
+        totalFare = totalFarePence / 100;
+        const fareDetailsWithScheduledFee = Array.isArray(breakdown.fare_details)
+          ? [
+            ...breakdown.fare_details,
+            ...(scheduledFeeDetailLine
+              ? [{
+                label: scheduledFeeDetailLine.label,
+                amount: scheduledFeeDetailLine.amount,
+                amount_pence: scheduledFeeDetailLine.amount_pence,
+              }]
+              : []),
+          ]
+          : breakdown.fare_details;
+
         const vehicleCategory = (vehicle?.name as string) || (vehicle?.slug as string) || null;
         const routePricingFields = buildRoutePricingApiFields(breakdown, vehicleCategory);
 
@@ -628,7 +679,10 @@ Deno.serve(async (req) => {
           airportChargeSource: breakdown.airport_charge_source,
           airportPickupFee: breakdown.airport_pickup_fee || 0,
           airportDropoffFee: breakdown.airport_dropoff_fee || 0,
-          fareDetails: breakdown.fare_details,
+          scheduledBookingFeePence,
+          scheduledBookingFee: scheduledBookingFeePence / 100,
+          scheduledBookingFeeFormatted: formatPrice(scheduledBookingFeePence / 100, currencyCode),
+          fareDetails: fareDetailsWithScheduledFee,
           surcharge: breakdown.surcharge,
           zoneApplied: breakdown.zone_applied,
           fixedFareApplied: breakdown.fixed_fare_applied,
@@ -665,13 +719,20 @@ Deno.serve(async (req) => {
               time_cost: breakdown.time_cost,
               booking_fee: breakdown.booking_fee,
               trip_fare: breakdown.trip_fare,
+              trip_fare_pence: Math.round(breakdown.trip_fare * 100),
               airport_charge: breakdown.airport_charge,
               minimum_fare: breakdown.minimum_fare,
               engine_final_fare_pence: breakdown.final_fare_pence,
               surge_resolution: surgeResolution,
               surge_quote: surgeQuote,
               distance_unit: distanceUnit,
-              scheduled_pricing: "not_applied_by_calculate_fare",
+              scheduled_booking_fee_pence: scheduledBookingFeePence,
+              scheduled_booking_fee_applied: scheduledBookingFeePence > 0,
+              scheduled_pricing: isScheduledRequest
+                ? (scheduledBookingFeePence > 0
+                  ? "scheduled_booking_fee_applied"
+                  : "scheduled_no_fee")
+                : "instant_no_scheduled_fee",
             },
           });
         }
@@ -709,7 +770,7 @@ Deno.serve(async (req) => {
         route: routeArtifact,
         serviceAreaId: service_area_id,
         currency: currencyCode,
-        isScheduled: false,
+        isScheduled: isScheduledRequest,
         fares: fareArtifactInputs,
         nowMs: Date.now(),
       });

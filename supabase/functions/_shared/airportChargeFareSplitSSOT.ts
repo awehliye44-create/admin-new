@@ -12,8 +12,9 @@
  * enrich must never overwrite a valid authoritative airport with 0.
  *
  * Before: commissionable = folded payable (ride + airport), rate applied to that total.
- * After:  commissionable = customer payable − airport − other non-commissionable
+ * After:  commissionable = customer payable − airport − other non-commissionable − scheduled_booking_fee
  *         driver_net = commissionable − commission + airport + other pass-through
+ *         (Scheduled booking fee is platform-retained: customer pays it; it is NOT added to driver_net.)
  *
  * Does not write ledgers, capture, or completed-trip money.
  *
@@ -23,6 +24,9 @@
  * PRE-promotion ride, so the driver keeps ride x (1 - commission) + airport. Every helper here that
  * derives a commissionable base takes `lockedPromotionPence` and adds it back to the
  * payable before the airport is carved out. Voucher / unknown sources pass 0.
+ *
+ * Scheduled booking fee: ONECAB retains it — in customer payable; out of commissionable;
+ * out of driver_net (unlike airport pass-through).
  */
 
 import { resolveLockedPromotionPence, type TripSettlementTripRow } from "./tripSettlement.ts";
@@ -143,6 +147,18 @@ export function resolvePersistedAirportChargePence(trip: {
  * Persist split from the quote. Payable stays the customer total (caller does not change it).
  * Returns null when the quote has no ride/airport split to persist.
  */
+export function resolveQuoteScheduledBookingFeePence(
+  source: Record<string, unknown> | null | undefined,
+): number {
+  const row = asRecord(source);
+  if (!row) return 0;
+  const explicit = positiveInt(
+    row.scheduled_booking_fee_pence ?? row.scheduledBookingFeePence,
+  );
+  if (explicit != null) return explicit;
+  return majorToPence(row.scheduledBookingFee ?? row.scheduled_booking_fee);
+}
+
 export function bookingFareSplitFromQuote(input: {
   payablePence: number;
   fareBreakdown: Record<string, unknown> | null | undefined;
@@ -166,17 +182,22 @@ export function bookingFareSplitFromQuote(input: {
 
   const airport = resolveQuoteAirportChargePence(breakdown);
   const ride = resolveQuoteRideFarePence(breakdown);
+  const scheduledFee = resolveQuoteScheduledBookingFeePence(breakdown);
   const payable = Math.max(0, Math.round(Number(input.payablePence) || 0));
   // The quote ride fare is only a commission base while the customer total BEFORE any
   // ONECAB-funded promotion covers it. A global_offer discount is absorbed by ONECAB
   // commission, so payable + promotion is compared (MK-007: the promoted payable plus the
   // promotion covers ride + airport => commissionable stays the quote ride). When it still undershoots ride + airport
   // (e.g. committed 480 beside a quote ride of 500, or a voucher-discounted payable),
-  // commissionable follows the pre-promotion total − airport so it can never exceed what
-  // the customer actually pays plus the ONECAB-funded promotion.
+  // commissionable follows the pre-promotion total − airport − scheduled fee so it can never
+  // exceed what the customer actually pays plus the ONECAB-funded promotion, and the
+  // platform-retained scheduled fee never enters the commission base.
   const preGross = prePromotionCustomerPence(payable, input.lockedPromotionPence);
-  const rideCoveredByPayable = ride > 0 && (payable <= 0 || preGross >= ride + airport);
-  const commissionable = rideCoveredByPayable ? ride : Math.max(0, preGross - airport);
+  const rideCoveredByPayable = ride > 0
+    && (payable <= 0 || preGross >= ride + airport + scheduledFee);
+  const commissionable = rideCoveredByPayable
+    ? ride
+    : Math.max(0, preGross - airport - scheduledFee);
   return {
     airport_charge_pence: airport,
     commissionable_fare_pence: commissionable,
@@ -191,20 +212,24 @@ export function commissionPercentFromActiveWave(wave: WaveCommissionRate): numbe
 }
 
 /**
- * commissionable = gross − airport − other_non_commissionable
+ * commissionable = gross − airport − other_non_commissionable − scheduled_booking_fee
  * driver_net = commissionable − commission + airport + other pass-through
+ * Scheduled booking fee is platform-retained (not added to driver_net).
  */
 export function driverNetFromCustomerTotal(input: {
   customerPence: number;
   airportPence: number;
   otherPassThroughPence?: number;
+  /** Platform-retained Scheduled booking fee — excluded from commissionable and driver_net. */
+  scheduledBookingFeePence?: number;
   commissionPercent: number;
 }): DriverNetSplit {
   const customer = Math.max(0, Math.round(Number(input.customerPence) || 0));
   const airport = Math.max(0, Math.round(Number(input.airportPence) || 0));
   const other = Math.max(0, Math.round(Number(input.otherPassThroughPence) || 0));
+  const scheduledFee = Math.max(0, Math.round(Number(input.scheduledBookingFeePence) || 0));
   const pct = Math.min(100, Math.max(0, Number(input.commissionPercent) || 0));
-  const commissionablePence = Math.max(0, customer - airport - other);
+  const commissionablePence = Math.max(0, customer - airport - other - scheduledFee);
   const commissionPence = Math.round((commissionablePence * pct) / 100);
   const driverNetPence = Math.max(0, commissionablePence - commissionPence) + airport + other;
   return { commissionablePence, commissionPence, driverNetPence };
@@ -327,10 +352,11 @@ export function buildFareBreakdownFromServerFareQuote(
   const airportPence = Math.max(0, Math.round(Number(quote.airport_charge_pence) || 0));
   const grossPence = Math.max(0, Math.round(Number(quote.gross_fare_pence) || 0));
   const evidence = asRecord(quote.pricing_evidence) ?? {};
+  const scheduledFeePence = resolveQuoteScheduledBookingFeePence(evidence);
   const evidenceTrip = resolveQuoteRideFarePence(evidence);
   const tripFarePence = evidenceTrip > 0
     ? evidenceTrip
-    : Math.max(0, grossPence - airportPence);
+    : Math.max(0, grossPence - airportPence - scheduledFeePence);
   return {
     airportCharge: airportPence / 100,
     airport_charge: airportPence / 100,
@@ -338,6 +364,10 @@ export function buildFareBreakdownFromServerFareQuote(
     tripFare: tripFarePence / 100,
     trip_fare: tripFarePence / 100,
     trip_fare_pence: tripFarePence,
+    scheduledBookingFee: scheduledFeePence / 100,
+    scheduled_booking_fee: scheduledFeePence / 100,
+    scheduled_booking_fee_pence: scheduledFeePence,
+    scheduledBookingFeePence: scheduledFeePence,
     finalFare: grossPence / 100,
     totalFare: grossPence / 100,
     final_fare_pence: grossPence,
@@ -472,6 +502,9 @@ export function applyAuthoritativeAirportSplitToTripData(
 ): void {
   tripData.airport_charge_pence = split.airportChargePence;
   tripData.commissionable_fare_pence = split.commissionableFarePence;
+  const scheduledFeePence = resolveQuoteScheduledBookingFeePence(split.fareBreakdown);
+  // Immutable booking snapshot — convert/rematch must not requote or double-add.
+  tripData.scheduled_booking_fee_pence = scheduledFeePence;
   tripData.fare_breakdown = {
     ...(asRecord(tripData.fare_breakdown) ?? {}),
     ...split.fareBreakdown,
@@ -479,6 +512,7 @@ export function applyAuthoritativeAirportSplitToTripData(
   const snap = asRecord(tripData.fare_snapshot_json) ?? {};
   snap.airport_charge_pence = split.airportChargePence;
   snap.commissionable_fare_pence = split.commissionableFarePence;
+  snap.scheduled_booking_fee_pence = scheduledFeePence;
   snap.server_fare_quote_id = split.serverFareQuoteId;
   tripData.fare_snapshot_json = snap;
 }

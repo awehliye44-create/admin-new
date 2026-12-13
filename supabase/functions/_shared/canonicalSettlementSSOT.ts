@@ -183,6 +183,11 @@ export type AuthoritativeSettlementInput = CanonicalSettlementComponents & {
   pre_promotion_commissionable_fare_pence?: number | null;
   financial_outcome?: string | null;
   capture_identity_pence?: number | null;
+  /**
+   * Platform-retained Scheduled booking fee. Included in capture identity as
+   * ONECAB-owned extras; never driver earning.
+   */
+  scheduled_booking_fee_pence?: number;
 };
 
 export type AuthoritativeSettlementResult = {
@@ -227,6 +232,7 @@ export function computeAuthoritativeSettlement(
 ): AuthoritativeSettlementResult {
   const lockedPromo = nonNeg(input.locked_promotion_pence);
   const airport = nonNeg(input.airport_charge_pence);
+  const scheduledFee = nonNeg(input.scheduled_booking_fee_pence);
   const tip = nonNeg(input.tip_pence);
   const tier = capTierCommissionPercent(input.commission_percent);
 
@@ -245,7 +251,8 @@ export function computeAuthoritativeSettlement(
     const fee = feeConfirmed
       ? Math.max(0, Math.round(Number(input.provider_processing_fee_pence)))
       : null;
-    const totalCustomer = commissionable + airport + tip;
+    // Scheduled fee is customer-payable / ONECAB-retained — not driver earning.
+    const totalCustomer = commissionable + airport + tip + scheduledFee;
     canonical = {
       formula_version: SETTLEMENT_FORMULA_VERSION,
       ride_fare_pence: commissionable,
@@ -255,7 +262,7 @@ export function computeAuthoritativeSettlement(
       commissionable_fare_pence: commissionable,
       airport_charge_pence: airport,
       tip_pence: tip,
-      non_commissionable_pence: airport + tip,
+      non_commissionable_pence: airport + tip + scheduledFee,
       total_customer_charge_pence: totalCustomer,
       onecab_gross_commission_pence: grossCommission,
       driver_net_pence: driverNet,
@@ -273,13 +280,14 @@ export function computeAuthoritativeSettlement(
 
   const captured = input.capture_identity_pence != null && input.capture_identity_pence > 0
     ? Math.round(Number(input.capture_identity_pence))
-    : canonical.total_customer_charge_pence;
+    : canonical.total_customer_charge_pence + (lockedPromo > 0 ? 0 : scheduledFee);
 
   const identity = assertAuthoritativeCaptureIdentity({
     captured_pence: captured,
     driver_entitlement_pence: canonical.driver_net_pence,
     commission_amount_pence: canonical.onecab_gross_commission_pence,
-    platform_owned_extras_pence: airport + tip,
+    // Airport passes through to driver; scheduled fee is retained by ONECAB.
+    platform_owned_extras_pence: airport + tip + scheduledFee,
     promotion_subsidy_pence: promotionSubsidy,
   });
 

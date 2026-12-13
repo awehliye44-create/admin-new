@@ -44,6 +44,12 @@ import { VehicleTypePricingRow } from '@/components/pricing/VehicleTypePricingRo
 import { ServiceAreaDriverTiersConfig } from '@/components/pricing/ServiceAreaDriverTiersConfig';
 import { ServiceAreaCommunicationConfig } from '@/components/communication/ServiceAreaCommunicationConfig';
 import { ServiceAreaCustomerIdentityConfig } from '@/components/identity/ServiceAreaCustomerIdentityConfig';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  scheduledFeePenceToPoundsInput,
+  validateScheduledBookingFeeAdmin,
+} from '@/lib/scheduledBookingFeeAdmin';
 
 interface VehicleType {
   id: string;
@@ -67,6 +73,8 @@ interface ServiceArea {
   is_active: boolean;
   tips_enabled: boolean;
   early_cashout_enabled: boolean;
+  scheduled_booking_fee_enabled?: boolean;
+  scheduled_booking_fee_pence?: number;
   region?: { 
     name: string;
     currency_code: string;
@@ -95,6 +103,8 @@ export default function ServiceAreaPricing() {
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [customerPaymentGateway, setCustomerPaymentGateway] = useState<string | null>(null);
+  const [scheduledFeeEnabled, setScheduledFeeEnabled] = useState(false);
+  const [scheduledFeePoundsText, setScheduledFeePoundsText] = useState('0.00');
 
   const selectedServiceArea = serviceAreas.find(sa => sa.id === selectedServiceAreaId);
   // Region is the SINGLE SOURCE OF TRUTH for currency — never read from service_area
@@ -141,8 +151,35 @@ export default function ServiceAreaPricing() {
     }
   };
 
-  const fetchPricingData = async (_serviceAreaId: string) => {
+  const fetchPricingData = async (serviceAreaId: string) => {
     setHasChanges(false);
+    try {
+      const { data, error } = await supabase
+        .from('service_areas')
+        .select('scheduled_booking_fee_enabled, scheduled_booking_fee_pence')
+        .eq('id', serviceAreaId)
+        .maybeSingle();
+      if (error) throw error;
+      const enabled = data?.scheduled_booking_fee_enabled === true;
+      const pence = Math.max(0, Math.round(Number(data?.scheduled_booking_fee_pence) || 0));
+      setScheduledFeeEnabled(enabled);
+      setScheduledFeePoundsText(scheduledFeePenceToPoundsInput(pence));
+      setServiceAreas((prev) =>
+        prev.map((sa) =>
+          sa.id === serviceAreaId
+            ? {
+                ...sa,
+                scheduled_booking_fee_enabled: enabled,
+                scheduled_booking_fee_pence: pence,
+              }
+            : sa,
+        ),
+      );
+    } catch (err) {
+      console.error('Error fetching scheduled booking fee:', err);
+      setScheduledFeeEnabled(false);
+      setScheduledFeePoundsText('0.00');
+    }
   };
 
   // SSOT: Read vehicle assignments from service_area_vehicle_pricing
@@ -247,6 +284,15 @@ export default function ServiceAreaPricing() {
   const handleSave = async () => {
     if (!selectedServiceAreaId) return;
 
+    const feeCheck = validateScheduledBookingFeeAdmin({
+      enabled: scheduledFeeEnabled,
+      poundsText: scheduledFeePoundsText,
+    });
+    if (!feeCheck.ok) {
+      toast.error(feeCheck.error);
+      return;
+    }
+
     setIsSaving(true);
     try {
       if (selectedServiceArea) {
@@ -255,9 +301,13 @@ export default function ServiceAreaPricing() {
           .update({
             tips_enabled: selectedServiceArea.tips_enabled,
             early_cashout_enabled: selectedServiceArea.early_cashout_enabled ?? false,
+            scheduled_booking_fee_enabled: feeCheck.enabled,
+            scheduled_booking_fee_pence: feeCheck.pence,
           })
           .eq('id', selectedServiceAreaId)
-          .select('id, tips_enabled, early_cashout_enabled')
+          .select(
+            'id, tips_enabled, early_cashout_enabled, scheduled_booking_fee_enabled, scheduled_booking_fee_pence',
+          )
           .maybeSingle();
 
         if (error) throw error;
@@ -266,12 +316,23 @@ export default function ServiceAreaPricing() {
             'Service area save did not persist (no row returned). Check admin role / RLS.',
           );
         }
+        setScheduledFeeEnabled(data.scheduled_booking_fee_enabled === true);
+        setScheduledFeePoundsText(
+          scheduledFeePenceToPoundsInput(
+            Math.max(0, Math.round(Number(data.scheduled_booking_fee_pence) || 0)),
+          ),
+        );
         setServiceAreas(prev => prev.map(sa =>
           sa.id === selectedServiceAreaId
             ? {
                 ...sa,
                 tips_enabled: data.tips_enabled === true,
                 early_cashout_enabled: data.early_cashout_enabled === true,
+                scheduled_booking_fee_enabled: data.scheduled_booking_fee_enabled === true,
+                scheduled_booking_fee_pence: Math.max(
+                  0,
+                  Math.round(Number(data.scheduled_booking_fee_pence) || 0),
+                ),
               }
             : sa
         ));
@@ -392,11 +453,55 @@ export default function ServiceAreaPricing() {
         {/* Fare Engine Tab (PRIMARY) */}
         <TabsContent value="fare-engine">
           {selectedServiceAreaId && (
-            <FareEngineConfig 
-              serviceAreaId={selectedServiceAreaId}
-              regionCurrencyCode={regionCurrency}
-              regionDistanceUnit={selectedServiceArea?.region?.distance_unit}
-            />
+            <div className="space-y-6">
+              <Card>
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="text-lg font-semibold">Scheduled booking fee</h3>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Fixed platform fee added once on Book Schedule for this service area.
+                        Book now is always £0. Default is off — leave disabled until Customer
+                        builds can show the fee line before confirm.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={scheduledFeeEnabled}
+                      onCheckedChange={(enabled) => {
+                        setScheduledFeeEnabled(enabled);
+                        setHasChanges(true);
+                      }}
+                      aria-label="Scheduled booking fee enabled"
+                    />
+                  </div>
+                  <div className="max-w-xs space-y-2">
+                    <Label htmlFor="scheduled-booking-fee-amount">
+                      Fee amount ({getCurrencySymbol(regionCurrency)} {regionCurrency || 'GBP'})
+                    </Label>
+                    <Input
+                      id="scheduled-booking-fee-amount"
+                      inputMode="decimal"
+                      value={scheduledFeePoundsText}
+                      disabled={!scheduledFeeEnabled}
+                      onChange={(e) => {
+                        setScheduledFeePoundsText(e.target.value);
+                        setHasChanges(true);
+                      }}
+                      placeholder="0.00"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Stored as integer pence. ONECAB retains this fee — it is not driver earnings
+                      or commission base.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+              <FareEngineConfig
+                serviceAreaId={selectedServiceAreaId}
+                regionCurrencyCode={regionCurrency}
+                regionDistanceUnit={selectedServiceArea?.region?.distance_unit}
+              />
+            </div>
           )}
         </TabsContent>
 
