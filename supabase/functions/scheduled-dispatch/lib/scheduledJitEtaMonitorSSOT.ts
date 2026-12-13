@@ -387,8 +387,51 @@ export type JitMonitorPersistPatch = {
   scheduled_jit_distance_kind: string;
   scheduled_jit_eta_source: string;
   scheduled_jit_basis_scheduled_at: string;
+  scheduled_jit_postpone_candidate_at?: string | null;
+  scheduled_jit_postpone_confirm_samples?: number;
+  scheduled_jit_postpone_evidence_key?: string | null;
+  scheduled_jit_pre_postpone_activate_at?: string | null;
   updated_at: string;
 };
+
+export function buildJitPostponePendingFields(
+  pending: {
+    candidateDeadlineMs: number;
+    confirmSamples: number;
+    evidenceKey: string;
+    observedAtMs?: number;
+  } | null | undefined,
+): {
+  scheduled_jit_postpone_candidate_at: string | null;
+  scheduled_jit_postpone_confirm_samples: number;
+  scheduled_jit_postpone_evidence_key: string | null;
+  scheduled_jit_postpone_observed_at: string | null;
+} {
+  if (
+    !pending ||
+    !Number.isFinite(pending.candidateDeadlineMs) ||
+    pending.confirmSamples < 1 ||
+    !String(pending.evidenceKey ?? "").trim()
+  ) {
+    return {
+      scheduled_jit_postpone_candidate_at: null,
+      scheduled_jit_postpone_confirm_samples: 0,
+      scheduled_jit_postpone_evidence_key: null,
+      scheduled_jit_postpone_observed_at: null,
+    };
+  }
+  const observedMs = Number.isFinite(pending.observedAtMs)
+    ? Number(pending.observedAtMs)
+    : Date.now();
+  return {
+    scheduled_jit_postpone_candidate_at: new Date(
+      pending.candidateDeadlineMs,
+    ).toISOString(),
+    scheduled_jit_postpone_confirm_samples: Math.floor(pending.confirmSamples),
+    scheduled_jit_postpone_evidence_key: String(pending.evidenceKey).trim(),
+    scheduled_jit_postpone_observed_at: new Date(observedMs).toISOString(),
+  };
+}
 
 export function buildJitMonitorPersistPatch(input: {
   deadlineMs: number;
@@ -397,16 +440,49 @@ export function buildJitMonitorPersistPatch(input: {
   etaSource: string;
   basisScheduledAtIso: string;
   nowIso: string;
+  pendingPostpone?: {
+    candidateDeadlineMs: number;
+    confirmSamples: number;
+    evidenceKey: string;
+  } | null;
+  /** When postponing, retain original sticky for flag-off rollback. */
+  prePostponeActivateAtIso?: string | null;
+  clearPrePostpone?: boolean;
+  /**
+   * When false, omit postpone/pre-postpone columns so pre-migration Edge
+   * updates stay compatible (flag-off path never needs them).
+   */
+  includePostponeFields?: boolean;
 }): JitMonitorPersistPatch {
-  return {
+  const patch: JitMonitorPersistPatch = {
     scheduled_jit_activate_at: new Date(input.deadlineMs).toISOString(),
     scheduled_jit_eta_minutes: input.etaMinutes,
     scheduled_jit_eta_observed_at: input.nowIso,
     scheduled_jit_distance_kind: input.kind,
     scheduled_jit_eta_source: input.etaSource,
     scheduled_jit_basis_scheduled_at: input.basisScheduledAtIso,
+    scheduled_jit_postpone_candidate_at: null,
+    scheduled_jit_postpone_confirm_samples: 0,
+    scheduled_jit_postpone_evidence_key: null,
     updated_at: input.nowIso,
   };
+  if (input.includePostponeFields !== false) {
+    Object.assign(patch, buildJitPostponePendingFields(input.pendingPostpone ?? null));
+    if (input.clearPrePostpone) {
+      patch.scheduled_jit_pre_postpone_activate_at = null;
+    } else if (input.prePostponeActivateAtIso) {
+      patch.scheduled_jit_pre_postpone_activate_at = input.prePostponeActivateAtIso;
+    }
+  } else {
+    // Strip postpone keys for pre-migration / flag-off ETA-only stamps.
+    delete (patch as { scheduled_jit_postpone_candidate_at?: unknown })
+      .scheduled_jit_postpone_candidate_at;
+    delete (patch as { scheduled_jit_postpone_confirm_samples?: unknown })
+      .scheduled_jit_postpone_confirm_samples;
+    delete (patch as { scheduled_jit_postpone_evidence_key?: unknown })
+      .scheduled_jit_postpone_evidence_key;
+  }
+  return patch;
 }
 
 /** Clear dynamic JIT stamps on release / reassignment / reschedule handoff. */
@@ -419,6 +495,9 @@ export function buildJitMonitorClearPatch(nowIso: string): Record<string, unknow
     scheduled_jit_eta_source: null,
     scheduled_jit_basis_scheduled_at: null,
     scheduled_jit_eta_spike_samples: 0,
+    scheduled_jit_pre_postpone_activate_at: null,
+    scheduled_jit_postpone_observed_at: null,
+    ...buildJitPostponePendingFields(null),
     updated_at: nowIso,
   };
 }

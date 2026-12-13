@@ -408,6 +408,11 @@ export function buildExclusiveFailureConversionPatch(input: {
     scheduled_jit_eta_source: null,
     scheduled_jit_basis_scheduled_at: null,
     scheduled_jit_eta_spike_samples: 0,
+    scheduled_jit_postpone_candidate_at: null,
+    scheduled_jit_postpone_confirm_samples: 0,
+    scheduled_jit_postpone_evidence_key: null,
+    scheduled_jit_postpone_observed_at: null,
+    scheduled_jit_pre_postpone_activate_at: null,
     ...ackFields,
   };
 }

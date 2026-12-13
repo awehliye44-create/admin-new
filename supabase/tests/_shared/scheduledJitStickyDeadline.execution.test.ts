@@ -160,7 +160,7 @@ Deno.test("driver reassignment invalidates sticky deadline", () => {
   assertEquals(reused.reason, "driver_mismatch_or_unassigned");
 });
 
-Deno.test("sticky reconcile never postpones; pull-earlier preserved", () => {
+Deno.test("sticky reconcile defaults earlier-only; pull-earlier preserved", () => {
   const prev = FIXED_T11 - 15 * 60_000;
   const laterCandidate = FIXED_T11 - 5 * 60_000;
   const unchanged = reconcileStickyJitDeadline({
@@ -171,7 +171,8 @@ Deno.test("sticky reconcile never postpones; pull-earlier preserved", () => {
     currentScheduledAtMs: PICKUP,
   });
   assertEquals(unchanged.deadlineMs, prev);
-  assertEquals(unchanged.reason, "unchanged");
+  assertEquals(unchanged.reason, "postpone_blocked_unreliable");
+  assertEquals(unchanged.pendingPostpone, null);
 
   const earlier = reconcileStickyJitDeadline({
     previousDeadlineMs: prev,
@@ -181,6 +182,74 @@ Deno.test("sticky reconcile never postpones; pull-earlier preserved", () => {
     currentScheduledAtMs: PICKUP,
   });
   assertEquals(earlier.reason, "pulled_earlier");
+  assertEquals(earlier.pendingPostpone, null);
+});
+
+Deno.test("INCIDENT MK-261213-002: adaptive postpone needs two reliable passes", () => {
+  // Pickup 20:30; sticky 19:42 (long ETA stamp); live road ETA 4 → candidate 20:18.
+  const pickup = Date.parse("2026-12-13T20:30:00.000Z");
+  const sticky = Date.parse("2026-12-13T19:42:00.000Z");
+  const candidate = computeJitDepartureDeadlineMs({
+    scheduledAtMs: pickup,
+    driverToPickupEtaMinutes: 4,
+    config: SCHEDULED_JIT_ACTIVATION_DEFAULTS,
+  });
+  assertEquals(new Date(candidate.deadlineMs).toISOString(), "2026-12-13T20:18:00.000Z");
+
+  const evidenceKey = "trip|driver|52.0,-0.7|" + String(pickup);
+  const pass1 = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: candidate.deadlineMs,
+    oscillationToleranceMinutes: 2,
+    basisScheduledAtMs: pickup,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    identityUnchanged: true,
+    evidenceKey,
+    previousDeadlineAlreadyDue: false,
+    nowMs: Date.parse("2026-12-13T18:00:00.000Z"),
+  });
+  assertEquals(pass1.reason, "postpone_pending");
+  assertEquals(pass1.deadlineMs, sticky);
+  assertEquals(pass1.pendingPostpone?.confirmSamples, 1);
+
+  const pass2 = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: candidate.deadlineMs,
+    oscillationToleranceMinutes: 2,
+    basisScheduledAtMs: pickup,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    identityUnchanged: true,
+    evidenceKey,
+    pendingPostpone: pass1.pendingPostpone,
+    previousDeadlineAlreadyDue: false,
+    nowMs: (pass1.pendingPostpone?.observedAtMs ?? Date.now()) + 45_000,
+  });
+  assertEquals(pass2.reason, "postponed");
+  assertEquals(pass2.deadlineMs, candidate.deadlineMs);
+  assertEquals(pass2.pendingPostpone, null);
+
+  // Due sticky must activate — never wait for second sample.
+  const dueBlocked = reconcileStickyJitDeadline({
+    previousDeadlineMs: sticky,
+    candidateDeadlineMs: candidate.deadlineMs,
+    oscillationToleranceMinutes: 2,
+    basisScheduledAtMs: pickup,
+    currentScheduledAtMs: pickup,
+    allowPostpone: true,
+    postponeEvidenceReliable: true,
+    lifecycleAllowsPostpone: true,
+    identityUnchanged: true,
+    evidenceKey,
+    previousDeadlineAlreadyDue: true,
+  });
+  assertEquals(dueBlocked.reason, "postpone_blocked_due");
+  assertEquals(dueBlocked.deadlineMs, sticky);
 });
 
 Deno.test("due dynamic deadline arms departure_ack for 45s; never activate_now", () => {
@@ -212,6 +281,10 @@ Deno.test("release clear patch nulls all JIT monitor stamps", () => {
   assertEquals(patch.scheduled_jit_activate_at, null);
   assertEquals(patch.scheduled_jit_basis_scheduled_at, null);
   assertEquals(patch.scheduled_jit_eta_spike_samples, 0);
+  assertEquals(patch.scheduled_jit_postpone_candidate_at, null);
+  assertEquals(patch.scheduled_jit_postpone_confirm_samples, 0);
+  assertEquals(patch.scheduled_jit_postpone_evidence_key, null);
+  assertEquals(patch.scheduled_jit_pre_postpone_activate_at, null);
 });
 
 Deno.test("lookahead uses planning horizon 180 (source lock)", async () => {

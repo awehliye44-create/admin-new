@@ -14,12 +14,19 @@ import {
   type ScheduledActivationConfig,
 } from "../../_shared/scheduledActivationSSOT.ts";
 import {
+  buildJitEtaSourceAttribution,
+  buildJitPostponeEvidenceKey,
   classifyDriverAvailabilityForJit,
   decideConfirmedScheduledActivation,
   effectiveJitPlanningHorizonMinutes,
+  expectedPostponeConfirmSamplesForCas,
   isWithinJitPlanningHorizon,
+  readStickyPostponePending,
+  resolveAdaptivePostponeFlagOffRollback,
   resolveScheduledJitActivationConfig,
-  buildJitEtaSourceAttribution,
+  SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+  shouldArmAfterFreshDeadlineRead,
+  shouldEmitAdaptiveDeadlineAudit,
   validateJitEtaMinutes,
   type ScheduledJitActivationConfig,
 } from "../../_shared/scheduledJitActivationSSOT.ts";
@@ -38,6 +45,7 @@ import {
 import {
   buildJitEtaUnresolvedOpsAlert,
   buildJitMonitorPersistPatch,
+  buildJitPostponePendingFields,
   buildLastKnownConservativeSample,
   evaluateJitDriverLocationFreshness,
   loadRecentDriverToPickupRouteSample,
@@ -87,8 +95,15 @@ export type JitPassTrip = {
   scheduled_jit_basis_scheduled_at?: string | null;
   scheduled_jit_eta_minutes?: number | null;
   scheduled_jit_eta_spike_samples?: number | null;
+  scheduled_jit_postpone_candidate_at?: string | null;
+  scheduled_jit_postpone_confirm_samples?: number | null;
+  scheduled_jit_postpone_evidence_key?: string | null;
+  scheduled_jit_postpone_observed_at?: string | null;
+  scheduled_jit_pre_postpone_activate_at?: string | null;
+  scheduled_jit_activated_at?: string | null;
   scheduled_ack_status?: string | null;
   scheduled_ack_deadline_at?: string | null;
+  scheduled_ack_armed_at?: string | null;
   broadcast_enabled?: boolean | null;
   airport_charge_pence?: number | null;
   passenger_id?: string | null;
@@ -400,14 +415,113 @@ export async function runConfirmedJitActivationPass(input: {
       gpsMeasuredAtMs: presence.gpsSampleAtMs,
     });
 
-    // Always resolve a pickup-aware deadline for confirmed drivers.
-    // Never silently assume fixed Local T−11 / Long T−30 can reach pickup.
+    // Reconcile sticky (incl. adaptive postpone) BEFORE due evaluation.
+    // route_cache source = valid unexpired cache HIT *or* fresh Google MISS upsert
+    // (getRouteWithCache). Never haversine / degraded / expired-only tier C.
+    const routeAgeOk =
+      routeAgeSeconds == null ||
+      (Number.isFinite(routeAgeSeconds) &&
+        routeAgeSeconds >= 0 &&
+        routeAgeSeconds <= SCHEDULED_JIT_FALLBACK_DEFAULTS.recentRouteMaxAgeSeconds);
+    const postponeEvidenceReliable =
+      presence.freshness.fresh === true &&
+      roadSource === "route_cache" &&
+      freshRouteEtaMinutes != null &&
+      routeAgeOk;
+    const adaptiveFlagOn = jitConfig.adaptivePostponeEnabled === true;
+    const postponeEvidenceKey = buildJitPostponeEvidenceKey({
+      tripId: trip.id,
+      confirmedDriverId,
+      pickupLat: Number(trip.pickup_latitude),
+      pickupLng: Number(trip.pickup_longitude),
+      basisScheduledAtMs: fixedDue.pickupMs,
+    });
+    const pendingPostpone = readStickyPostponePending({
+      candidateAtIso: trip.scheduled_jit_postpone_candidate_at,
+      confirmSamples: trip.scheduled_jit_postpone_confirm_samples,
+      evidenceKey: trip.scheduled_jit_postpone_evidence_key,
+      observedAtIso: trip.scheduled_jit_postpone_observed_at,
+    });
+    const prePostponeMs = trip.scheduled_jit_pre_postpone_activate_at
+      ? Date.parse(String(trip.scheduled_jit_pre_postpone_activate_at))
+      : NaN;
+    const flagRollback = resolveAdaptivePostponeFlagOffRollback({
+      adaptivePostponeEnabled: adaptiveFlagOn,
+      currentDeadlineMs: Number.isFinite(prevDeadlineMs) ? prevDeadlineMs : null,
+      prePostponeDeadlineMs: Number.isFinite(prePostponeMs) ? prePostponeMs : null,
+      hadPendingPostpone: pendingPostpone != null,
+    });
+
+    // Flag OFF rollback: restore pre-postpone sticky before due evaluation.
+    let workingPrevDeadlineMs = Number.isFinite(prevDeadlineMs) ? prevDeadlineMs : null;
+    if (flagRollback.shouldRestore && flagRollback.restoreDeadlineMs != null) {
+      workingPrevDeadlineMs = flagRollback.restoreDeadlineMs;
+      const prevActivateIso = trip.scheduled_jit_activate_at
+        ? String(trip.scheduled_jit_activate_at)
+        : null;
+      let rollbackQuery = supabase
+        .from("trips")
+        .update({
+          scheduled_jit_activate_at: new Date(flagRollback.restoreDeadlineMs).toISOString(),
+          scheduled_jit_pre_postpone_activate_at: null,
+          ...buildJitPostponePendingFields(null),
+          updated_at: now.toISOString(),
+        })
+        .eq("id", trip.id)
+        .is("driver_id", null)
+        .is("scheduled_jit_activated_at", null)
+        .in("scheduled_status", [
+          "scheduled",
+          "driver_assigned",
+          "scheduled_committed",
+        ]);
+      if (prevActivateIso) {
+        rollbackQuery = rollbackQuery.eq("scheduled_jit_activate_at", prevActivateIso);
+      }
+      await rollbackQuery;
+      console.log("SCHEDULED_JIT_ADAPTIVE_DEADLINE", {
+        trip_id: trip.id,
+        driver_id: confirmedDriverId,
+        reason: "flag_off_rollback",
+        previous_deadline_iso: Number.isFinite(prevDeadlineMs)
+          ? new Date(prevDeadlineMs as number).toISOString()
+          : null,
+        reconciled_deadline_iso: new Date(flagRollback.restoreDeadlineMs).toISOString(),
+        pending_candidate_iso: null,
+        pending_samples: 0,
+        eta_minutes: null,
+      });
+    } else if (flagRollback.clearPending) {
+      await supabase
+        .from("trips")
+        .update({
+          ...buildJitPostponePendingFields(null),
+          updated_at: now.toISOString(),
+        })
+        .eq("id", trip.id)
+        .is("driver_id", null)
+        .in("scheduled_status", [
+          "scheduled",
+          "driver_assigned",
+          "scheduled_committed",
+        ]);
+    }
+
+    // Pass already skips awaiting_activation_accept / activated; keep gate explicit.
+    const lifecycleAllowsPostpone =
+      String(trip.scheduled_status ?? "").toLowerCase() !== "awaiting_activation_accept" &&
+      !trip.scheduled_jit_activated_at &&
+      !trip.scheduled_ack_armed_at &&
+      !trip.driver_id;
+
     const aware = resolvePickupAwareJitDeadline({
       nowMs,
       scheduledAtMs: fixedDue.pickupMs,
       jitConfig,
       freshRouteEtaMinutes,
-      stickyActivateAtIso: trip.scheduled_jit_activate_at,
+      stickyActivateAtIso: workingPrevDeadlineMs != null
+        ? new Date(workingPrevDeadlineMs).toISOString()
+        : trip.scheduled_jit_activate_at,
       stickyBasisScheduledAtIso: trip.scheduled_jit_basis_scheduled_at,
       evaluatingConfirmedDriverId: confirmedDriverId,
       tripConfirmedDriverId: trip.confirmed_driver_id,
@@ -415,7 +529,14 @@ export async function runConfirmedJitActivationPass(input: {
       currentDriverLat: presence.freshness.lat,
       currentDriverLng: presence.freshness.lng,
       lastKnown,
-      previousDeadlineMs: Number.isFinite(prevDeadlineMs) ? prevDeadlineMs : null,
+      previousDeadlineMs: workingPrevDeadlineMs,
+      // Flag OFF → earlier-only (allowPostpone false).
+      allowPostpone: adaptiveFlagOn && postponeEvidenceReliable,
+      postponeEvidenceReliable,
+      lifecycleAllowsPostpone,
+      identityUnchanged: true,
+      postponeEvidenceKey,
+      pendingPostpone: adaptiveFlagOn ? pendingPostpone : null,
     });
 
     jitDeadlineMs = aware.deadlineMs;
@@ -439,19 +560,70 @@ export async function runConfirmedJitActivationPass(input: {
     });
     resolvedEtaMinutes = aware.etaMinutes;
 
+    if (shouldEmitAdaptiveDeadlineAudit(aware.stickyReason)) {
+      console.log("SCHEDULED_JIT_ADAPTIVE_DEADLINE", {
+        trip_id: trip.id,
+        driver_id: confirmedDriverId,
+        reason: aware.stickyReason,
+        adaptive_flag: adaptiveFlagOn,
+        previous_deadline_iso: workingPrevDeadlineMs != null
+          ? new Date(workingPrevDeadlineMs).toISOString()
+          : null,
+        reconciled_deadline_iso: new Date(aware.deadlineMs).toISOString(),
+        pending_candidate_iso: aware.pendingPostpone
+          ? new Date(aware.pendingPostpone.candidateDeadlineMs).toISOString()
+          : null,
+        pending_samples: aware.pendingPostpone?.confirmSamples ?? 0,
+        eta_minutes: aware.etaMinutes,
+        road_source: roadSource,
+      });
+    }
+
+    const deadlineChanged =
+      workingPrevDeadlineMs == null ||
+      !Number.isFinite(workingPrevDeadlineMs) ||
+      Math.abs(workingPrevDeadlineMs - aware.deadlineMs) >= 1_000;
+
     const shouldPersist =
       aware.tier === "route_fresh" ||
       aware.tier === "route_recent" ||
       aware.tier === "last_known_conservative" ||
       (aware.tier === "degraded_unknown" &&
-        (!Number.isFinite(prevDeadlineMs) ||
-          aware.deadlineMs < (prevDeadlineMs as number)));
+        (workingPrevDeadlineMs == null ||
+          !Number.isFinite(workingPrevDeadlineMs) ||
+          aware.deadlineMs < workingPrevDeadlineMs));
 
-    if (shouldPersist && aware.tier !== "sticky") {
+    // Confirmation-state writes only on material pending / postpone / clear —
+    // never on every blocked-unreliable tick.
+    const shouldPersistPostponeState =
+      aware.tier === "route_fresh" &&
+      (aware.stickyReason === "postpone_pending" ||
+        aware.stickyReason === "postponed" ||
+        aware.stickyReason === "postpone_reset" ||
+        aware.stickyReason === "pulled_earlier");
+
+    if ((shouldPersist || shouldPersistPostponeState) && aware.tier !== "sticky") {
       const persistEta = aware.etaMinutes ??
         (Number.isFinite(lastKnownEta) ? lastKnownEta : null);
+      const prevActivateIso = workingPrevDeadlineMs != null
+        ? new Date(workingPrevDeadlineMs).toISOString()
+        : (trip.scheduled_jit_activate_at
+          ? String(trip.scheduled_jit_activate_at)
+          : null);
+      const expectedSamples = expectedPostponeConfirmSamplesForCas({
+        reason: aware.stickyReason ?? "unchanged",
+        pendingBefore: pendingPostpone,
+      });
+      const stampPrePostpone =
+        aware.stickyReason === "postponed" &&
+        workingPrevDeadlineMs != null &&
+        !Number.isFinite(prePostponeMs);
+      const clearPrePostpone =
+        aware.stickyReason === "pulled_earlier" ||
+        aware.stickyReason === "basis_reset";
+
       if (persistEta != null && Number.isFinite(persistEta)) {
-        await supabase
+        let persistQuery = supabase
           .from("trips")
           .update({
             ...buildJitMonitorPersistPatch({
@@ -461,10 +633,90 @@ export async function runConfirmedJitActivationPass(input: {
               etaSource: etaSource,
               basisScheduledAtIso: trip.scheduled_at,
               nowIso: now.toISOString(),
+              pendingPostpone: aware.pendingPostpone,
+              prePostponeActivateAtIso: stampPrePostpone
+                ? new Date(workingPrevDeadlineMs as number).toISOString()
+                : undefined,
+              clearPrePostpone,
+              // Omit postpone columns when flag OFF so pre-migration Edge is safe.
+              includePostponeFields: adaptiveFlagOn || shouldPersistPostponeState,
             }),
           })
           .eq("id", trip.id)
-          .is("driver_id", null);
+          .is("driver_id", null)
+          .is("scheduled_jit_activated_at", null)
+          .in("scheduled_status", [
+            "scheduled",
+            "driver_assigned",
+            "scheduled_committed",
+          ]);
+        // CAS: deadline move and/or confirmation sample advance.
+        if (prevActivateIso && deadlineChanged) {
+          persistQuery = persistQuery.eq(
+            "scheduled_jit_activate_at",
+            prevActivateIso,
+          );
+        }
+        if (expectedSamples != null) {
+          persistQuery = persistQuery.eq(
+            "scheduled_jit_postpone_confirm_samples",
+            expectedSamples,
+          );
+        }
+        // Second confirm: observation must be old enough (overlapping cron CAS).
+        if (
+          aware.stickyReason === "postponed" &&
+          trip.scheduled_jit_postpone_observed_at
+        ) {
+          const maxObservedIso = new Date(
+            nowMs - SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+          ).toISOString();
+          persistQuery = persistQuery.lte(
+            "scheduled_jit_postpone_observed_at",
+            maxObservedIso,
+          );
+        }
+        await persistQuery;
+      } else if (shouldPersistPostponeState) {
+        let pendingQuery = supabase
+          .from("trips")
+          .update({
+            ...buildJitPostponePendingFields(aware.pendingPostpone),
+            updated_at: now.toISOString(),
+          })
+          .eq("id", trip.id)
+          .is("driver_id", null)
+          .is("scheduled_jit_activated_at", null)
+          .in("scheduled_status", [
+            "scheduled",
+            "driver_assigned",
+            "scheduled_committed",
+          ]);
+        if (prevActivateIso) {
+          pendingQuery = pendingQuery.eq(
+            "scheduled_jit_activate_at",
+            prevActivateIso,
+          );
+        }
+        if (expectedSamples != null) {
+          pendingQuery = pendingQuery.eq(
+            "scheduled_jit_postpone_confirm_samples",
+            expectedSamples,
+          );
+        }
+        if (
+          aware.stickyReason === "postponed" &&
+          trip.scheduled_jit_postpone_observed_at
+        ) {
+          const maxObservedIso = new Date(
+            nowMs - SCHEDULED_JIT_POSTPONE_MIN_CONFIRM_GAP_MS,
+          ).toISOString();
+          pendingQuery = pendingQuery.lte(
+            "scheduled_jit_postpone_observed_at",
+            maxObservedIso,
+          );
+        }
+        await pendingQuery;
       }
     }
 
@@ -1015,6 +1267,45 @@ export async function runConfirmedJitActivationPass(input: {
     }
 
     if (decision.action === "arm_ack" || decision.action === "arm_exclusive_nro") {
+      // Re-read sticky deadline under concurrency: another worker may have
+      // postponed activate_at after this pass decided "due" from a stale row.
+      try {
+        const { data: freshArmRow } = await supabase
+          .from("trips")
+          .select(
+            "scheduled_jit_activate_at, scheduled_status, driver_id",
+          )
+          .eq("id", trip.id)
+          .maybeSingle();
+        const freshDeadlineMs = freshArmRow?.scheduled_jit_activate_at
+          ? Date.parse(String(freshArmRow.scheduled_jit_activate_at))
+          : NaN;
+        const armGate = shouldArmAfterFreshDeadlineRead({
+          nowMs,
+          freshActivateAtMs: Number.isFinite(freshDeadlineMs) ? freshDeadlineMs : null,
+          freshScheduledStatus: freshArmRow?.scheduled_status ?? null,
+          freshDriverId: freshArmRow?.driver_id ?? null,
+        });
+        if (!armGate.allowArm) {
+          console.log("SCHEDULED_JIT_ARM_SKIPPED_STALE_DEADLINE", {
+            trip_id: trip.id,
+            driver_id: confirmedDriverId,
+            reason: armGate.reason,
+            fresh_deadline_iso: Number.isFinite(freshDeadlineMs)
+              ? new Date(freshDeadlineMs).toISOString()
+              : null,
+          });
+          continue;
+        }
+      } catch (freshErr) {
+        console.warn("SCHEDULED_JIT_ARM_FRESH_DEADLINE_READ_FAILED", {
+          trip_id: trip.id,
+          error: freshErr instanceof Error ? freshErr.message : String(freshErr),
+        });
+        // Fail closed on read error — retry next cron rather than arm on stale.
+        continue;
+      }
+
       const departureAck = decision.action === "arm_ack";
       const countdownSeconds = departureAck
         ? Math.max(

@@ -129,7 +129,7 @@ Deno.test("Bug #29: ETA attribution never claims route_fresh for haversine", () 
   assert(attr.includes("hav=53"));
 });
 
-Deno.test("Bug #29: sticky earlier deadline preserved (no auto-postpone)", () => {
+Deno.test("Bug #29: sticky earlier deadline preserved without adaptive gates", () => {
   const pickup = Date.parse("2026-11-15T20:30:00.000Z");
   const stickyEarlier = Date.parse("2026-11-15T18:24:00.000Z");
   const laterCandidate = computeJitDepartureDeadlineMs({
@@ -148,13 +148,14 @@ Deno.test("Bug #29: sticky earlier deadline preserved (no auto-postpone)", () =>
     currentScheduledAtMs: pickup,
   });
   assertEquals(sticky.deadlineMs, stickyEarlier);
-  // reconcileStickyJitDeadline reasons: initial | pulled_earlier | unchanged | basis_reset
-  assertEquals(sticky.reason, "unchanged");
+  // Without allowPostpone + reliable evidence, later candidates stay blocked.
+  assertEquals(sticky.reason, "postpone_blocked_unreliable");
 });
 
-Deno.test("Bug #29 MK-261116-005 sticky: ETA 30 must not postpone a 19:38 stamp", () => {
+Deno.test("Bug #29 MK-261116-005 sticky: ETA 30 must not single-pass postpone a 19:38 stamp", () => {
   // Production stamp stayed 19:38 (≈ ETA 42 long-buffer formula) while a fresh
-  // Google 30-min route would compute 19:50. Sticky must keep the earlier time.
+  // Google 30-min route would compute 19:50. Without two-pass adaptive confirm,
+  // sticky must keep the earlier time.
   const pickup = Date.parse("2026-11-16T20:30:00.000Z");
   const sticky1938 = Date.parse("2026-11-16T19:38:00.000Z");
   const fresh30 = computeJitDepartureDeadlineMs({
@@ -173,7 +174,7 @@ Deno.test("Bug #29 MK-261116-005 sticky: ETA 30 must not postpone a 19:38 stamp"
     currentScheduledAtMs: pickup,
   });
   assertEquals(sticky.deadlineMs, sticky1938);
-  assertEquals(sticky.reason, "unchanged");
+  assertEquals(sticky.reason, "postpone_blocked_unreliable");
 });
 
 Deno.test("Bug #29: due activation + 45s ack mode still arms", () => {
