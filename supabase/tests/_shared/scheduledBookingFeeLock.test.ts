@@ -11,7 +11,7 @@ async function read(rel: string): Promise<string> {
 }
 
 Deno.test("migration adds SA toggle/pence + trips snapshot (default off)", async () => {
-  const sql = await read("migrations/20270313120000_scheduled_booking_fee_ssot.sql");
+  const sql = await read("migrations/20270313130000_scheduled_booking_fee_ssot.sql");
   assertStringIncludes(sql, "scheduled_booking_fee_enabled boolean NOT NULL DEFAULT false");
   assertStringIncludes(sql, "scheduled_booking_fee_pence integer NOT NULL DEFAULT 0");
   assertStringIncludes(sql, "trips.scheduled_booking_fee_pence");
