@@ -927,4 +927,10 @@ Nav reliability: Start recovery ~100 ms; **3** late `off_route` success clusters
 
 Boundaries unchanged: Customer freeze · B2 **10%** · Phase C empty · APP-P/N **OPEN** · no unapproved OTA/Edge/DB/store.
 
-*End of programme charter + register (updated 2026-12-13 §22).*
+---
+
+## 23. Nav icon OTA prep MK-261212-002 (2026-12-13) — NOT PUBLISHED
+
+Master `6e193cd6` / `1bc81885` contains all three icon corrections (curved L-stems, roundabout tip+arrowhead, continue/slight mapping). Production-compat tip `d2780983` on `ota/production-compat-2026-12-13-nav-icons` (baseline `e3072bf1`, RN 0.86.0) — **OTA_COMPAT_PASS**. Native 1.0.8(19)/(69) built from `6f74c921` **lack** these JS fixes; deliver via OTA (no rebuild). Visual board + `manoeuvreIconShapeLock` added. Icon redesign still **not** physically verified. **No publish** until separate approval. Fare negotiation remains separate.
+
+*End of programme charter + register (updated 2026-12-13 §23).*
