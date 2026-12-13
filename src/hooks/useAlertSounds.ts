@@ -90,32 +90,48 @@ export function useAlertSounds() {
     },
   });
 
+  type DeviceStatusRow = {
+    event_key: string;
+    effective_source: string;
+    outcome: string;
+    locked_sound: boolean;
+    last_synced_at: string;
+    configured_version: string | null;
+    installed_version: string | null;
+    failure_reason: string | null;
+  };
+
   /** Fleet device sync — never equate Saved mapping with applied-on-device. */
   const deviceStatusQuery = useQuery({
-    queryKey: ['customer-alert-sound-device-status'],
+    queryKey: ['alert-sound-device-status'],
     queryFn: async () => {
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data, error } = await supabase
-        .from('customer_alert_sound_device_status')
-        .select(
-          'event_key, effective_source, outcome, locked_sound, last_synced_at, configured_version, installed_version, failure_reason',
-        )
-        .gte('last_synced_at', since);
-      if (error) {
-        // Table may not exist yet on older environments — soft-fail.
-        console.warn('customer_alert_sound_device_status', error.message);
-        return [] as Array<{
-          event_key: string;
-          effective_source: string;
-          outcome: string;
-          locked_sound: boolean;
-          last_synced_at: string;
-          configured_version: string | null;
-          installed_version: string | null;
-          failure_reason: string | null;
-        }>;
+      const selectCols =
+        'event_key, effective_source, outcome, locked_sound, last_synced_at, configured_version, installed_version, failure_reason';
+
+      const [customer, driver] = await Promise.all([
+        supabase
+          .from('customer_alert_sound_device_status')
+          .select(selectCols)
+          .gte('last_synced_at', since),
+        supabase
+          .from('driver_alert_sound_device_status')
+          .select(selectCols)
+          .gte('last_synced_at', since),
+      ]);
+
+      if (customer.error) {
+        console.warn('customer_alert_sound_device_status', customer.error.message);
       }
-      return data ?? [];
+      if (driver.error) {
+        // Table may not exist until migration applies — soft-fail.
+        console.warn('driver_alert_sound_device_status', driver.error.message);
+      }
+
+      return {
+        customer: (customer.data ?? []) as DeviceStatusRow[],
+        driver: (driver.data ?? []) as DeviceStatusRow[],
+      };
     },
     staleTime: 30_000,
   });
@@ -237,7 +253,8 @@ export function useAlertSounds() {
   return {
     sounds: soundsQuery.data ?? [],
     mappings: mappingsQuery.data ?? [],
-    deviceStatusRows: deviceStatusQuery.data ?? [],
+    deviceStatusRows: deviceStatusQuery.data?.customer ?? [],
+    driverDeviceStatusRows: deviceStatusQuery.data?.driver ?? [],
     isLoading: soundsQuery.isLoading || mappingsQuery.isLoading,
     uploadSound,
     toggleSound,

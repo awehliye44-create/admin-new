@@ -1,12 +1,12 @@
--- Driver alert-sound device application telemetry (parity with Customer).
--- Prepared for coordinated release — do not apply until separately approved.
--- Admin Device application for Driver events must never claim "applied" without rows here.
+-- Driver device alert-sound application status (Admin visibility).
+-- Distinguishes saved Admin assignment from what each device actually installed.
+-- Never treat "Saved" mapping alone as proof the device plays that WAV.
 
 create table if not exists public.driver_alert_sound_device_status (
   installation_id text not null,
-  driver_id uuid null,
-  platform text not null,
   event_key text not null,
+  driver_id uuid null references auth.users (id) on delete set null,
+  platform text not null,
   configured_version text null,
   installed_version text null,
   effective_source text not null,
@@ -18,6 +18,8 @@ create table if not exists public.driver_alert_sound_device_status (
   app_version text null,
   runtime_version text null,
   loaded_update_id text null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   primary key (installation_id, event_key)
 );
 
@@ -29,13 +31,17 @@ create index if not exists driver_alert_sound_device_status_driver_idx
 
 alter table public.driver_alert_sound_device_status enable row level security;
 
+-- Authenticated Driver app may upsert its own installation rows (opaque install id).
 drop policy if exists driver_alert_sound_device_status_insert
   on public.driver_alert_sound_device_status;
 create policy driver_alert_sound_device_status_insert
   on public.driver_alert_sound_device_status
   for insert
   to authenticated
-  with check (true);
+  with check (
+    driver_id is null
+    or driver_id = auth.uid()
+  );
 
 drop policy if exists driver_alert_sound_device_status_update
   on public.driver_alert_sound_device_status;
@@ -43,16 +49,26 @@ create policy driver_alert_sound_device_status_update
   on public.driver_alert_sound_device_status
   for update
   to authenticated
-  using (true)
-  with check (true);
+  using (
+    driver_id is null
+    or driver_id = auth.uid()
+  )
+  with check (
+    driver_id is null
+    or driver_id = auth.uid()
+  );
 
+-- Admins + owning driver may read status (never claim Saved mapping = applied).
 drop policy if exists driver_alert_sound_device_status_select
   on public.driver_alert_sound_device_status;
 create policy driver_alert_sound_device_status_select
   on public.driver_alert_sound_device_status
   for select
   to authenticated
-  using (true);
+  using (
+    public.has_role(auth.uid(), 'admin'::public.app_role)
+    or driver_id = auth.uid()
+  );
 
 comment on table public.driver_alert_sound_device_status is
-  'Per-install Driver alert-sound OS sync outcomes. Saved Admin mapping ≠ device application.';
+  'Per-device Driver alert-sound sync outcomes. effective_source=admin means applied; never equate mapping Saved with device applied.';

@@ -57,8 +57,10 @@ describe('driverAlertSoundAdminEventsLock', () => {
 
   it('never equates Driver Saved with Device application', () => {
     const page = read('src/pages/AlertSounds.tsx');
-    expect(page).toContain("app === 'driver'");
     expect(page).toContain('Awaiting device sync');
     expect(page).toContain('Saved ≠ applied');
+    const hook = read('src/hooks/useAlertSounds.ts');
+    expect(hook).toContain('driver_alert_sound_device_status');
+    expect(hook).toContain('driverDeviceStatusRows');
   });
 });

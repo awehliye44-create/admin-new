@@ -123,23 +123,18 @@ function DeviceSyncBadge({
   app: 'driver' | 'customer';
   summary: CustomerDeviceSyncSummary | null;
 }) {
-  // Driver fleets do not yet report into customer_alert_sound_device_status.
-  // Never imply "applied" from Saved alone — dash means awaiting Driver telemetry.
-  if (app === 'driver') {
+  if (!summary || summary.applied + summary.lagging + summary.locked + summary.unknown === 0) {
     return (
       <Badge
         variant="outline"
         className="text-xs text-muted-foreground"
-        title="Saved ≠ applied. Driver device sync telemetry not wired yet."
+        title={
+          app === 'driver'
+            ? 'Saved ≠ applied. Waiting for Driver device sync telemetry.'
+            : 'Saved ≠ applied. No recent device reports.'
+        }
       >
-        Awaiting device sync
-      </Badge>
-    );
-  }
-  if (!summary || summary.applied + summary.lagging + summary.locked + summary.unknown === 0) {
-    return (
-      <Badge variant="outline" className="text-xs text-muted-foreground">
-        No device reports
+        {app === 'driver' ? 'Awaiting device sync' : 'No device reports'}
       </Badge>
     );
   }
@@ -180,7 +175,7 @@ interface EventRow {
 
 export default function AlertSounds() {
   const {
-    sounds, mappings, deviceStatusRows, isLoading, uploadSound, toggleSound, deleteSound,
+    sounds, mappings, deviceStatusRows, driverDeviceStatusRows, isLoading, uploadSound, toggleSound, deleteSound,
     upsertMapping, removeMapping, getPublicUrl,
   } = useAlertSounds();
 
@@ -212,7 +207,7 @@ export default function AlertSounds() {
         updatedAt: mapping?.updated_at ?? null,
         mappingId: mapping?.id ?? null,
         alertSoundId: mapping?.alert_sound_id ?? null,
-        deviceSync: null,
+        deviceSync: summariseCustomerDeviceSync(driverDeviceStatusRows, e.value),
       };
     }),
     ...CUSTOMER_EVENT_TYPES.map(e => {
