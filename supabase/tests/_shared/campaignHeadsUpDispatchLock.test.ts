@@ -167,8 +167,7 @@ Deno.test("send-campaign-heads-up lock", async () => {
   // Customer: Admin `campaign_heads_up`. Driver: Universal Notification
   // (`message_received.wav`) — never OS default (DRIVER-ALERT-UNIVERSAL incident).
   assert(src.includes("customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)"));
-  assert(src.includes("driverUniversalSound"));
-  assert(src.includes('iosSoundFile: "message_received.wav"'));
+  assert(src.includes("driverAlertSoundProfile"));
   assert(src.includes("buildDriverCampaignHeadsUpFcmData"));
   assert(src.includes("row.app,"));
   assert(payload.includes("sound_key: CAMPAIGN_PUSH_TYPE"));

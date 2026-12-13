@@ -18,6 +18,10 @@ import {
 import { buildRideOfferClientPushData } from "../_shared/rideOfferClientPushData.ts";
 import { RIDE_OFFER_IOS_ALERT_SOUND } from "../_shared/rideOfferPushCopy.ts";
 import {
+  driverAlertSoundDataFields,
+  driverAlertSoundProfile,
+} from "../_shared/driverAlertSoundContract.ts";
+import {
   evaluateRideOfferPushGate,
   revokeRideOfferNonDriverFault,
 } from "../_shared/rideOfferDriverEligibility.ts";
@@ -629,6 +633,19 @@ Deno.serve(async (req) => {
               ...(stopReason ? { stopReason, stop_reason: stopReason } : {}),
             };
 
+        // Driver Admin sound contract — NRO | Universal | silent. Never OS default
+        // for audible alerts (DRIVER-ALERT-UNIVERSAL Phase B).
+        const soundInput = {
+          type: payload.type,
+          event: dataPayload.event || dataPayload.event_type || null,
+          event_type: dataPayload.event_type || null,
+          data_type: dataPayload.type || null,
+          isCancelRideStop,
+          silent: isJitLocationReadiness || (isRideStop && !isCancelRideStop),
+        };
+        const soundProfile = driverAlertSoundProfile(soundInput);
+        const soundData = driverAlertSoundDataFields(soundInput);
+
         // Build FCM v1 message
         // deno-lint-ignore no-explicit-any
         const message: Record<string, any> = { token };
@@ -644,6 +661,7 @@ Deno.serve(async (req) => {
             // Data-only messages ALWAYS trigger onMessageReceived().
             message.data = {
               ...dataPayload,
+              ...soundData,
               title: sanitizedTitle,
               body: sanitizedBody,
             };
@@ -656,48 +674,51 @@ Deno.serve(async (req) => {
           } else if (isCancelRideStop) {
             // ── Trip Cancelled (cancel-flavored RIDE_STOP): audible tray ──
             // Offer-timeout RIDE_STOP stays silent below; cancel must wake Driver.
+            // Channel keeps trip_updates id; Admin Universal WAV installed via alias.
             message.notification = {
               title: sanitizedTitle,
               body: sanitizedBody,
             };
             message.data = {
               ...dataPayload,
+              ...soundData,
               title: sanitizedTitle,
               body: sanitizedBody,
               event: dataPayload.event || "trip_cancelled",
               event_type: dataPayload.event_type || "trip_cancelled",
-              channel_id: "onecab_driver_trip_updates_v1",
+              channel_id: soundProfile.androidChannelId || "onecab_driver_trip_updates_v1",
             };
             message.android = {
               priority: "HIGH",
               ttl: "60s",
               direct_boot_ok: true,
               notification: {
-                channel_id: "onecab_driver_trip_updates_v1",
-                sound: "trip_cancelled",
+                channel_id: soundProfile.androidChannelId || "onecab_driver_trip_updates_v1",
+                sound: soundProfile.androidRawSound || "trip_cancelled",
               },
             };
           } else if (isDriverTipReceived) {
             // DT1 — tip heads-up: HIGH priority tray → Wallet tip entry.
-            // Dedicated tips channel — never share trip-updates (cancel WAV).
+            // Dedicated tips channel with Universal Admin WAV (never OS default).
             message.notification = {
               title: sanitizedTitle,
               body: sanitizedBody,
             };
             message.data = {
               ...dataPayload,
+              ...soundData,
               type: "driver_tip_received",
               title: sanitizedTitle,
               body: sanitizedBody,
-              channel_id: "onecab_driver_tips_v1",
+              channel_id: soundProfile.androidChannelId || "onecab_driver_tips_v1",
             };
             message.android = {
               priority: "HIGH",
               ttl: "120s",
               direct_boot_ok: true,
               notification: {
-                channel_id: "onecab_driver_tips_v1",
-                sound: "default",
+                channel_id: soundProfile.androidChannelId || "onecab_driver_tips_v1",
+                sound: soundProfile.androidRawSound || "message_received",
                 default_vibrate_timings: true,
               },
             };
@@ -706,6 +727,7 @@ Deno.serve(async (req) => {
             // No message.notification — tray would bypass JS and show a ghost alert.
             message.data = {
               ...dataPayload,
+              ...soundData,
               ...(isJitLocationReadiness
                 ? {
                     type: 'SCHEDULED_JIT_LOCATION_READINESS',
@@ -723,12 +745,14 @@ Deno.serve(async (req) => {
               direct_boot_ok: true,
             };
           } else {
+            // Universal Notification — every other audible Driver tray alert.
             message.notification = {
               title: sanitizedTitle,
               body: sanitizedBody,
             };
             message.data = {
               ...dataPayload,
+              ...soundData,
               title: sanitizedTitle,
               body: sanitizedBody,
             };
@@ -736,20 +760,17 @@ Deno.serve(async (req) => {
               priority: isNegotiationUpdate || isTripModified ? 'HIGH' : 'NORMAL',
               ttl: isNegotiationUpdate || isTripModified ? '30s' : '120s',
               notification: {
-                channel_id: isTripModified
-                  ? 'active_trip_updates'
-                  : isNegotiationUpdate
-                  ? 'onecab_driver_trip_updates_v1'
-                  : 'default',
-                sound: 'default',
+                channel_id: soundProfile.androidChannelId || 'onecab_driver_messages_v1',
+                sound: soundProfile.androidRawSound || 'message_received',
               },
             };
           }
         } else if (platform === 'ios') {
           if (isCancelRideStop) {
-            // ── Trip Cancelled: audible alert (bundled trip_cancelled.wav) ──
+            // ── Trip Cancelled: audible — Universal Admin WAV via cancel alias ──
             message.data = {
               ...dataPayload,
+              ...soundData,
               event: dataPayload.event || "trip_cancelled",
               event_type: dataPayload.event_type || "trip_cancelled",
             };
@@ -765,17 +786,18 @@ Deno.serve(async (req) => {
                     title: sanitizedTitle,
                     body: sanitizedBody,
                   },
-                  sound: "trip_cancelled.wav",
+                  sound: soundProfile.iosSoundFile || "trip_cancelled.wav",
                   badge: 0,
-                  "interruption-level": "time-sensitive",
-                  category: "ONECAB_TRIP_CANCELLED",
+                  "interruption-level": soundProfile.iosInterruptionLevel || "time-sensitive",
+                  category: soundProfile.iosCategory || "ONECAB_TRIP_CANCELLED",
                 },
               },
             };
           } else if (isDriverTipReceived) {
-            // DT1 — tip heads-up: time-sensitive alert → Wallet tip entry.
+            // DT1 — tip heads-up: Universal Admin WAV on tip category.
             message.data = {
               ...dataPayload,
+              ...soundData,
               type: "driver_tip_received",
             };
             message.apns = {
@@ -793,10 +815,10 @@ Deno.serve(async (req) => {
                     title: sanitizedTitle,
                     body: sanitizedBody,
                   },
-                  sound: "default",
+                  sound: soundProfile.iosSoundFile || "message_received.wav",
                   badge: 0,
-                  "interruption-level": "time-sensitive",
-                  category: "ONECAB_DRIVER_TIP",
+                  "interruption-level": soundProfile.iosInterruptionLevel || "time-sensitive",
+                  category: soundProfile.iosCategory || "ONECAB_DRIVER_TIP",
                 },
               },
             };
@@ -807,11 +829,12 @@ Deno.serve(async (req) => {
             const silentData = isJitLocationReadiness
               ? {
                   ...dataPayload,
+                  ...soundData,
                   type: 'SCHEDULED_JIT_LOCATION_READINESS',
                   silent: 'true',
                   content_available: '1',
                 }
-              : dataPayload;
+              : { ...dataPayload, ...soundData };
             message.data = silentData;
             message.apns = {
               headers: {
@@ -835,7 +858,7 @@ Deno.serve(async (req) => {
             // push that also includes an alert." iOS may then apply background-
             // push throttling/power-management rules, delaying or dropping the
             // notification when the device is locked or the app is suspended.
-            // 
+            //
             // Without content-available, this is a pure alert push:
             // - iOS ALWAYS displays the notification immediately
             // - aps.alert provides the visual notification
@@ -846,7 +869,7 @@ Deno.serve(async (req) => {
             //
             // DO NOT add content-available or mutable-content back without
             // verifying background delivery on real devices first.
-            message.data = dataPayload;
+            message.data = { ...dataPayload, ...soundData };
             message.apns = {
               headers: {
                 'apns-priority': '10',
@@ -871,16 +894,17 @@ Deno.serve(async (req) => {
               },
             };
           } else {
-            // ── Other notification types on iOS ──
+            // ── Universal Notification on iOS — never OS default ──
             message.notification = {
               title: sanitizedTitle,
               body: sanitizedBody,
             };
-            message.data = dataPayload;
+            message.data = { ...dataPayload, ...soundData };
             message.apns = {
               headers: {
                 'apns-priority': '10',
                 'apns-push-type': 'alert',
+                'apns-topic': 'com.onecab.driver.app',
               },
               payload: {
                 aps: {
@@ -888,9 +912,15 @@ Deno.serve(async (req) => {
                     title: sanitizedTitle,
                     body: sanitizedBody,
                   },
-                  sound: 'default',
+                  sound: soundProfile.iosSoundFile || 'message_received.wav',
                   // Never increment the home-screen badge — Driver is not a chat app.
                   badge: 0,
+                  ...(soundProfile.iosInterruptionLevel
+                    ? { 'interruption-level': soundProfile.iosInterruptionLevel }
+                    : {}),
+                  ...(soundProfile.iosCategory
+                    ? { category: soundProfile.iosCategory }
+                    : {}),
                 },
               },
             };

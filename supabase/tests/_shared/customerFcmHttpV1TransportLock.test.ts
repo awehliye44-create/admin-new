@@ -167,8 +167,7 @@ Deno.test("no Customer sender hardcodes OS default sound", async () => {
   const campaign = await read("send-campaign-heads-up/index.ts");
   // Customer never uses bare OS default; Driver campaign uses Universal WAV.
   assertStringIncludes(campaign, "customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)");
-  assertStringIncludes(campaign, "driverUniversalSound");
-  assertStringIncludes(campaign, 'iosSoundFile: "message_received.wav"');
+  assertStringIncludes(campaign, "driverAlertSoundProfile");
   assertEquals(campaign.includes('sound: "default"'), false);
   const trip = await read("send-trip-notification/index.ts");
   assertEquals(trip.includes('sound: "default"'), false);

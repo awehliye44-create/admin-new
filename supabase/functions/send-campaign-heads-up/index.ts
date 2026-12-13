@@ -26,6 +26,7 @@ import {
   resolveDriverIdsForAudience,
 } from "./lib/campaignHeadsUpAudience.ts";
 import { customerAlertSoundProfile } from "../_shared/customerAlertSoundContract.ts";
+import { driverAlertSoundProfile } from "../_shared/driverAlertSoundContract.ts";
 import {
   buildCampaignHeadsUpFcmData,
   buildDriverCampaignHeadsUpFcmData,
@@ -150,25 +151,22 @@ async function sendFCMv1(
   const customerProfile = app === "customer"
     ? customerAlertSoundProfile(CAMPAIGN_PUSH_TYPE)
     : null;
-  const driverUniversalSound = app === "driver"
-    ? {
-      // Bundled/Admin filename SSOT for Driver Universal Notification.
-      androidRawSound: "message_received",
-      iosSoundFile: "message_received.wav",
-      iosInterruptionLevel: "active" as const,
-    }
+  const driverProfile = app === "driver"
+    ? driverAlertSoundProfile({ type: CAMPAIGN_PUSH_TYPE })
     : null;
   if (platform === "android") {
     message.android = {
       priority: androidPriority,
       notification: {
-        channel_id: CAMPAIGN_ANDROID_CHANNEL_ID,
+        channel_id: customerProfile
+          ? CAMPAIGN_ANDROID_CHANNEL_ID
+          : (driverProfile?.androidChannelId || CAMPAIGN_ANDROID_CHANNEL_ID),
         tag: data.notificationId,
         notification_priority: priority === "high" ? "PRIORITY_HIGH" : "PRIORITY_DEFAULT",
         ...(customerProfile
           ? { sound: customerProfile.androidRawSound }
-          : driverUniversalSound
-          ? { sound: driverUniversalSound.androidRawSound }
+          : driverProfile?.androidRawSound
+          ? { sound: driverProfile.androidRawSound }
           : {}),
       },
     };
@@ -180,12 +178,14 @@ async function sendFCMv1(
           alert: { title, body },
           sound: customerProfile
             ? customerProfile.iosSoundFile
-            : driverUniversalSound!.iosSoundFile,
+            : (driverProfile?.iosSoundFile || "message_received.wav"),
           "thread-id": data.campaignId,
-          category: CAMPAIGN_IOS_CATEGORY,
+          category: customerProfile
+            ? CAMPAIGN_IOS_CATEGORY
+            : (driverProfile?.iosCategory || CAMPAIGN_IOS_CATEGORY),
           "interruption-level": customerProfile
             ? customerProfile.iosInterruptionLevel
-            : driverUniversalSound!.iosInterruptionLevel,
+            : (driverProfile?.iosInterruptionLevel || "active"),
         },
       },
     };
