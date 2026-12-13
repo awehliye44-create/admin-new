@@ -4,12 +4,13 @@
 **Target competitive readiness:** **1 February 2027**  
 **Benchmarks:** Uber + Bolt (public documentation + legitimate physical-device testing only)  
 **SSOT register:** this document  
-**Last updated:** 2026-12-12 (13:25 UTC)
+**Last updated:** 2026-12-13 (08:30 UTC)
 
 Pointers:
 
 - Customer live-location architecture: `onecab-customer-native/docs/MK-261208-004_UBER_LEVEL_CUSTOMER_LIVE_LOCATION_ARCHITECTURE.md`
 - Driver pointer: `onecab-driver-native/docs/MK-261208-004_CUSTOMER_LIVE_LOCATION_ARCHITECTURE_POINTER.md`
+- **Fare negotiation business policy SSOT:** §6.5 below (+ lock tests `fareNegotiationBusinessPolicyLock.test.ts`)
 
 ---
 
@@ -126,6 +127,7 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 | B-RT-01 | Ghost Realtime SUBSCRIBED | P0 | Never-delivered + push force repair | CODE Driver | PHYSICAL_OPEN |
 | B-PAY-01 | Capture / incremental auth edge cases | P0 | Revolut SSOT locks | CODE | PHYSICAL_OPEN |
 | B-CPU-01 | Shared CPU pressure from `restore-active-trip` & `expire-offers` | P0 | Audit hot paths: `edge_restore_active_trip` highest volume (n=17,242, p50 318 ms, p95 1.25 s); `edge_expire_offers` heavy tail (n=113, p50 10.56 s, p95 66.47 s, p99 157.61 s) | AUDIT_IN_PROGRESS | 30d production baselines recorded 2026-12-09 |
+| B-NEG-01 | Fare negotiation: Customer decline of Driver £Y presented as premature rebroadcast; binding £Z>X rematch could settle at £X | P0 | Permanent policy SSOT §7.1; stamp `declined_customer_awaiting_driver` to Customer; bind rematch gross to £Z; guard legacy `accept-trip` | **CODE_READY** (local repairs + locks; **Edge / SQL / Customer OTA deploy gated**) | MK-261212-001: backend held second chance (`broadcast` paused) while Customer UI fell to Searching; Z>X confirmed in live `commit_negotiation_fare`/`accept_ride_offer_core` |
 
 ### 4.4 Admin
 
@@ -172,6 +174,59 @@ Priority: `P0` critical defect / readiness blocker · `P1` strong parity · `P2`
 - New production incidents get a row within 24 h of triage.  
 - Do not mark `PASS` without physical-device evidence for latency/reliability claims.  
 - Repo pointers must stay 1:1 with this SSOT; avoid duplicate competing registers.
+
+---
+
+## 6.5 Authoritative fare negotiation business policy (permanent SSOT)
+
+**Recorded:** 2026-12-13 · **Register:** B-NEG-01 · **Deploy:** local CODE_READY only (no production Edge / SQL / OTA without separate approval). Customer B2 remains **10%**; Customer release freeze unchanged.
+
+Notation: original fare = **£X** · Driver proposed = **£Y** · Customer counteroffer = **£Z**.
+
+### Rules
+
+1. **Driver → Customer offer (£Y)**
+   - Customer accepts → final = £Y; assign under existing payment safeguards.
+   - Customer rejects → applicable fare reverts to £X; Driver keeps the protected final opportunity to accept £X; Customer remains on the **declined-offer countdown**; **no premature rebroadcast**.
+   - Driver then accepts £X → final = £X; assign; no rebroadcast.
+   - Driver declines £X or the protected window expires → close negotiation; rebroadcast at £X.
+   - Customer ignores / £Y expires → revert to £X; resume dispatch only when the authoritative lifecycle permits; do not bypass any remaining protected response opportunity.
+
+2. **Customer → Driver counteroffer (£Z)**
+   - Driver accepts → final = £Z; assign.
+   - Driver rejects / ignores / counter expires → applicable fare remains £Z; rebroadcast at £Z.
+   - £Z is **binding** once validly submitted (subject to payment authorisation / financial safeguards).
+
+3. **Golden rules**
+   - Driver offer is **not** binding until the Customer accepts it.
+   - Customer counteroffer **is** binding once validly submitted.
+   - Fare rejection ≠ dispatch termination.
+   - A fare change must never independently trigger rebroadcasting while a protected negotiation response remains pending.
+   - Neither app may independently initiate rebroadcast based solely on a fare rejection or local countdown expiry.
+
+4. **Financial distinctions (must not be collapsed)**
+   - Original fare · Proposed Driver fare · Binding Customer counteroffer · Applicable dispatch fare · Accepted final fare.
+   - Do not capture an unaccepted Driver-proposed fare.
+   - Do not revert a binding Customer counteroffer to the original fare merely because a Driver rejects it.
+   - No duplicate authorisation, capture, or earnings operations.
+
+### Authoritative owners
+
+| Concern | Owner |
+|---|---|
+| Timeout / grace expiry | `expire-offers` only |
+| Customer ACCEPT / DECLINE / COUNTER | `customer-fare-decision` |
+| Driver propose £Y | `driver-fare-offer` |
+| Driver accept/decline £X or £Z | `driver-fare-final` |
+| Rematch after terminal negotiation failure | `finalize_negotiation_failure` → `auto-dispatch` (`force_rebroadcast`) |
+| Customer negotiation presentation | `trips.customer_negotiation_view` via `buildCustomerNegotiationView` (includes `declined_customer_awaiting_driver`) |
+| Rebroadcast gate while live negotiation | `rebroadcastPolicy` + `broadcast_enabled=false` / `NEGOTIATION_IN_PROGRESS` |
+
+### Lock tests
+
+- Backend: `supabase/tests/_shared/fareNegotiationBusinessPolicyLock.test.ts`, `driverSecondChanceOriginalFareLock.test.ts`
+- Customer: `src/features/booking/lib/fareNegotiationBusinessPolicyLock.test.ts`
+- SQL (deploy-gated): `supabase/migrations/20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql`
 
 ---
 

@@ -85,7 +85,7 @@ export async function stampNegotiationViewFromOfferId(
   const { data, error } = await supabase
     .from("ride_offers")
     .select(
-      "id, negotiation_status, driver_offer_fare, customer_counter_fare, customer_respond_by, driver_respond_by, negotiation_expires_at, expires_at, offer_snapshot, offer_version",
+      "id, negotiation_status, driver_offer_fare, customer_counter_fare, customer_respond_by, driver_respond_by, grace_window_expires_at, negotiation_expires_at, expires_at, offer_snapshot, offer_version",
     )
     .eq("id", args.offerId)
     .maybeSingle();
@@ -109,6 +109,8 @@ export async function stampNegotiationViewFromOfferId(
       customer_counter_fare: Number(offer.customer_counter_fare) || null,
       customer_respond_by: typeof offer.customer_respond_by === "string" ? offer.customer_respond_by : null,
       driver_respond_by: typeof offer.driver_respond_by === "string" ? offer.driver_respond_by : null,
+      grace_window_expires_at:
+        typeof offer.grace_window_expires_at === "string" ? offer.grace_window_expires_at : null,
       negotiation_expires_at:
         typeof offer.negotiation_expires_at === "string" ? offer.negotiation_expires_at : null,
       expires_at: typeof offer.expires_at === "string" ? offer.expires_at : null,

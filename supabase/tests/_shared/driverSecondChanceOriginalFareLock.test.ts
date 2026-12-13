@@ -10,17 +10,21 @@ Deno.test("second-chance phase reuses declined_customer_awaiting_driver", () => 
   assertEquals(DRIVER_SECOND_CHANCE_PHASE, "declined_customer_awaiting_driver");
 });
 
-Deno.test("Customer view hides negotiation controls during Driver second chance", () => {
+Deno.test("Customer view keeps declined-offer countdown during Driver second chance (no controls)", () => {
   const view = buildCustomerNegotiationView({
     offer: {
       id: "offer-1",
       negotiation_status: "declined_customer_awaiting_driver",
       driver_offer_fare: 650,
+      grace_window_expires_at: "2026-12-13T12:00:25.000Z",
       offer_snapshot: { countdown_seconds: 25 },
     },
     originalFarePence: 450,
   });
-  assertEquals(view, null);
+  assertEquals(view?.phase, "declined_customer_awaiting_driver");
+  assertEquals(view?.original_fare_pence, 450);
+  assertEquals(view?.remaining_options, []);
+  assertEquals(view?.negotiation_expires_at, "2026-12-13T12:00:25.000Z");
 });
 
 Deno.test("Decline, timeout, and ignore share one enterDriverSecondChance helper", async () => {

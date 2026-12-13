@@ -288,6 +288,11 @@ Deno.serve(async (req) => {
 
     if (offer.negotiation_status === "declined_customer_awaiting_driver") {
       const baseFarePence = resolveNegotiationBaseFarePence(trip);
+      const negotiationView = await stampNegotiationViewFromOfferId(supabase, {
+        tripId: trip.id,
+        offerId: offer_id,
+        originalFarePence: baseFarePence,
+      });
       return successResponse({
         success: true,
         action: "DRIVER_SECOND_CHANCE",
@@ -299,6 +304,7 @@ Deno.serve(async (req) => {
           ?? offer.negotiation_expires_at
           ?? offer.driver_respond_by,
         original_fare_pence: baseFarePence,
+        negotiation: negotiationView,
         message: "Driver has one chance to accept the original fare",
       });
     }
@@ -353,6 +359,13 @@ Deno.serve(async (req) => {
         reason: "timeout_customer",
         trip,
       });
+      const baseFarePence =
+        secondChance.original_fare_pence ?? resolveNegotiationBaseFarePence(trip);
+      const negotiationView = await stampNegotiationViewFromOfferId(supabase, {
+        tripId: trip.id,
+        offerId: offer_id,
+        originalFarePence: baseFarePence,
+      });
       return successResponse({
         success: true,
         action: "DRIVER_SECOND_CHANCE",
@@ -360,6 +373,7 @@ Deno.serve(async (req) => {
         negotiation_status: "declined_customer_awaiting_driver",
         negotiation_expires_at: secondChance.negotiation_expires_at,
         original_fare_pence: secondChance.original_fare_pence,
+        negotiation: negotiationView,
         message: "Driver has one chance to accept the original fare",
       });
     }
@@ -376,6 +390,13 @@ Deno.serve(async (req) => {
             reason: "timeout_customer",
             trip,
           });
+          const baseFarePence =
+            secondChance.original_fare_pence ?? resolveNegotiationBaseFarePence(trip);
+          const negotiationView = await stampNegotiationViewFromOfferId(supabase, {
+            tripId: trip.id,
+            offerId: offer_id,
+            originalFarePence: baseFarePence,
+          });
           return successResponse({
             success: true,
             action: "DRIVER_SECOND_CHANCE",
@@ -383,6 +404,7 @@ Deno.serve(async (req) => {
             negotiation_status: "declined_customer_awaiting_driver",
             negotiation_expires_at: secondChance.negotiation_expires_at,
             original_fare_pence: secondChance.original_fare_pence,
+            negotiation: negotiationView,
             message: "Driver has one chance to accept the original fare",
           });
         }
@@ -582,7 +604,14 @@ Deno.serve(async (req) => {
       const baseFarePence =
         secondChance.original_fare_pence ?? resolveNegotiationBaseFarePence(trip);
 
-      await clearCustomerNegotiationViewOnTrip(supabase, trip.id);
+      // Keep Customer on the declined-offer countdown (passive). Never clear the
+      // stamp to null here — that falls through to a false "Searching" card while
+      // broadcast_enabled remains false and the Driver still owns £X.
+      const negotiationView = await stampNegotiationViewFromOfferId(supabase, {
+        tripId: trip.id,
+        offerId: offer_id,
+        originalFarePence: baseFarePence,
+      });
 
       scheduleReliableEdgeNotify("customer-fare-decision-decline-audit", async () => {
         const { error: auditErr } = await supabase.rpc("log_audit_event", {
@@ -615,7 +644,7 @@ Deno.serve(async (req) => {
         negotiation_status: "declined_customer_awaiting_driver",
         negotiation_expires_at: secondChance.negotiation_expires_at,
         original_fare_pence: baseFarePence,
-        negotiation: null,
+        negotiation: negotiationView,
         message: "Driver has one chance to accept the original fare",
         request_id: requestId,
       }, durationMs, { source: "customer-fare-decision", requestId }));

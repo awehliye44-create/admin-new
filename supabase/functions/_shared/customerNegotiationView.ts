@@ -4,6 +4,12 @@
  * Deadline SSOT is negotiation_expires_at (absolute, also mirrored as expires_at).
  * countdown_seconds is the Admin configured duration from the offer snapshot,
  * not a hardcoded 20s window.
+ *
+ * Permanent business policy:
+ * - waiting_customer: Customer decides on Driver £Y
+ * - declined_customer_awaiting_driver: passive declined-offer countdown while
+ *   Driver retains the protected final opportunity to accept original £X
+ * - waiting_driver_final: Driver decides on binding Customer £Z
  */
 import {
   buildNegotiationFromPresetOptions,
@@ -12,7 +18,10 @@ import {
 } from "./presetOptionsCanonical.ts";
 import { normalizeCountdownSeconds } from "./presetNegotiationEligibility.ts";
 
-export type CustomerNegotiationPhase = "waiting_customer" | "waiting_driver_final";
+export type CustomerNegotiationPhase =
+  | "waiting_customer"
+  | "waiting_driver_final"
+  | "declined_customer_awaiting_driver";
 
 export type CustomerNegotiationView = {
   offer_id: string;
@@ -50,6 +59,7 @@ export function buildCustomerNegotiationView(args: {
     customer_counter_fare?: number | null;
     customer_respond_by?: string | null;
     driver_respond_by?: string | null;
+    grace_window_expires_at?: string | null;
     negotiation_expires_at?: string | null;
     expires_at?: string | null;
     offer_snapshot?: unknown;
@@ -62,32 +72,58 @@ export function buildCustomerNegotiationView(args: {
       ? "waiting_customer"
       : status === "waiting_driver_final"
       ? "waiting_driver_final"
+      : status === "declined_customer_awaiting_driver"
+      ? "declined_customer_awaiting_driver"
       : null;
   if (!phase) return null;
 
   const driverOffer = Math.round(Number(args.offer.driver_offer_fare ?? 0));
-  if (!Number.isFinite(driverOffer) || driverOffer <= 0) return null;
+  // Second-chance / counter phases may omit a live driver_offer_fare after
+  // decline processing; original £X remains the applicable display fare.
+  if (
+    phase === "waiting_customer" &&
+    (!Number.isFinite(driverOffer) || driverOffer <= 0)
+  ) {
+    return null;
+  }
 
   const presets = extractPresetOptionsFromOffer(args.offer);
   const { remainingOptions } = buildNegotiationFromPresetOptions(
     presets,
-    driverOffer,
+    Number.isFinite(driverOffer) && driverOffer > 0
+      ? driverOffer
+      : args.originalFarePence,
   );
+
   const expiresAt =
     phase === "waiting_driver_final"
-      ? args.offer.driver_respond_by ?? args.offer.negotiation_expires_at ?? args.offer.expires_at
-      : args.offer.customer_respond_by ?? args.offer.negotiation_expires_at ?? args.offer.expires_at;
+      ? args.offer.driver_respond_by ??
+        args.offer.negotiation_expires_at ??
+        args.offer.expires_at
+      : phase === "declined_customer_awaiting_driver"
+      ? args.offer.grace_window_expires_at ??
+        args.offer.negotiation_expires_at ??
+        args.offer.driver_respond_by ??
+        args.offer.expires_at
+      : args.offer.customer_respond_by ??
+        args.offer.negotiation_expires_at ??
+        args.offer.expires_at;
 
   return {
     offer_id: args.offer.id,
     phase,
     original_fare_pence: args.originalFarePence,
-    driver_offer_pence: driverOffer,
+    driver_offer_pence:
+      Number.isFinite(driverOffer) && driverOffer > 0
+        ? driverOffer
+        : args.originalFarePence,
     customer_counter_pence:
       Number(args.offer.customer_counter_fare) > 0
         ? Math.round(Number(args.offer.customer_counter_fare))
         : null,
-    remaining_options: remainingOptions.slice(0, 2),
+    // Passive only while Customer is the decision-maker on £Y.
+    remaining_options:
+      phase === "waiting_customer" ? remainingOptions.slice(0, 2) : [],
     expires_at: expiresAt ?? null,
     negotiation_expires_at: expiresAt ?? null,
     countdown_seconds: snapshotCountdownSeconds(args.offer.offer_snapshot),
@@ -102,10 +138,14 @@ export async function loadCustomerNegotiationView(
   const { data } = await supabase
     .from("ride_offers")
     .select(
-      "id, negotiation_status, driver_offer_fare, customer_counter_fare, customer_respond_by, driver_respond_by, negotiation_expires_at, expires_at, offer_snapshot",
+      "id, negotiation_status, driver_offer_fare, customer_counter_fare, customer_respond_by, driver_respond_by, grace_window_expires_at, negotiation_expires_at, expires_at, offer_snapshot",
     )
     .eq("trip_id", tripId)
-    .in("negotiation_status", ["waiting_customer", "waiting_driver_final"])
+    .in("negotiation_status", [
+      "waiting_customer",
+      "waiting_driver_final",
+      "declined_customer_awaiting_driver",
+    ])
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -114,13 +154,28 @@ export async function loadCustomerNegotiationView(
   return buildCustomerNegotiationView({
     offer: {
       id: offer.id,
-      negotiation_status: typeof offer.negotiation_status === "string" ? offer.negotiation_status : null,
+      negotiation_status:
+        typeof offer.negotiation_status === "string"
+          ? offer.negotiation_status
+          : null,
       driver_offer_fare: Number(offer.driver_offer_fare) || null,
       customer_counter_fare: Number(offer.customer_counter_fare) || null,
-      customer_respond_by: typeof offer.customer_respond_by === "string" ? offer.customer_respond_by : null,
-      driver_respond_by: typeof offer.driver_respond_by === "string" ? offer.driver_respond_by : null,
+      customer_respond_by:
+        typeof offer.customer_respond_by === "string"
+          ? offer.customer_respond_by
+          : null,
+      driver_respond_by:
+        typeof offer.driver_respond_by === "string"
+          ? offer.driver_respond_by
+          : null,
+      grace_window_expires_at:
+        typeof offer.grace_window_expires_at === "string"
+          ? offer.grace_window_expires_at
+          : null,
       negotiation_expires_at:
-        typeof offer.negotiation_expires_at === "string" ? offer.negotiation_expires_at : null,
+        typeof offer.negotiation_expires_at === "string"
+          ? offer.negotiation_expires_at
+          : null,
       expires_at: typeof offer.expires_at === "string" ? offer.expires_at : null,
       offer_snapshot: offer.offer_snapshot,
     },

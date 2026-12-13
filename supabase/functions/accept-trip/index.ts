@@ -151,7 +151,7 @@ serve(async (req) => {
     // Locate the live ride_offer for this driver/trip (production SOT)
     const { data: offer, error: offerError } = await supabase
       .from('ride_offers')
-      .select('id, status')
+      .select('id, status, negotiation_status')
       .eq('trip_id', trip_id)
       .eq('driver_id', driver_id)
       .in('status', ['pending', 'countered', 'accepted'])
@@ -169,6 +169,33 @@ serve(async (req) => {
         userAgent,
       });
       return errorResponse('Offer not found', 404, { message: 'This ride offer is no longer available' });
+    }
+
+    // Permanent: never accept an unaccepted Driver £Y / mid-negotiation offer via
+    // this legacy path. Negotiation accepts must go through driver-fare-final /
+    // customer-fare-decision ownership.
+    const liveNegotiationStatus =
+      typeof (offer as { negotiation_status?: unknown }).negotiation_status === 'string'
+        ? String((offer as { negotiation_status?: string }).negotiation_status)
+        : null;
+    if (
+      liveNegotiationStatus === 'waiting_customer' ||
+      liveNegotiationStatus === 'declined_customer_awaiting_driver' ||
+      liveNegotiationStatus === 'waiting_driver_final' ||
+      liveNegotiationStatus === 'waiting_driver'
+    ) {
+      console.log(
+        `[accept-trip] BLOCKED_NEGOTIATION_USE_FARE_FINAL trip=${trip_id} status=${liveNegotiationStatus}`,
+      );
+      return errorResponse(
+        'NEGOTIATION_HELD',
+        409,
+        {
+          message: 'This offer is in fare negotiation. Use the negotiation decision path.',
+          code: 'BLOCKED_NEGOTIATION_USE_FARE_FINAL',
+          negotiation_status: liveNegotiationStatus,
+        },
+      );
     }
 
     // Delegate to the production RPC — handles stacked-rides, atomic claim,

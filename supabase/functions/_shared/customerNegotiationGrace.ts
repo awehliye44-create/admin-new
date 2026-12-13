@@ -9,6 +9,7 @@ import {
   CUSTOMER_DECLINED_OFFER_TITLE,
   customerDeclinedSecondChanceBody,
 } from "./negotiationPushCopy.ts";
+import { stampNegotiationViewFromOfferId } from "./stampCustomerNegotiationView.ts";
 
 /**
  * Existing negotiation phase reused as Driver second chance at original £X.
@@ -143,6 +144,20 @@ export async function enterDriverSecondChanceAtOriginalFare(
   const originalFarePence = tripRow
     ? resolveNegotiationBaseFarePence(tripRow as never)
     : null;
+
+  // Project declined-offer countdown to Customer (Realtime + restore). Never leave
+  // customer_negotiation_view null during the Driver's protected £X window.
+  if (originalFarePence != null && originalFarePence > 0) {
+    try {
+      await stampNegotiationViewFromOfferId(supabase, {
+        tripId: params.trip_id,
+        offerId: params.offer_id,
+        originalFarePence,
+      });
+    } catch (stampErr) {
+      console.warn("[customerNegotiationGrace] second_chance stamp failed:", stampErr);
+    }
+  }
 
   if (params.notify !== false && !grace.already) {
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
