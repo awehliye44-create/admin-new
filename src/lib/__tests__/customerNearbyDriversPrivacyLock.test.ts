@@ -26,6 +26,7 @@ describe('customerNearbyDriversPrivacyLock', () => {
 
   it('binds Finding to owned trip pickup and treats Home coords as a snapped hint', () => {
     expect(sql).toContain("v_context = 'finding'");
+    expect(sql).toContain('IF p_trip_id IS NULL OR v_uid IS NULL THEN');
     expect(sql).toContain('t.pickup_latitude');
     expect(sql).toContain('c.user_id = v_uid');
     expect(sql).toContain('passenger_map_snap_degrees');
@@ -37,6 +38,9 @@ describe('customerNearbyDriversPrivacyLock', () => {
     expect(sql).toContain('v_hits60 >= 16');
     expect(sql).toContain('NEARBY_FLEET_RATE_LIMITED');
     expect(sql).toContain('UNLOGGED TABLE');
+    expect(sql).toContain('ON CONFLICT (user_id) DO NOTHING');
+    expect(sql).toContain("FUNCTION public.passenger_map_nearby_rate_allow(p_user_id uuid)");
+    expect(sql).toMatch(/passenger_map_nearby_rate_allow[\s\S]*SECURITY DEFINER/);
     expect(sql).not.toMatch(/FROM public\.dispatch_trip_offers/);
   });
 
