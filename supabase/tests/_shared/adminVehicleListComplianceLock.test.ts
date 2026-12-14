@@ -5,6 +5,10 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 const MIG = new URL(
+  "../../migrations/20261214083026_dbf63120-9656-467d-9a14-c187780c7423.sql",
+  import.meta.url,
+);
+const LIST_MIG = new URL(
   "../../migrations/20270305130000_admin_vehicle_list_doc_compliance_history.sql",
   import.meta.url,
 );
@@ -37,13 +41,15 @@ Deno.test("compliance summaries authorize via page RBAC and fail closed for anon
   assertEquals(/GRANT EXECUTE[^;]*TO anon/i.test(sql), false);
 });
 
-Deno.test("compliance uses SA rules ∩ vehicle slugs and only that vehicle_id", async () => {
+Deno.test("compliance uses the full SA checklist with separate driver and vehicle scopes", async () => {
   const sql = await Deno.readTextFile(MIG);
   const body = fnBody(sql, "admin_vehicle_document_compliance_summaries");
-  assert(body.includes("vehicle_change_document_slugs()"));
+  assertEquals(body.includes("vehicle_change_document_slugs()"), false);
   assert(body.includes("get_driver_document_eligibility_internal"));
-  assert(body.includes("jsonb_array_elements_text"));
+  assert(body.includes("WITH ORDINALITY AS req(slug, ord)"));
+  assert(body.includes("public.is_vehicle_scoped_document_slug(v_slug)"));
   assert(body.includes("d.vehicle_id = v_vehicle.id"));
+  assert(body.includes("d.vehicle_id IS NULL"));
   assertEquals(/d\.vehicle_id\s+IS\s+NOT\s+DISTINCT\s+FROM/i.test(body), false);
   assert(body.includes("'action_needed'"));
   assert(body.includes("'pending_review'"));
@@ -51,7 +57,7 @@ Deno.test("compliance uses SA rules ∩ vehicle slugs and only that vehicle_id",
 });
 
 Deno.test("change-request list is page-gated; Vehicles page avoids direct table reads", async () => {
-  const sql = await Deno.readTextFile(MIG);
+  const sql = await Deno.readTextFile(LIST_MIG);
   const list = fnBody(sql, "admin_list_vehicle_change_requests");
   assert(list.includes("staff_has_any_page_access"));
   assert(list.includes("vehicle_change_requests"));
