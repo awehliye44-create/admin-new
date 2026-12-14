@@ -1,0 +1,106 @@
+{
+  "as_of_utc": "2026-12-14T20:03:00Z",
+  "mode": "read_only_attestation",
+  "rows": [
+    {
+      "slug": "scheduled-dispatch",
+      "live_version": 692,
+      "live_updated_at_utc": "2026-12-13T22:03:49.477000+00:00",
+      "ezbr_sha256": "f89ed0a05c57417e649c1d23a851d7c709613bff5b9a5ab35dd86abac462f82b",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "auto-dispatch",
+      "live_version": 791,
+      "live_updated_at_utc": "2026-12-11T21:37:42.433000+00:00",
+      "ezbr_sha256": "c6142c7502a6102416a9a69f78bbbb972b9835b5905de212cca59f5ae5ed7277",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "expire-offers",
+      "live_version": 697,
+      "live_updated_at_utc": "2026-12-13T10:54:22.650000+00:00",
+      "ezbr_sha256": "7530d93bb17c4a53cd164484229e319a36f6cefd11d65f692acd6194a49bc4ef",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "restore-active-trip",
+      "live_version": 214,
+      "live_updated_at_utc": "2026-12-13T10:54:33.357000+00:00",
+      "ezbr_sha256": "7974d6569e0caf79d8f7a8aeb498e67d4d022c0df4b26b39a886cef8b2a6b898",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "finalize-trip-and-capture",
+      "live_version": 594,
+      "live_updated_at_utc": "2026-12-13T08:39:11.328000+00:00",
+      "ezbr_sha256": "6a53d2aae7f2629154c89b462a5293b1522c136a79db475bd24ee4bfce3caa4c",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "stop-workflow",
+      "live_version": 736,
+      "live_updated_at_utc": "2026-12-11T10:16:40.070000+00:00",
+      "ezbr_sha256": "60f2a7e0fdd6f210cf2f9437709fa3b8886405e420a6418a1f03f70bccac384b",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "admin-delete-account",
+      "live_version": 335,
+      "live_updated_at_utc": "2026-12-13T09:39:43.237000+00:00",
+      "ezbr_sha256": "cb79b14400babeb2bacf54d66bf4dd580b1b4b717b5cc9789a765f8806c1016e",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "send-driver-notification",
+      "live_version": 635,
+      "live_updated_at_utc": "2026-12-13T12:14:35.467000+00:00",
+      "ezbr_sha256": "8abb9a3480b710c690b694a5df937e2e32f1ebe992e2a14f6a562f9e0eeb9d43",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "create-trip-after-payment",
+      "live_version": 567,
+      "live_updated_at_utc": "2026-12-13T15:39:40.746000+00:00",
+      "ezbr_sha256": "69e0744116a78c3ece46f513f452b7d59913ae720e2775933ccca0a46acd4201",
+      "publish_log_deployed_present": true,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    },
+    {
+      "slug": "send-customer-notification",
+      "live_version": 525,
+      "live_updated_at_utc": "2026-12-13T08:39:11.328000+00:00",
+      "ezbr_sha256": "c60972a29475b6da57ea35c3d4cb5096f9b4495f9914e759917101a6d09b7a64",
+      "publish_log_deployed_present": false,
+      "attestation_kind": "management_api_live_probe_2026-12-14",
+      "source": "supabase Management API functions list + prior CRP versions",
+      "note": "NOT a redeploy. Historical git_sha for this version may be unknown; do not invent."
+    }
+  ]
+}
