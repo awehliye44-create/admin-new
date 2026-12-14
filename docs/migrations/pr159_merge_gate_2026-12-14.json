@@ -1,0 +1,16 @@
+{
+  "as_of_utc": "2026-12-14T20:10:06.435666+00:00",
+  "pr": 159,
+  "diff_docs_only": true,
+  "supabase_migrations_dir_untouched": true,
+  "exact_recovered_under_docs_migrations_recovered": true,
+  "alternate_never_classified_exact": true,
+  "alternate_prod_verify_summary": {
+    "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT": 9
+  },
+  "unrecovered_all_historical_unavailable": true,
+  "unrecovered_none_block_readiness_alone": true,
+  "no_sql_executed": true,
+  "no_history_repair": true,
+  "no_edge_redeploy": true
+}

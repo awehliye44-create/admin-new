@@ -1,0 +1,190 @@
+{
+  "as_of_utc": "2026-12-14T20:10:06.435391+00:00",
+  "mode": "bounded_investigation_no_fabricate",
+  "schema_migrations_rows": [
+    {
+      "name": "hotfix_digital_payment_gate_enum_cast",
+      "version": "20261106194500"
+    },
+    {
+      "name": "bug59_no_show_eligibility_helper",
+      "version": "20261120215141"
+    },
+    {
+      "name": "dbf63120-9656-467d-9a14-c187780c7423",
+      "version": "20261214083026"
+    }
+  ],
+  "schema_migrations_columns": [
+    "version",
+    "statements",
+    "name",
+    "created_by",
+    "idempotency_key",
+    "rollback"
+  ],
+  "targets": {
+    "20261106194500": {
+      "name": "hotfix_digital_payment_gate_enum_cast",
+      "artifact_search": {
+        "path_hits": [
+          "docs/RELEASE_RECONCILIATION_2026-11-12_SCHEDULED_MARKETPLACE.md",
+          "docs/SCHEDULED_FINANCE_PHASE1_DEPLOY_ROLLBACK.md",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.json",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.md",
+          "supabase/functions/finalize-paid-booking-session/index.test.ts",
+          "supabase/migrations/20260716144925_7bde07a2-33a0-490f-bc87-6eb628d90b3f.sql",
+          "supabase/migrations/20261114125925_1f0e4b3c-6453-495b-9d12-f81c8f62205b.sql",
+          "supabase/migrations/20261120214810_bug59_no_show_eligibility_ssot.sql",
+          "supabase/migrations/20261230120000_mk261105002_payment_booking_hardening.sql",
+          "supabase/migrations/20270301220000_bug100_driver_snapshot_waiting_ssot_restore.sql",
+          "supabase/migrations/20270308140000_security_advisor_search_path_trigger_execute_lock.sql",
+          "supabase/migrations/_draft_review_only/20261216210000_restore_mk260923017_completed.sql",
+          "supabase/migrations/rollback/rollback_20270201120200_drop_payment_first_OPTIONAL.sql",
+          "supabase/tests/_shared/bug100DriverSnapshotWaitingSsotLock.test.ts",
+          "supabase/tests/_shared/bug59NoShowEligibilitySsotLock.test.ts",
+          "supabase/tests/complete_trip_atomic_v1_110_local.sh",
+          "supabase/tests/trips_update_trigger_fn_body_sync_110_local.sql"
+        ],
+        "git_grep_name": [],
+        "git_grep_ver": []
+      },
+      "domain_probe_enums": [],
+      "domain_probe_functions": [
+        {
+          "args": "p_trip_id uuid",
+          "proname": "assert_payment_gate"
+        },
+        {
+          "args": "p_trip_id uuid",
+          "proname": "assert_trip_completion_customer_payment_gate"
+        },
+        {
+          "args": "",
+          "proname": "enforce_digital_payment_gate"
+        },
+        {
+          "args": "p_dry_run boolean",
+          "proname": "normalise_payment_gate_blocked_terminal_rows"
+        },
+        {
+          "args": "",
+          "proname": "payment_gate_historical_audit"
+        }
+      ],
+      "assessment": {
+        "artifact": "UNAVAILABLE",
+        "prod_payment_gate_surface": "PRESENT",
+        "functional_risk": "NO_MISSING_SURFACE_IN_PROBE_BUT_NO_ORIGINAL_SQL",
+        "classification": "HISTORICAL_ARTIFACT_UNAVAILABLE",
+        "blocks_readiness": false,
+        "note": "Original SQL not found in git/docs. Enum/function probe records current surface only \u2014 not byte-level recovery."
+      }
+    },
+    "20261120215141": {
+      "name": "bug59_no_show_eligibility_helper",
+      "artifact_search": {
+        "path_hits": [
+          "docs/SCHEDULED_FINANCE_PHASE1_DEPLOY_ROLLBACK.md",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.json",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.md",
+          "supabase/functions/finalize-paid-booking-session/index.test.ts",
+          "supabase/migrations/20260716144925_7bde07a2-33a0-490f-bc87-6eb628d90b3f.sql",
+          "supabase/migrations/20261114125925_1f0e4b3c-6453-495b-9d12-f81c8f62205b.sql",
+          "supabase/migrations/20261120214810_bug59_no_show_eligibility_ssot.sql",
+          "supabase/migrations/20261230120000_mk261105002_payment_booking_hardening.sql",
+          "supabase/migrations/20270301220000_bug100_driver_snapshot_waiting_ssot_restore.sql",
+          "supabase/migrations/20270308140000_security_advisor_search_path_trigger_execute_lock.sql",
+          "supabase/migrations/_draft_review_only/20261216210000_restore_mk260923017_completed.sql",
+          "supabase/migrations/rollback/rollback_20270201120200_drop_payment_first_OPTIONAL.sql",
+          "supabase/tests/_shared/bug100DriverSnapshotWaitingSsotLock.test.ts",
+          "supabase/tests/_shared/bug59NoShowEligibilitySsotLock.test.ts",
+          "supabase/tests/complete_trip_atomic_v1_110_local.sh",
+          "supabase/tests/trips_update_trigger_fn_body_sync_110_local.sql"
+        ],
+        "git_grep_name": [],
+        "git_grep_ver": []
+      },
+      "domain_probe_no_show_functions": [
+        {
+          "args": "p_arrived_at timestamp with time zone, p_scheduled_at timestamp with time zone, p_is_scheduled boolean, p_counted_seconds integer, p_no_show_wait_seconds integer, p_no_show_apply_after_arrival boolean, p_now timestamp with time zone",
+          "proname": "resolve_pickup_no_show_eligibility",
+          "result": "TABLE(can_mark boolean, remaining_seconds integer, eligible_from_at timestamp with time zone, eligible_at timestamp with time zone)"
+        }
+      ],
+      "related_files": [
+        "supabase/migrations/20261120214810_bug59_no_show_eligibility_ssot.sql",
+        "supabase/tests/_shared/bug59NoShowEligibilitySsotLock.test.ts",
+        "supabase/migrations/20261120214810_bug59_no_show_eligibility_ssot.sql"
+      ],
+      "assessment": {
+        "artifact": "UNAVAILABLE",
+        "no_show_functions_present": 1,
+        "eligibility_named_helper_present": true,
+        "related_files_count": 3,
+        "classification": "HISTORICAL_ARTIFACT_UNAVAILABLE",
+        "functional_risk": "HELPER_SURFACE_PRESENT_NO_ORIGINAL_SQL",
+        "blocks_readiness": false,
+        "note": "No original migration file. Current no_show* RPCs listed; eligibility helper name match=True"
+      }
+    },
+    "20261214083026": {
+      "name": "dbf63120-9656-467d-9a14-c187780c7423",
+      "artifact_search": {
+        "path_hits": [
+          "docs/SCHEDULED_FINANCE_PHASE1_DEPLOY_ROLLBACK.md",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.json",
+          "docs/migrations/reconciliation_remote_only_2026-12-14.md",
+          "supabase/functions/finalize-paid-booking-session/index.test.ts",
+          "supabase/migrations/20260716144925_7bde07a2-33a0-490f-bc87-6eb628d90b3f.sql",
+          "supabase/migrations/20261114125925_1f0e4b3c-6453-495b-9d12-f81c8f62205b.sql",
+          "supabase/migrations/20261120214810_bug59_no_show_eligibility_ssot.sql",
+          "supabase/migrations/20261230120000_mk261105002_payment_booking_hardening.sql",
+          "supabase/migrations/20270301220000_bug100_driver_snapshot_waiting_ssot_restore.sql",
+          "supabase/migrations/20270308140000_security_advisor_search_path_trigger_execute_lock.sql",
+          "supabase/migrations/_draft_review_only/20261216210000_restore_mk260923017_completed.sql",
+          "supabase/migrations/rollback/rollback_20270201120200_drop_payment_first_OPTIONAL.sql",
+          "supabase/tests/_shared/bug100DriverSnapshotWaitingSsotLock.test.ts",
+          "supabase/tests/_shared/bug59NoShowEligibilitySsotLock.test.ts",
+          "supabase/tests/complete_trip_atomic_v1_110_local.sh",
+          "supabase/tests/trips_update_trigger_fn_body_sync_110_local.sql"
+        ],
+        "git_grep_name": [],
+        "git_grep_ver": []
+      },
+      "studio_row": [
+        {
+          "name": "dbf63120-9656-467d-9a14-c187780c7423",
+          "statements": [
+            "CREATE OR REPLACE FUNCTION public.admin_vehicle_document_compliance_summaries(\n  p_vehicle_ids uuid[] DEFAULT NULL\n)\nRETURNS jsonb\nLANGUAGE plpgsql\nSTABLE\nSECURITY DEFINER\nSET search_path TO 'public'\nAS $$\nDECLARE\n  v_uid uuid := auth.uid();\n  v_out jsonb := '[]'::jsonb;\n  v_vehicle public.vehicles%ROWTYPE;\n  v_elig jsonb;\n  v_required text[];\n  v_slug text;\n  v_status text;\n  v_expiry date;\n  v_missing integer;\n  v_pending integer;\n  v_rejected integer;\n  v_expired integer;\n  v_approved integer;\n  v_total integer;\n  v_ids uuid[];\n  v_found boolean;\nBEGIN\n  IF v_uid IS NULL OR NOT (\n       public.has_role(v_uid, 'admin'::app_role)\n       OR public.staff_has_any_page_access(ARRAY['vehicles', 'drivers', 'documents'])\n     )\n  THEN\n    RAISE EXCEPTION 'not authorized' USING ERRCODE = '42501';\n  END IF;\n\n  IF p_vehicle_ids IS NULL OR cardinality(p_vehicle_ids) = 0 THEN\n    SELECT coalesce(array_agg(v.id ORDER BY v.created_at DESC), ARRAY[]::uuid[])\n      INTO v_ids\n      FROM (\n        SELECT id, created_at FROM public.vehicles ORDER BY created_at DESC LIMIT 500\n      ) v;\n  ELSE\n    v_ids := p_vehicle_ids;\n  END IF;\n\n  FOR v_vehicle IN\n    SELECT * FROM public.vehicles v WHERE v.id = ANY (v_ids)\n  LOOP\n    v_missing := 0;\n    v_pending := 0;\n    v_rejected := 0;\n    v_expired := 0;\n    v_approved := 0;\n    v_required := ARRAY[]::text[];\n\n    IF v_vehicle.driver_id IS NULL THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', false,\n        'summary', 'n_a',\n        'label', 'No driver',\n        'required_count', 0,\n        'missing', 0,\n        'pending', 0,\n        'rejected', 0,\n        'expired', 0,\n        'approved', 0\n      ));\n      CONTINUE;\n    END IF;\n\n    v_elig := public.get_driver_document_eligibility_internal(v_vehicle.driver_id);\n    IF v_elig IS NULL\n       OR v_elig->>'code' IN (\n         'DRIVER_SERVICE_AREA_NOT_ASSIGNED',\n         'SERVICE_AREA_DOCUMENT_RULES_NOT_CONFIGURED'\n       )\n    THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', false,\n        'summary', 'rules_unavailable',\n        'label', 'Rules unavailable',\n        'required_count', 0,\n        'missing', 0,\n        'pending', 0,\n        'rejected', 0,\n        'expired', 0,\n        'approved', 0\n      ));\n      CONTINUE;\n    END IF;\n\n    -- Presentation-only summary: the same complete mandatory service-area\n    -- checklist used by Driver Details, not just vehicle-scoped documents.\n    SELECT coalesce(array_agg(req.slug ORDER BY req.ord), ARRAY[]::text[])\n      INTO v_required\n      FROM jsonb_array_elements_text(\n        COALESCE(v_elig->'required_documents', '[]'::jsonb)\n      ) WITH ORDINALITY AS req(slug, ord);\n\n    v_total := coalesce(cardinality(v_required), 0);\n\n    FOREACH v_slug IN ARRAY coalesce(v_required, ARRAY[]::text[])\n    LOOP\n      v_status := NULL;\n      v_expiry := NULL;\n      v_found := false;\n\n      SELECT d.status, d.expiry_date\n        INTO v_status, v_expiry\n        FROM public.documents d\n       WHERE d.driver_id = v_vehicle.driver_id\n         AND d.document_type = v_slug\n         AND coalesce(d.is_current, true) = true\n         AND (\n           (\n             public.is_vehicle_scoped_document_slug(v_slug)\n             AND d.vehicle_id = v_vehicle.id\n           )\n           OR (\n             NOT public.is_vehicle_scoped_document_slug(v_slug)\n             AND d.vehicle_id IS NULL\n           )\n         )\n       ORDER BY d.updated_at DESC NULLS LAST, d.created_at DESC\n       LIMIT 1;\n\n      v_found := FOUND;\n\n      IF NOT v_found OR v_status IS NULL THEN\n        v_missing := v_missing + 1;\n      ELSIF lower(v_status) IN (\n        'rejected', 'declined', 'resubmission_required',\n        'resubmit_required', 'requires_resubmission'\n      ) THEN\n        v_rejected := v_rejected + 1;\n      ELSIF lower(v_status) = 'expired'\n            OR (v_expiry IS NOT NULL AND v_expiry < CURRENT_DATE) THEN\n        v_expired := v_expired + 1;\n      ELSIF lower(v_status) IN ('pending', 'uploaded', 'submitted', 'under_review') THEN\n        v_pending := v_pending + 1;\n      ELSIF lower(v_status) = 'approved' THEN\n        v_approved := v_approved + 1;\n      ELSE\n        v_missing := v_missing + 1;\n      END IF;\n    END LOOP;\n\n    IF v_total = 0 THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'none_required',\n        'label', 'No required documents',\n        'required_count', 0,\n        'missing', 0,\n        'pending', 0,\n        'rejected', 0,\n        'expired', 0,\n        'approved', 0\n      ));\n    ELSIF v_rejected > 0 THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'action_needed',\n        'label', format('Action needed (%s rejected)', v_rejected),\n        'required_count', v_total,\n        'missing', v_missing,\n        'pending', v_pending,\n        'rejected', v_rejected,\n        'expired', v_expired,\n        'approved', v_approved\n      ));\n    ELSIF v_expired > 0 THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'expired',\n        'label', format('Expired (%s)', v_expired),\n        'required_count', v_total,\n        'missing', v_missing,\n        'pending', v_pending,\n        'rejected', v_rejected,\n        'expired', v_expired,\n        'approved', v_approved\n      ));\n    ELSIF v_missing > 0 THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'missing',\n        'label', format('Missing (%s)', v_missing),\n        'required_count', v_total,\n        'missing', v_missing,\n        'pending', v_pending,\n        'rejected', v_rejected,\n        'expired', v_expired,\n        'approved', v_approved\n      ));\n    ELSIF v_pending > 0 THEN\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'pending_review',\n        'label', format('Pending review (%s)', v_pending),\n        'required_count', v_total,\n        'missing', v_missing,\n        'pending', v_pending,\n        'rejected', v_rejected,\n        'expired', v_expired,\n        'approved', v_approved\n      ));\n    ELSE\n      v_out := v_out || jsonb_build_array(jsonb_build_object(\n        'vehicle_id', v_vehicle.id,\n        'rules_available', true,\n        'summary', 'complete',\n        'label', format('Complete (%s/%s)', v_approved, v_total),\n        'required_count', v_total,\n        'missing', 0,\n        'pending', 0,\n        'rejected', 0,\n        'expired', 0,\n        'approved', v_approved\n      ));\n    END IF;\n  END LOOP;\n\n  RETURN jsonb_build_object('ok', true, 'summaries', v_out);\nEND;\n$$;\n\nREVOKE ALL ON FUNCTION public.admin_vehicle_document_compliance_summaries(uuid[]) FROM PUBLIC, anon;\nGRANT EXECUTE ON FUNCTION public.admin_vehicle_document_compliance_summaries(uuid[]) TO authenticated, service_role;"
+          ],
+          "version": "20261214083026"
+        }
+      ],
+      "same_day_versions": [
+        {
+          "name": "dbf63120-9656-467d-9a14-c187780c7423",
+          "version": "20261214083026"
+        },
+        {
+          "name": "driver_vehicle_change_request_flow",
+          "version": "20261214120000"
+        }
+      ],
+      "assessment": {
+        "artifact": "UNAVAILABLE_STUDIO_UUID",
+        "classification": "HISTORICAL_ARTIFACT_UNAVAILABLE",
+        "statements_recovered_from_schema_migrations": true,
+        "statement_effect": "CREATE OR REPLACE FUNCTION public.admin_vehicle_document_compliance_summaries(p_vehicle_ids uuid[])",
+        "prod_function_present": true,
+        "prod_signature": "p_vehicle_ids uuid[] \u2192 jsonb SECURITY DEFINER",
+        "behaviour_markers_in_prod_def": true,
+        "local_twin_migration": "supabase/migrations/20270305130000_admin_vehicle_list_doc_compliance_history.sql",
+        "functional_risk": "NO_OPEN_FUNCTIONAL_GAP_IN_PROBE",
+        "blocks_readiness": false,
+        "financial_risk": false,
+        "note": "Studio UUID has no recoverable git file; statements column shows vehicle compliance summary RPC. Live function matches signature + key markers. Still HISTORICAL_ARTIFACT_UNAVAILABLE for original file provenance \u2014 does not block readiness alone."
+      }
+    }
+  }
+}
