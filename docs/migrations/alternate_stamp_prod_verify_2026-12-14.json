@@ -1,0 +1,678 @@
+{
+  "as_of_utc": "2026-12-14T20:10:06.434888+00:00",
+  "rule": "Alternate stamp candidates are NEVER classified as exact originals without byte-level provenance",
+  "results": [
+    {
+      "remote_version": "20261118140538",
+      "remote_name": "driver_wallet_bonus_payout_eligible",
+      "candidate_path": "supabase/migrations/20270226170000_driver_wallet_bonus_payout_eligible.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "driver_wallet_eligibility_balances": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_driver_id uuid",
+              "owner": "postgres",
+              "proname": "driver_wallet_eligibility_balances",
+              "provolatile": "s",
+              "result": "TABLE(live_balance_pence bigint, available_balance_pence bigint, pending_balance_pence bigint, withdrawal_in_progress_pence bigint, outstanding_debt_pence bigint, eligible_earnings_pence bigint)",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "payout_ledger_type_is_payout_eligible": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "anon:EXECUTE",
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_type text",
+              "owner": "postgres",
+              "proname": "payout_ledger_type_is_payout_eligible",
+              "provolatile": "i",
+              "result": "boolean",
+              "security_definer": false
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 0,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "TRIP_EARNING_NET",
+          "DRIVER_COMPENSATION_CREDIT",
+          "DRIVER_TIP_CREDIT",
+          "TIP_CREDIT",
+          "CASH_COMMISSION_DEBT",
+          "DEBT_RECOVERY",
+          "PLATFORM_COLLECTED",
+          "PLATFORM_COMMISSION"
+        ],
+        "primary_fn": "driver_wallet_eligibility_balances",
+        "literals_found_in_prod_def": [
+          "TRIP_EARNING_NET",
+          "DRIVER_TIP_CREDIT",
+          "TIP_CREDIT",
+          "CASH_COMMISSION_DEBT",
+          "DEBT_RECOVERY",
+          "PLATFORM_COLLECTED",
+          "PLATFORM_COMMISSION"
+        ],
+        "literals_missing_from_prod_def": [
+          "DRIVER_COMPENSATION_CREDIT"
+        ]
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261119133747",
+      "remote_name": "accept_ride_offer_lock_timeout_retry",
+      "candidate_path": "supabase/migrations/20270227130000_accept_ride_offer_lock_timeout_retry.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "accept_ride_offer": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_offer_id uuid, p_driver_id uuid, p_allow_customer_counter boolean",
+              "owner": "postgres",
+              "proname": "accept_ride_offer",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 1,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "lock_timeout"
+        ],
+        "primary_fn": "accept_ride_offer",
+        "literals_found_in_prod_def": [
+          "lock_timeout"
+        ],
+        "literals_missing_from_prod_def": []
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261119162048",
+      "remote_name": "driver_trip_bonus_financial_integrity",
+      "candidate_path": "supabase/migrations/20261119161411_driver_trip_bonus_financial_integrity.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "ack_driver_trip_bonus_credit_notice": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign_id uuid",
+              "owner": "postgres",
+              "proname": "ack_driver_trip_bonus_credit_notice",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "admin_driver_trip_bonus_campaign_finance_summary": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign_id uuid",
+              "owner": "postgres",
+              "proname": "admin_driver_trip_bonus_campaign_finance_summary",
+              "provolatile": "v",
+              "result": "TABLE(campaign_id uuid, title text, trip_target integer, bonus_amount_pence integer, participants integer, in_progress integer, qualified_credit_pending integer, credited integer, recovery_required integer, expected_liability_pence bigint, credited_total_pence bigint)",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "admin_list_driver_trip_bonus_progress": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign_id uuid",
+              "owner": "postgres",
+              "proname": "admin_list_driver_trip_bonus_progress",
+              "provolatile": "v",
+              "result": "TABLE(campaign_id uuid, driver_id uuid, completed_count integer, entitled_trip_target integer, entitled_bonus_amount_pence integer, credited_at timestamp with time zone, ledger_entry_id uuid, participant_status text)",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "admin_save_driver_trip_bonus_campaign": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign jsonb, p_service_area_ids uuid[]",
+              "owner": "postgres",
+              "proname": "admin_save_driver_trip_bonus_campaign",
+              "provolatile": "v",
+              "result": "uuid",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "auto_reenqueue_dead_driver_trip_bonus_progress_outbox": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_limit integer",
+              "owner": "postgres",
+              "proname": "auto_reenqueue_dead_driver_trip_bonus_progress_outbox",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "claim_or_reconcile_driver_trip_bonus_credit": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign_id uuid, p_driver_id uuid, p_related_trip_id uuid",
+              "owner": "postgres",
+              "proname": "claim_or_reconcile_driver_trip_bonus_credit",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "drain_driver_trip_bonus_progress_outbox": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_limit integer",
+              "owner": "postgres",
+              "proname": "drain_driver_trip_bonus_progress_outbox",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "process_driver_trip_bonus_progress_outbox_trip": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_trip_id uuid",
+              "owner": "postgres",
+              "proname": "process_driver_trip_bonus_progress_outbox_trip",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "reconcile_driver_trip_bonus_qualified_credits": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_limit integer",
+              "owner": "postgres",
+              "proname": "reconcile_driver_trip_bonus_qualified_credits",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "record_driver_trip_bonus_progress": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_driver_id uuid, p_trip_id uuid, p_service_area_id uuid, p_region_id uuid, p_completed_at timestamp with time zone",
+              "owner": "postgres",
+              "proname": "record_driver_trip_bonus_progress",
+              "provolatile": "v",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "snapshot_driver_trip_bonus_entitlement": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_campaign_id uuid, p_driver_id uuid",
+              "owner": "postgres",
+              "proname": "snapshot_driver_trip_bonus_entitlement",
+              "provolatile": "v",
+              "result": "void",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "sweep_driver_trip_bonus_progress_outbox": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "",
+              "owner": "postgres",
+              "proname": "sweep_driver_trip_bonus_progress_outbox",
+              "provolatile": "v",
+              "result": "void",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 12,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "campaign_id",
+          "driver_trip_bonus_campaign",
+          "missing_ids",
+          "progress_missing",
+          "credited",
+          "already_credited",
+          "ledger_entry_id",
+          "invalid_entitlement"
+        ],
+        "primary_fn": "ack_driver_trip_bonus_credit_notice",
+        "literals_found_in_prod_def": [
+          "campaign_id",
+          "driver_trip_bonus_campaign",
+          "credited"
+        ],
+        "literals_missing_from_prod_def": [
+          "missing_ids",
+          "progress_missing",
+          "already_credited",
+          "ledger_entry_id",
+          "invalid_entitlement"
+        ]
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261119180242",
+      "remote_name": "bug48_stop_workflow_edge_failure_ops_detect",
+      "candidate_path": "supabase/migrations/20261119180000_bug48_stop_workflow_edge_failure_ops_detect.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "ops_detect_edge_function_failures": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "",
+              "owner": "postgres",
+              "proname": "ops_detect_edge_function_failures",
+              "provolatile": "v",
+              "result": "integer",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 0,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "critical",
+          "function_name",
+          "fail_count"
+        ],
+        "primary_fn": "ops_detect_edge_function_failures",
+        "literals_found_in_prod_def": [
+          "critical",
+          "function_name",
+          "fail_count"
+        ],
+        "literals_missing_from_prod_def": []
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261119214755",
+      "remote_name": "sql_wave_towards_destination_filter",
+      "candidate_path": "supabase/migrations/20261119214719_sql_wave_towards_destination_filter.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "towards_destination_sql_wave_allows_driver": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_driver_id uuid, p_dropoff_lat double precision, p_dropoff_lng double precision, p_now timestamp with time zone",
+              "owner": "postgres",
+              "proname": "towards_destination_sql_wave_allows_driver",
+              "provolatile": "s",
+              "result": "boolean",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 1,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "exceeds_fleet_max_pickup_distance",
+          "towards_destination_mismatch"
+        ],
+        "primary_fn": "towards_destination_sql_wave_allows_driver",
+        "literals_found_in_prod_def": [],
+        "literals_missing_from_prod_def": [
+          "exceeds_fleet_max_pickup_distance",
+          "towards_destination_mismatch"
+        ]
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT",
+      "manual_followup": "Function towards_destination_sql_wave_allows_driver present with expected 4-arg identity in prod."
+    },
+    {
+      "remote_version": "20261120182937",
+      "remote_name": "booking_ownership_role_isolation",
+      "candidate_path": "supabase/migrations/20270227180000_booking_ownership_role_isolation.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "customer_get_my_trip": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_trip_id uuid",
+              "owner": "postgres",
+              "proname": "customer_get_my_trip",
+              "provolatile": "s",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "customer_list_my_trips": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "p_limit integer",
+              "owner": "postgres",
+              "proname": "customer_list_my_trips",
+              "provolatile": "s",
+              "result": "jsonb",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        },
+        "onecab_jwt_access_role": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "",
+              "owner": "postgres",
+              "proname": "onecab_jwt_access_role",
+              "provolatile": "s",
+              "result": "text",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 3,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "app_metadata",
+          "onecab_access",
+          "customer",
+          "searching",
+          "accepted",
+          "driver_assigned",
+          "scheduled"
+        ],
+        "primary_fn": "customer_get_my_trip",
+        "literals_found_in_prod_def": [
+          "customer",
+          "scheduled"
+        ],
+        "literals_missing_from_prod_def": [
+          "app_metadata",
+          "onecab_access",
+          "searching",
+          "accepted",
+          "driver_assigned"
+        ]
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261120184546",
+      "remote_name": "booking_session_role_isolation",
+      "candidate_path": "supabase/migrations/20270227190000_booking_session_role_isolation.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {
+        "onecab_jwt_access_role": {
+          "present": true,
+          "overloads": 1,
+          "details": [
+            {
+              "acl": [
+                "authenticated:EXECUTE",
+                "postgres:EXECUTE",
+                "service_role:EXECUTE"
+              ],
+              "identity_args": "",
+              "owner": "postgres",
+              "proname": "onecab_jwt_access_role",
+              "provolatile": "s",
+              "result": "text",
+              "security_definer": true
+            }
+          ],
+          "query_error": null
+        }
+      },
+      "tables": {
+        "onecab_auth_session_roles": {
+          "present": true
+        }
+      },
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 3,
+      "behaviour_markers": {
+        "string_literals_sampled": [
+          "customer",
+          "session_id",
+          "searching",
+          "accepted",
+          "driver_assigned",
+          "scheduled"
+        ],
+        "primary_fn": "onecab_jwt_access_role",
+        "literals_found_in_prod_def": [
+          "session_id"
+        ],
+        "literals_missing_from_prod_def": [
+          "customer",
+          "searching",
+          "accepted",
+          "driver_assigned",
+          "scheduled"
+        ]
+      },
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT"
+    },
+    {
+      "remote_version": "20261121123717",
+      "remote_name": "customer_negotiation_view_realtime_67a",
+      "candidate_path": "supabase/migrations/20261121120000_customer_negotiation_view_realtime_67a.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {},
+      "tables": {},
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 0,
+      "behaviour_markers": {},
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT",
+      "manual_followup": "Column trips.customer_negotiation_view present in prod (true). ALTER-only SQL \u2014 no CREATE FUNCTION."
+    },
+    {
+      "remote_version": "20261122223932",
+      "remote_name": "customer_trip_notification_deliveries",
+      "candidate_path": "supabase/migrations/20270228120000_customer_trip_notification_deliveries.sql",
+      "classification": "ALTERNATE_STAMP_CANDIDATE_NOT_EXACT",
+      "functions": {},
+      "tables": {
+        "customer_trip_notification_deliveries": {
+          "present": true
+        }
+      },
+      "views": {},
+      "types": {},
+      "grant_clauses_in_sql": 1,
+      "behaviour_markers": {},
+      "verdict": "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT",
+      "manual_followup": "Table customer_trip_notification_deliveries present with 13 columns matching candidate ledger shape."
+    }
+  ],
+  "summary": {
+    "PROD_OBJECTS_PRESENT_SUPPORTS_CANDIDATE_NOT_EXACT": 9
+  },
+  "note": "All 9 remain ALTERNATE candidates \u2014 never classified as exact originals"
+}

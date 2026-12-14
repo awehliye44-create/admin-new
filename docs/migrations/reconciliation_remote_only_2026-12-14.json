@@ -1,0 +1,457 @@
+{
+  "as_of_utc": "2026-12-14T20:05:11.289686+00:00",
+  "mode": "read_only_reconciliation",
+  "rules": [
+    "Do not fabricate historical migration contents",
+    "Do not reapply existing production migrations",
+    "Distinguish exact recovered files from alternate-stamp candidates",
+    "Dashboard UUID names remain unrecovered without artifact"
+  ],
+  "summary": {
+    "UNRECOVERED": 3,
+    "ALTERNATE_VERSION_SAME_NAME": 9,
+    "EXACT_RECOVERED_FROM_GIT": 10
+  },
+  "rows": [
+    {
+      "remote_version": "20261106194500",
+      "remote_name": "hotfix_digital_payment_gate_enum_cast",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "UNRECOVERED",
+      "recovery_class": "unrecovered_no_fabricate",
+      "evidence": [],
+      "sha256_local": null,
+      "notes": "No local/history SQL found. Do not fabricate.",
+      "distinguished": "No recoverable SQL artifact; do not fabricate",
+      "recovered_package_path": null,
+      "recovered_from": null
+    },
+    {
+      "remote_version": "20261118140538",
+      "remote_name": "driver_wallet_bonus_payout_eligible",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20270226170000_driver_wallet_bonus_payout_eligible.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20270226170000_driver_wallet_bonus_payout_eligible.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "82ee869debf4434d22c7c7fb42de0b105b00e1e7683977072f3624f17c1073d3",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.payout_ledger_type_is_payout_eligible",
+        "public.driver_wallet_eligibility_balances"
+      ],
+      "sql_bytes": 12587,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261118140538__ALTERNATE_FROM__20270226170000_driver_wallet_bonus_payout_eligible.sql",
+      "recovered_from": "working_tree:supabase/migrations/20270226170000_driver_wallet_bonus_payout_eligible.sql"
+    },
+    {
+      "remote_version": "20261119133747",
+      "remote_name": "accept_ride_offer_lock_timeout_retry",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20270227130000_accept_ride_offer_lock_timeout_retry.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20270227130000_accept_ride_offer_lock_timeout_retry.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "3d5c70cab97c9ece63ce058bea66b2aceac42788068e4175a9d09b943e0b8458",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.accept_ride_offer"
+      ],
+      "sql_bytes": 2968,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261119133747__ALTERNATE_FROM__20270227130000_accept_ride_offer_lock_timeout_retry.sql",
+      "recovered_from": "working_tree:supabase/migrations/20270227130000_accept_ride_offer_lock_timeout_retry.sql"
+    },
+    {
+      "remote_version": "20261119162048",
+      "remote_name": "driver_trip_bonus_financial_integrity",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20261119161411_driver_trip_bonus_financial_integrity.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20261119161411_driver_trip_bonus_financial_integrity.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "d19d3bfc1ea3abf65bf92545b0f677191070ebbb365574d4f513c2c59591ab8e",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.snapshot_driver_trip_bonus_entitlement",
+        "public.claim_or_reconcile_driver_trip_bonus_credit",
+        "public.record_driver_trip_bonus_progress",
+        "public.drain_driver_trip_bonus_progress_outbox",
+        "public.process_driver_trip_bonus_progress_outbox_trip",
+        "public.reconcile_driver_trip_bonus_qualified_credits",
+        "public.auto_reenqueue_dead_driver_trip_bonus_progress_outbox",
+        "public.sweep_driver_trip_bonus_progress_outbox",
+        "public.admin_save_driver_trip_bonus_campaign",
+        "public.admin_driver_trip_bonus_campaign_finance_summary",
+        "public.admin_list_driver_trip_bonus_progress",
+        "public.ack_driver_trip_bonus_credit_notice"
+      ],
+      "sql_bytes": 43458,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261119162048__ALTERNATE_FROM__20261119161411_driver_trip_bonus_financial_integrity.sql",
+      "recovered_from": "working_tree:supabase/migrations/20261119161411_driver_trip_bonus_financial_integrity.sql"
+    },
+    {
+      "remote_version": "20261119180242",
+      "remote_name": "bug48_stop_workflow_edge_failure_ops_detect",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20261119180000_bug48_stop_workflow_edge_failure_ops_detect.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20261119180000_bug48_stop_workflow_edge_failure_ops_detect.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "2cfca3664bc89c2b9542cb63ff80fe93a91200a20e74861a1cfa70ddff3bccef",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.ops_detect_edge_function_failures"
+      ],
+      "sql_bytes": 2288,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261119180242__ALTERNATE_FROM__20261119180000_bug48_stop_workflow_edge_failure_ops_detect.sql",
+      "recovered_from": "working_tree:supabase/migrations/20261119180000_bug48_stop_workflow_edge_failure_ops_detect.sql"
+    },
+    {
+      "remote_version": "20261119214755",
+      "remote_name": "sql_wave_towards_destination_filter",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20261119214719_sql_wave_towards_destination_filter.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20261119214719_sql_wave_towards_destination_filter.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "133fb8206b7f2eddf23e9d0444303dc7df5df178099e651c9e589a291116e33f",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.towards_destination_sql_wave_allows_driver"
+      ],
+      "sql_bytes": 4258,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261119214755__ALTERNATE_FROM__20261119214719_sql_wave_towards_destination_filter.sql",
+      "recovered_from": "working_tree:supabase/migrations/20261119214719_sql_wave_towards_destination_filter.sql"
+    },
+    {
+      "remote_version": "20261120182937",
+      "remote_name": "booking_ownership_role_isolation",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20270227180000_booking_ownership_role_isolation.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20270227180000_booking_ownership_role_isolation.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "f4fddcbf56dff9f426240e866de59c46cb838e1c7b885f999e3016456f68f3ce",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.onecab_jwt_access_role",
+        "public.customer_list_my_trips",
+        "public.customer_get_my_trip"
+      ],
+      "sql_bytes": 9443,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261120182937__ALTERNATE_FROM__20270227180000_booking_ownership_role_isolation.sql",
+      "recovered_from": "working_tree:supabase/migrations/20270227180000_booking_ownership_role_isolation.sql"
+    },
+    {
+      "remote_version": "20261120184546",
+      "remote_name": "booking_session_role_isolation",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20270227190000_booking_session_role_isolation.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20270227190000_booking_session_role_isolation.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "52c6f4ea78bdbbd3a69ae0edad2cd3f23da7272520f8d91fa72d9c0968b76776",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [
+        "public.onecab_jwt_access_role"
+      ],
+      "sql_bytes": 5413,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261120184546__ALTERNATE_FROM__20270227190000_booking_session_role_isolation.sql",
+      "recovered_from": "working_tree:supabase/migrations/20270227190000_booking_session_role_isolation.sql"
+    },
+    {
+      "remote_version": "20261120215141",
+      "remote_name": "bug59_no_show_eligibility_helper",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "UNRECOVERED",
+      "recovery_class": "unrecovered_no_fabricate",
+      "evidence": [],
+      "sha256_local": null,
+      "notes": "No local/history SQL found. Do not fabricate.",
+      "distinguished": "No recoverable SQL artifact; do not fabricate",
+      "recovered_package_path": null,
+      "recovered_from": null
+    },
+    {
+      "remote_version": "20261121123717",
+      "remote_name": "customer_negotiation_view_realtime_67a",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20261121120000_customer_negotiation_view_realtime_67a.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20261121120000_customer_negotiation_view_realtime_67a.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "a18ce152f59e56adbb57a1c3f0f099d9bccd5bb1be0e0bb25468ed12dea6df8b",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [],
+      "sql_bytes": 487,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261121123717__ALTERNATE_FROM__20261121120000_customer_negotiation_view_realtime_67a.sql",
+      "recovered_from": "working_tree:supabase/migrations/20261121120000_customer_negotiation_view_realtime_67a.sql"
+    },
+    {
+      "remote_version": "20261122223932",
+      "remote_name": "customer_trip_notification_deliveries",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [
+        "supabase/migrations/20270228120000_customer_trip_notification_deliveries.sql"
+      ],
+      "recovery_status": "ALTERNATE_VERSION_SAME_NAME",
+      "recovery_class": "alternate_stamp_candidate_copied_for_review",
+      "evidence": [
+        "Local candidate 20270228120000_customer_trip_notification_deliveries.sql shares migration name; remote stamp differs"
+      ],
+      "sha256_local": "d75b21622bcb21d7a306a05b6cf1f0366fba019b5809250e8e6e2778c08e3638",
+      "notes": "Do NOT re-apply. Treat as likely same change under remapped version; verify objects in prod before history repair.",
+      "sql_function_targets": [],
+      "sql_bytes": 3500,
+      "distinguished": "NOT exact remote stamp file; alternate local version candidate only",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261122223932__ALTERNATE_FROM__20270228120000_customer_trip_notification_deliveries.sql",
+      "recovered_from": "working_tree:supabase/migrations/20270228120000_customer_trip_notification_deliveries.sql"
+    },
+    {
+      "remote_version": "20261214083026",
+      "remote_name": "dbf63120-9656-467d-9a14-c187780c7423",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "UNRECOVERED",
+      "recovery_class": "unrecovered_no_fabricate",
+      "evidence": [],
+      "sha256_local": null,
+      "notes": "Dashboard/Studio UUID or missing artifact \u2014 do not fabricate contents.",
+      "distinguished": "No recoverable SQL artifact; do not fabricate",
+      "recovered_package_path": null,
+      "recovered_from": null
+    },
+    {
+      "remote_version": "20261217120000",
+      "remote_name": "shortfall_recovery_job_health",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261217120000_shortfall_recovery_job_health.sql', 'supabase/migrations/20261217120000_shortfall_recovery_job_health.sql', 'supabase/migrations/20261217120000_shortfall_recovery_job_health.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261217120000_shortfall_recovery_job_health.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "1cefd832d551b2e3a133522940c5bcf8d69312f83ab180d70e15672319f87f42",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261217120000__EXACT_FROM_GIT__20261217120000_shortfall_recovery_job_health.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261217120000_shortfall_recovery_job_health.sql"
+    },
+    {
+      "remote_version": "20261218120000",
+      "remote_name": "find_or_create_customer_activate_when_phone_verified",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261218120000_find_or_create_customer_activate_when_phone_verified.sql', 'supabase/migrations/20261218120000_find_or_create_customer_activate_when_phone_verified.sql', 'supabase/migrations/20261218120000_find_or_create_customer_activate_when_phone_verified.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261218120000_find_or_create_customer_activate_when_phone_verified.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "388d3e7dc8496fd75d1703c7ce9d309fe4affd64a52c0f8dab6d94d16d2721fd",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261218120000__EXACT_FROM_GIT__20261218120000_find_or_create_customer_activate_when_phone_verified.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261218120000_find_or_create_customer_activate_when_phone_verified.sql"
+    },
+    {
+      "remote_version": "20261219120000",
+      "remote_name": "payout_item_provider_sync_forward_only",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261219120000_payout_item_provider_sync_forward_only.sql', 'supabase/migrations/20261219120000_payout_item_provider_sync_forward_only.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261219120000_payout_item_provider_sync_forward_only.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "268640d8cbce28183c6f954bdb3d4a67e4b775ced0c7af7dad477162a9930918",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261219120000__EXACT_FROM_GIT__20261219120000_payout_item_provider_sync_forward_only.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261219120000_payout_item_provider_sync_forward_only.sql"
+    },
+    {
+      "remote_version": "20261220120000",
+      "remote_name": "economic_date_partial_capture_non_destructive_release",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261220120000_economic_date_partial_capture_non_destructive_release.sql', 'supabase/migrations/20261220120000_economic_date_partial_capture_non_destructive_release.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261220120000_economic_date_partial_capture_non_destructive_release.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "94f94b03a8881b08a4a5be7caa136d2cc26f811e7e577cef362756b6287b4e3d",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261220120000__EXACT_FROM_GIT__20261220120000_economic_date_partial_capture_non_destructive_release.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261220120000_economic_date_partial_capture_non_destructive_release.sql"
+    },
+    {
+      "remote_version": "20261223140000",
+      "remote_name": "ride_offer_realtime_health_mk261026001",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261223140000_ride_offer_realtime_health_mk261026001.sql', 'supabase/migrations/20261223140000_ride_offer_realtime_health_mk261026001.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261223140000_ride_offer_realtime_health_mk261026001.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "ddc8010ef532aa30af64abc9d1d6ab329cd89cf8afa0230eb5e4db2552011102",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261223140000__EXACT_FROM_GIT__20261223140000_ride_offer_realtime_health_mk261026001.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261223140000_ride_offer_realtime_health_mk261026001.sql"
+    },
+    {
+      "remote_version": "20261227190000",
+      "remote_name": "app_support_live_chat_close_policies",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261227190000_app_support_live_chat_close_policies.sql', 'supabase/migrations/20261227190000_app_support_live_chat_close_policies.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261227190000_app_support_live_chat_close_policies.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "ea1664a392920c2c9ddf73081ce74e9598415b57ca7d871e51965cac56131e60",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261227190000__EXACT_FROM_GIT__20261227190000_app_support_live_chat_close_policies.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261227190000_app_support_live_chat_close_policies.sql"
+    },
+    {
+      "remote_version": "20261228193000",
+      "remote_name": "admin_rider_status_keep_session_for_banner",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261228193000_admin_rider_status_keep_session_for_banner.sql', 'supabase/migrations/20261228193000_admin_rider_status_keep_session_for_banner.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261228193000_admin_rider_status_keep_session_for_banner.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "89d733fa8d9df98955c2f1cea542ca61f2837ac9aa445de7f3c4a334036bcf2f",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261228193000__EXACT_FROM_GIT__20261228193000_admin_rider_status_keep_session_for_banner.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261228193000_admin_rider_status_keep_session_for_banner.sql"
+    },
+    {
+      "remote_version": "20261228194500",
+      "remote_name": "customers_realtime_for_restriction_banner",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20261228194500_customers_realtime_for_restriction_banner.sql', 'supabase/migrations/20261228194500_customers_realtime_for_restriction_banner.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261228194500_customers_realtime_for_restriction_banner.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "d99a81adaafc23ce8d603262f17f082842195b25ba1b205c083eeb63f141d9a0",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20261228194500__EXACT_FROM_GIT__20261228194500_customers_realtime_for_restriction_banner.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20261228194500_customers_realtime_for_restriction_banner.sql"
+    },
+    {
+      "remote_version": "20270311150000",
+      "remote_name": "driver_standards_timing_shadow_instrumentation",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20270311150000_driver_standards_timing_shadow_instrumentation.sql', 'supabase/migrations/20270311150000_driver_standards_timing_shadow_instrumentation.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20270311150000_driver_standards_timing_shadow_instrumentation.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "3e06ee7de0af552fdf86b97c500819e325c4ee0f8e728257c5c07d678876235b",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20270311150000__EXACT_FROM_GIT__20270311150000_driver_standards_timing_shadow_instrumentation.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20270311150000_driver_standards_timing_shadow_instrumentation.sql"
+    },
+    {
+      "remote_version": "20270313120000",
+      "remote_name": "fare_negotiation_binding_counter_rebroadcast_gross",
+      "local_exact_version_files": [],
+      "local_same_name_alternate_version_files": [],
+      "recovery_status": "EXACT_RECOVERED_FROM_GIT",
+      "recovery_class": "exact_recovered",
+      "evidence": [
+        "git history paths: ['supabase/migrations/20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql', 'supabase/migrations/20270313120000_scheduled_booking_fee_ssot.sql', 'supabase/migrations/20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql']",
+        "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql"
+      ],
+      "sha256_local": null,
+      "notes": "",
+      "distinguished": "Exact file recovered from git history into docs/migrations/recovered (NOT added to supabase/migrations)",
+      "sha256_recovered": "64971d8ad4f8b4a07680befaa6193c2fd72044fc5e9d6aa09392bbdce7846cfa",
+      "recovered_package_path": "docs/migrations/recovered/2026-12-14/20270313120000__EXACT_FROM_GIT__20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql",
+      "recovered_from": "git:6c1e4a068a5eef3e0558306a8e0f79e7560e5a9e:supabase/migrations/20270313120000_fare_negotiation_binding_counter_rebroadcast_gross.sql"
+    }
+  ],
+  "recovered_dir": "docs/migrations/recovered/2026-12-14",
+  "prod_object_probe": {
+    "as_of_utc": "2026-12-14T20:05:41.333578+00:00",
+    "scope": "functions referenced by ALTERNATE_VERSION_SAME_NAME candidate SQL",
+    "probed": 20,
+    "found_in_prod": 20,
+    "missing": [],
+    "result": "ALL_PROBED_FUNCTIONS_PRESENT",
+    "caveat": "Object presence supports candidate bodies; does not prove byte-identical historical apply under remote stamp"
+  }
+}
