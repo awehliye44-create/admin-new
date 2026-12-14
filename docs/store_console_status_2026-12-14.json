@@ -1,15 +1,49 @@
 {
-  "as_of_utc": "2026-12-14T20:05:21.280338+00:00",
-  "rule": "EAS submission finished \u2260 App Store / Play approval",
+  "as_of_utc": "2026-12-14T20:18:49.309835+00:00",
+  "owner_confirmation": "All four applications approved and publicly live (2026-12-14)",
+  "rule": "Store approval \u2260 device adoption \u2260 physical verification",
   "customer": {
-    "eas_ios_submit_1_0_9_36": "finished (2026-12-12) \u2014 transport only",
-    "asc_console_state": "NOT_CONFIRMED_THIS_PASS \u2014 owner must open App Store Connect",
-    "play_1_0_9_68": "historically Available full rollout per CRP; NOT re-confirmed in Play Console this pass"
+    "ios": {
+      "version": "1.0.9",
+      "build": "36",
+      "runtime": "1.0.9(36)",
+      "store_status": "PUBLIC_LIVE",
+      "asc_evidence": "Owner screenshot: Ready for Distribution; released 2026-12-12",
+      "eas_submit_id": "4e0236e0-330e-4d86-b8f6-07f7b65968cb",
+      "asc_app_id": "6761648773"
+    },
+    "android": {
+      "version": "1.0.9",
+      "version_code": "68",
+      "runtime": "1.0.9(68)",
+      "store_status": "PUBLIC_LIVE",
+      "evidence": "Owner confirmation + prior CRP Available full rollout 2026-12-12"
+    }
   },
   "driver": {
-    "eas_ios_submit_1_0_8_20": "finished (2026-12-13) \u2014 transport only; manual release HOLD preserved",
-    "asc_console_state": "NOT_CONFIRMED_THIS_PASS \u2014 Waiting/Ready + manual hold must be console-verified",
-    "play_69": "AAB finished; prior evidence Changes in review / public held \u2014 NOT re-confirmed in Play Console this pass"
+    "ios": {
+      "version": "1.0.8",
+      "build": "20",
+      "runtime": "1.0.8(20)",
+      "store_status": "PUBLIC_LIVE",
+      "eas_submit_id": "d0a01374-6a02-40c0-841d-a5104ef76c80",
+      "asc_app_id": "6807980676",
+      "note": "Manual-release HOLD superseded by owner confirmation of public live"
+    },
+    "android": {
+      "version": "1.0.8",
+      "version_code": "69",
+      "runtime": "1.0.8(69)",
+      "store_status": "PUBLIC_LIVE",
+      "evidence": "Owner confirmation; prior AAB finished (archive/submit path)"
+    }
   },
-  "manual_release_controls": "PRESERVED \u2014 do not public-release Driver 20/69 until APP-P/N/sound gates"
+  "no_additional_native_builds_or_submits_authorised": true,
+  "outstanding_separate_from_store": [
+    "OTA tip adoption / cold-start",
+    "Physical verification matrices",
+    "APP-N six package / APP-P soak evidence",
+    "Nearby production OTA (conditional)",
+    "Driver availability PR #48 Preview physical then OTA"
+  ]
 }
