@@ -389,6 +389,7 @@ Deno.serve(async (req) => {
             "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType",
         },
         body: JSON.stringify(placesBody),
+        signal: AbortSignal.timeout(3500),
       });
     };
 
@@ -437,9 +438,9 @@ Deno.serve(async (req) => {
     let googleResults: OnecabLocationResult[] = [];
     let providerErrorStatus: number | null = null;
 
-    // Fast path: Text Search first (one RTT, includes geometry). Avoids Autocomplete
-    // + N Place Details which made Customer suggestions feel multi-second late.
-    // Autocomplete Details only fill remaining slots (≤3) — not always-merge of full AC.
+    // Hot path: Text Search only (one Google RTT + geometry). Never wait on
+    // Autocomplete+Details when Text Search already returned rows — that was
+    // the multi-second “Searching nearby…” stall on crans/cranswick.
     let textRes = await callTextSearch(query);
     if (textRes.ok) {
       googleResults = mapTextSearchPlaces(await textRes.json());
@@ -457,20 +458,16 @@ Deno.serve(async (req) => {
       }
     }
 
-    const needAcFill = googleResults.length < Math.min(3, limit);
-    if (needAcFill) {
+    // Autocomplete Details fill ONLY when Text Search returned nothing.
+    if (googleResults.length === 0) {
       const acRes = await callAutocomplete(query);
       if (acRes.ok) {
-        const seen = new Set(
-          googleResults.map((r) => r.provider_place_id).filter((id): id is string => Boolean(id)),
-        );
-        const fill = await hydrateAutocompleteSparse(
+        googleResults = await hydrateAutocompleteSparse(
           await acRes.json(),
-          seen,
-          Math.min(3, limit - googleResults.length),
+          new Set(),
+          Math.min(3, limit),
         );
-        googleResults = [...googleResults, ...fill];
-      } else if (googleResults.length === 0) {
+      } else {
         providerErrorStatus = acRes.status;
         console.error(
           `[search-onecab-locations] Autocomplete HTTP ${acRes.status}: ${await acRes.text()}`,
