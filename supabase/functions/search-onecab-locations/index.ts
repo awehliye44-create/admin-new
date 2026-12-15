@@ -325,6 +325,8 @@ Deno.serve(async (req) => {
           "X-Goog-FieldMask":
             "id,displayName,formattedAddress,location,primaryType",
         },
+        // Cap Details so Autocomplete fill cannot hang the Edge request.
+        signal: AbortSignal.timeout(2500),
       });
       if (!res.ok) return null;
       return await res.json();
@@ -369,6 +371,8 @@ Deno.serve(async (req) => {
             "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text,suggestions.placePrediction.distanceMeters,suggestions.placePrediction.types",
         },
         body: JSON.stringify(body),
+        // Same latency budget family as Text Search — never unbounded AC wait.
+        signal: AbortSignal.timeout(3500),
       });
     };
 
