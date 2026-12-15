@@ -172,6 +172,10 @@ Deno.serve(async (req) => {
     const searchLng = userLng ?? centreLng;
 
     // ---- 1. Verified ONECAB landmarks (free) -------------------------------
+    // When Google is enabled, cap landmark fetch so short ILIKE prefixes cannot
+    // fill all `limit` slots and slice away every Google row (P0 empty/poor lists).
+    const googleEnabled = rollout?.google_places_enabled !== false;
+    const landmarkFetchLimit = googleEnabled ? Math.min(limit, 3) : limit;
     const like = `%${sanitizePostgrestFilterValue(query)}%`;
     const { data: landmarkRows } = await supabase
       .from("onecab_location_landmarks")
@@ -179,7 +183,7 @@ Deno.serve(async (req) => {
       .eq("service_area_id", serviceAreaId)
       .eq("enabled", true)
       .or(`canonical_name.ilike.${like},address_description.ilike.${like}`)
-      .limit(limit);
+      .limit(landmarkFetchLimit);
 
     const landmarks: OnecabLocationResult[] = (landmarkRows ?? []).map((l) => {
       const near = isInsideOrNearServiceArea({
@@ -217,7 +221,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    if (rollout?.google_places_enabled === false) {
+    if (!googleEnabled) {
       return json({
         success: true,
         results: rankLocationSearchResults(landmarks, query).slice(0, limit),
@@ -426,9 +430,14 @@ Deno.serve(async (req) => {
     let googleResults: OnecabLocationResult[] = [];
     let providerErrorStatus: number | null = null;
 
+    let acPredictionCount = 0;
     const acRes = await callAutocomplete(query);
     if (acRes.ok) {
-      googleResults = await hydrateAutocomplete(await acRes.json());
+      const acJson = await acRes.json();
+      acPredictionCount = (acJson?.suggestions ?? []).filter(
+        (s: { placePrediction?: unknown }) => Boolean(s?.placePrediction),
+      ).length;
+      googleResults = await hydrateAutocomplete(acJson);
     } else {
       providerErrorStatus = acRes.status;
       console.error(
@@ -436,15 +445,31 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (googleResults.length === 0) {
+    // Text Search when AC empty OR Details hydrate dropped most predictions
+    // (not always-merge — only gap-fill / empty fallback to control spend).
+    const hydrateTooThin =
+      acPredictionCount > 0 && googleResults.length < Math.min(3, acPredictionCount);
+    if (googleResults.length === 0 || hydrateTooThin) {
       let textRes = await callTextSearch(query);
       if (!textRes.ok) {
-        providerErrorStatus = textRes.status;
-        console.error(
-          `[search-onecab-locations] Text Search HTTP ${textRes.status}: ${await textRes.text()}`,
-        );
+        if (googleResults.length === 0) {
+          providerErrorStatus = textRes.status;
+          console.error(
+            `[search-onecab-locations] Text Search HTTP ${textRes.status}: ${await textRes.text()}`,
+          );
+        }
       } else {
-        googleResults = mapTextSearchPlaces(await textRes.json());
+        const textRows = mapTextSearchPlaces(await textRes.json());
+        if (googleResults.length === 0) {
+          googleResults = textRows;
+        } else if (textRows.length > 0) {
+          const seen = new Set(googleResults.map((r) => r.provider_place_id).filter(Boolean));
+          for (const row of textRows) {
+            if (row.provider_place_id && seen.has(row.provider_place_id)) continue;
+            if (row.provider_place_id) seen.add(row.provider_place_id);
+            googleResults.push(row);
+          }
+        }
       }
       const compactRetry = supplementalCompactQuery(query);
       if (googleResults.length === 0 && compactRetry) {
@@ -480,11 +505,13 @@ Deno.serve(async (req) => {
       }, { onConflict: "cache_key" });
     }
 
+    // Rank landmarks + Google together (same as cache path). Never prepend
+    // landmarks then slice — that truncated Google to zero on short prefixes.
     return json({
       success: true,
       country_code: countryCode,
       service_area_id: serviceAreaId,
-      results: [...rankLocationSearchResults(landmarks, query), ...googleResults].slice(0, limit),
+      results: rankLocationSearchResults([...landmarks, ...googleResults], query).slice(0, limit),
       source: googleResults.length > 0 ? "google_places" : "landmarks_only",
     });
   } catch (err) {
