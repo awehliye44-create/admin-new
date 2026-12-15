@@ -6,8 +6,8 @@ import { sanitizePostgrestFilterValue } from "../_shared/security.ts";
  *   1. Minimum query length (rollout config).
  *   2. Verified ONECAB landmarks first — exact match short-circuits Google entirely.
  *   3. Shared 14-day result cache keyed by service area + query + language + rounded centre.
- *   4. Places Autocomplete (New) with locationBias + origin (pickup/GPS).
- *      Text Search is fallback when Autocomplete is empty (postcodes / full names).
+ *   4. Places Text Search (New) first (geometry in one RTT), then Autocomplete
+ *      Details fill ≤3 missing slots. Never N+1 Details on every prediction.
  *      Never locationRestriction. Serviceability is post-select.
  *
  * Country / language / bias radius are derived from the active service area
@@ -325,6 +325,8 @@ Deno.serve(async (req) => {
           "X-Goog-FieldMask":
             "id,displayName,formattedAddress,location,primaryType",
         },
+        // Cap Details so Autocomplete fill cannot hang the Edge request.
+        signal: AbortSignal.timeout(2500),
       });
       if (!res.ok) return null;
       return await res.json();
@@ -369,6 +371,8 @@ Deno.serve(async (req) => {
             "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text,suggestions.placePrediction.distanceMeters,suggestions.placePrediction.types",
         },
         body: JSON.stringify(body),
+        // Same latency budget family as Text Search — never unbounded AC wait.
+        signal: AbortSignal.timeout(3500),
       });
     };
 
@@ -389,19 +393,27 @@ Deno.serve(async (req) => {
             "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType",
         },
         body: JSON.stringify(placesBody),
+        signal: AbortSignal.timeout(3500),
       });
     };
 
-    const hydrateAutocomplete = async (data: {
-      suggestions?: Array<{ placePrediction?: Record<string, any> }>;
-    }) => {
+    /** Details only for Autocomplete ids missing after Text Search (cap 3). */
+    const hydrateAutocompleteSparse = async (
+      data: { suggestions?: Array<{ placePrediction?: Record<string, any> }> },
+      skipIds: Set<string>,
+      maxDetails: number,
+    ) => {
       const predictions = (data.suggestions ?? [])
         .map((s) => s.placePrediction)
         .filter((p): p is Record<string, any> => Boolean(p?.placeId))
-        .slice(0, limit);
+        .map((p) => ({
+          prediction: p,
+          placeId: String(p.placeId).replace(/^places\//, ""),
+        }))
+        .filter((p) => p.placeId && !skipIds.has(p.placeId))
+        .slice(0, Math.max(0, maxDetails));
 
-      const detailed = await Promise.all(predictions.map(async (prediction) => {
-        const placeId = String(prediction.placeId).replace(/^places\//, '');
+      const detailed = await Promise.all(predictions.map(async ({ prediction, placeId }) => {
         const details = await fetchPlaceDetails(placeId);
         const lat = Number(details?.location?.latitude);
         const lng = Number(details?.location?.longitude);
@@ -430,53 +442,40 @@ Deno.serve(async (req) => {
     let googleResults: OnecabLocationResult[] = [];
     let providerErrorStatus: number | null = null;
 
-    let acPredictionCount = 0;
-    const acRes = await callAutocomplete(query);
-    if (acRes.ok) {
-      const acJson = await acRes.json();
-      acPredictionCount = (acJson?.suggestions ?? []).filter(
-        (s: { placePrediction?: unknown }) => Boolean(s?.placePrediction),
-      ).length;
-      googleResults = await hydrateAutocomplete(acJson);
+    // Hot path: Text Search only (one Google RTT + geometry). Never wait on
+    // Autocomplete+Details when Text Search already returned rows — that was
+    // the multi-second “Searching nearby…” stall on crans/cranswick.
+    let textRes = await callTextSearch(query);
+    if (textRes.ok) {
+      googleResults = mapTextSearchPlaces(await textRes.json());
     } else {
-      providerErrorStatus = acRes.status;
+      providerErrorStatus = textRes.status;
       console.error(
-        `[search-onecab-locations] Autocomplete HTTP ${acRes.status}: ${await acRes.text()}`,
+        `[search-onecab-locations] Text Search HTTP ${textRes.status}: ${await textRes.text()}`,
       );
     }
-
-    // Text Search when AC empty OR Details hydrate dropped most predictions
-    // (not always-merge — only gap-fill / empty fallback to control spend).
-    const hydrateTooThin =
-      acPredictionCount > 0 && googleResults.length < Math.min(3, acPredictionCount);
-    if (googleResults.length === 0 || hydrateTooThin) {
-      let textRes = await callTextSearch(query);
-      if (!textRes.ok) {
-        if (googleResults.length === 0) {
-          providerErrorStatus = textRes.status;
-          console.error(
-            `[search-onecab-locations] Text Search HTTP ${textRes.status}: ${await textRes.text()}`,
-          );
-        }
-      } else {
-        const textRows = mapTextSearchPlaces(await textRes.json());
-        if (googleResults.length === 0) {
-          googleResults = textRows;
-        } else if (textRows.length > 0) {
-          const seen = new Set(googleResults.map((r) => r.provider_place_id).filter(Boolean));
-          for (const row of textRows) {
-            if (row.provider_place_id && seen.has(row.provider_place_id)) continue;
-            if (row.provider_place_id) seen.add(row.provider_place_id);
-            googleResults.push(row);
-          }
-        }
+    const compactRetry = supplementalCompactQuery(query);
+    if (googleResults.length === 0 && compactRetry) {
+      textRes = await callTextSearch(compactRetry);
+      if (textRes.ok) {
+        googleResults = mapTextSearchPlaces(await textRes.json());
       }
-      const compactRetry = supplementalCompactQuery(query);
-      if (googleResults.length === 0 && compactRetry) {
-        textRes = await callTextSearch(compactRetry);
-        if (textRes.ok) {
-          googleResults = mapTextSearchPlaces(await textRes.json());
-        }
+    }
+
+    // Autocomplete Details fill ONLY when Text Search returned nothing.
+    if (googleResults.length === 0) {
+      const acRes = await callAutocomplete(query);
+      if (acRes.ok) {
+        googleResults = await hydrateAutocompleteSparse(
+          await acRes.json(),
+          new Set(),
+          Math.min(3, limit),
+        );
+      } else {
+        providerErrorStatus = acRes.status;
+        console.error(
+          `[search-onecab-locations] Autocomplete HTTP ${acRes.status}: ${await acRes.text()}`,
+        );
       }
     }
 
