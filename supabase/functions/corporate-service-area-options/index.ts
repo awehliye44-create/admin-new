@@ -26,6 +26,20 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get("Authorization") ?? "";
+    if (!authHeader.startsWith("Bearer ")) {
+      return jsonResponse({ success: false, error: "Sign in required" }, 401);
+    }
+    const authClient = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_ANON_KEY")!,
+      { global: { headers: { Authorization: authHeader } } },
+    );
+    const { data: userData, error: userError } = await authClient.auth.getUser();
+    if (userError || !userData?.user) {
+      return jsonResponse({ success: false, error: "Sign in required" }, 401);
+    }
+
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const address = String(body.address ?? "").trim();
     if (address.length < 2) {
