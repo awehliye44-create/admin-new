@@ -30,3 +30,4 @@
 - [ ] Fix Chrome-blocked document viewing in Driver Details and vehicle review; verify PDF preview and downloads without weakening private file access.
 - [ ] Make region deletion strictly permanent only when no service areas, drivers, or historical records remain; preserve Uganda and explain its blockers.
 - [ ] Fix Vehicles document counts so all applicable uploaded documents for the assigned service area are represented accurately.
+- [x] Preserve vehicle registration and the driver's existing Council Licence on every trip, protect booking records for at least 12 months, show the snapshots in Trip Details, and add council/date-filtered administrator exports. Live backfill and access controls verified; staff-only function deployed and booted; 7 interface/export tests and isolated database regressions pass. Signed-in preview verification is unavailable for the user-managed Supabase backend.

@@ -39,7 +39,7 @@ import { useServiceAreas as useSharedServiceAreas } from '@/hooks/useServiceArea
 import { 
   History, Loader2, Search, RefreshCw, MapPin, Phone,
   CheckCircle, Route, DollarSign, Clock,
-  Navigation, User, Car, Globe, Settings2, AlertTriangle, Briefcase
+  Navigation, User, Car, Globe, Settings2, AlertTriangle, Briefcase, Download
 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { getSingleCurrency } from '@/components/finance/CurrencyGroupedStats';
@@ -105,6 +105,8 @@ import { tripHistoryStatusLabel, pickPrimaryPaymentSession } from '../../shared/
 import { tripHistoryOutcomeBadge } from '@/lib/tripHistoryOutcomeBadge';
 import { useTripLocationEvidence } from '@/hooks/useTripLocationEvidence';
 import { TripLocationEvidencePanel } from '@/components/trips/TripLocationEvidencePanel';
+import { TripLicensingDetails } from '@/components/trips/TripLicensingDetails';
+import { BookingRegisterDialog } from '@/components/trips/BookingRegisterDialog';
 import {
   EVIDENCE_ACTION_META,
   PASSENGER_MARKER_COLOR,
@@ -457,6 +459,7 @@ export default function TripHistory() {
 
   // Dialog states
   const [isViewOpen, setIsViewOpen] = useState(false);
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<CompletedTrip | null>(null);
   const [tripStops, setTripStops] = useState<TripStop[]>([]);
   const [isLoadingStops, setIsLoadingStops] = useState(false);
@@ -1454,6 +1457,10 @@ export default function TripHistory() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={() => setIsRegisterOpen(true)}>
+              <Download className="h-4 w-4 mr-2" />
+              Booking register
+            </Button>
             <Button variant="outline" onClick={() => fetchData()} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
               Refresh
@@ -1741,6 +1748,8 @@ export default function TripHistory() {
         </CardContent>
       </Card>
 
+      <BookingRegisterDialog open={isRegisterOpen} onOpenChange={setIsRegisterOpen} />
+
       {/* Trip Details Dialog */}
       <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
@@ -1960,6 +1969,8 @@ export default function TripHistory() {
                       </div>
                     </div>
                   )}
+
+                  <TripLicensingDetails tripId={selectedTrip.id} />
 
                   {/* Route Stops */}
                   <div className="space-y-2">

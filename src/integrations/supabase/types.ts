@@ -27254,6 +27254,8 @@ export type Database = {
           last_eta_calculated_at: string | null
           last_eta_minutes: number | null
           late_cancel_fee_pence: number | null
+          licensing_council_snapshot: string | null
+          licensing_council_verified: boolean
           locked_base_fare_pence: number | null
           locked_offer_type: string | null
           max_broadcast_rounds: number | null
@@ -27426,6 +27428,7 @@ export type Database = {
           trip_type: string | null
           trip_version: number
           updated_at: string
+          vehicle_registration_snapshot: string | null
           vehicle_type: string | null
           vehicle_type_id: string | null
           voucher_discount_pence: number
@@ -27627,6 +27630,8 @@ export type Database = {
           last_eta_calculated_at?: string | null
           last_eta_minutes?: number | null
           late_cancel_fee_pence?: number | null
+          licensing_council_snapshot?: string | null
+          licensing_council_verified?: boolean
           locked_base_fare_pence?: number | null
           locked_offer_type?: string | null
           max_broadcast_rounds?: number | null
@@ -27799,6 +27804,7 @@ export type Database = {
           trip_type?: string | null
           trip_version?: number
           updated_at?: string
+          vehicle_registration_snapshot?: string | null
           vehicle_type?: string | null
           vehicle_type_id?: string | null
           voucher_discount_pence?: number
@@ -27971,6 +27977,8 @@ export type Database = {
           last_eta_calculated_at?: string | null
           last_eta_minutes?: number | null
           late_cancel_fee_pence?: number | null
+          licensing_council_snapshot?: string | null
+          licensing_council_verified?: boolean
           locked_base_fare_pence?: number | null
           locked_offer_type?: string | null
           max_broadcast_rounds?: number | null
@@ -28143,6 +28151,7 @@ export type Database = {
           trip_type?: string | null
           trip_version?: number
           updated_at?: string
+          vehicle_registration_snapshot?: string | null
           vehicle_type?: string | null
           vehicle_type_id?: string | null
           voucher_discount_pence?: number
@@ -32784,6 +32793,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_booking_register_export: {
+        Args: { p_council?: string; p_end: string; p_start: string }
+        Returns: Json
+      }
+      admin_booking_register_filter_options: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       admin_cancel_trip_negotiation: {
         Args: { p_reason?: string; p_trip_id: string }
         Returns: Json
@@ -33273,6 +33290,10 @@ export type Database = {
       }
       admin_suspend_driver_vehicle: {
         Args: { p_reason: string; p_vehicle_id: string }
+        Returns: Json
+      }
+      admin_trip_licensing_details: {
+        Args: { p_trip_id: string }
         Returns: Json
       }
       admin_unlock_customer_name_edit: {
@@ -37874,6 +37895,14 @@ export type Database = {
       trip_invoice_block_next_check: {
         Args: { p_attempts: number; p_now?: string }
         Returns: string
+      }
+      trip_licensing_record_is_terminal: {
+        Args: {
+          p_cancelled_at: string
+          p_completed_at: string
+          p_status: string
+        }
+        Returns: boolean
       }
       trip_negotiation_base_fare_pence: {
         Args: {

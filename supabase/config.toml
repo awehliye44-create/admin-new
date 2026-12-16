@@ -466,3 +466,7 @@ max_frequency = "5s"
 # Default (true). Explicit so deploys never silently flip JWT verification;
 # the function also enforces requireAdminOrService internally.
 verify_jwt = true
+
+[functions.admin-booking-register]
+# The gateway and the function both verify the caller; Trip History page access is also required.
+verify_jwt = true
