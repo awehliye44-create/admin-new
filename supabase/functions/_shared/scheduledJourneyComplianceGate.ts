@@ -4,7 +4,7 @@
  * release_scheduled_assignment_for_compliance (migration).
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { evaluateDriverDocumentState } from "./driverDocumentEligibility.ts";
 import {
   evaluateScheduledJourneyCompliance,
@@ -125,7 +125,7 @@ export async function assertScheduledJourneyComplianceForDriverTrip(
       .select("doc_type_id, mandatory, expiry_required, is_active, display_in_driver_app")
       .eq("service_area_id", driver.service_area_id)
       .eq("is_active", true)
-    : { data: [] as unknown[] };
+    : { data: [] as { doc_type_id?: string; mandatory?: boolean; expiry_required?: boolean; display_in_driver_app?: boolean }[] };
 
   const typeIds = (rules ?? [])
     .map((r: { doc_type_id?: string }) => r.doc_type_id)
@@ -270,11 +270,11 @@ export async function releaseConfirmedScheduledForCompliance(
     return { ok: true, released: false, urgent, error: "DRIVER_MISMATCH" };
   }
 
-  await supabase.rpc("decline_scheduled_ride", {
+  await Promise.resolve(supabase.rpc("decline_scheduled_ride", {
     p_trip_id: input.tripId,
     p_driver_id: input.driverId,
     p_reason: "compliance_ineligible",
-  }).catch(() => null);
+  })).catch(() => null);
 
   const broadcastAt =
     trip.scheduled_broadcast_at && String(trip.scheduled_broadcast_at).trim()

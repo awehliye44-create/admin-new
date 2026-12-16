@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Scheduled compliance and capture-job helpers use the same npm Supabase SDK as their callers; durable lifecycle notification helpers require only `from` and `rpc`. Why: compatible capability types keep callers compiling without client casts.
+
 - Admin document submission replaces the current logical document and same-side attachment in place after existing staff and replacement checks; vehicle changes clear old attachments, and unreferenced superseded files use the existing legal-hold-aware cleanup queue. Why: the one-current constraint must not block eligible admin replacements or mix vehicle files.
 
 - Admin alert visibility is derived from dismissal state and the existing trigger-maintained `notifications.updated_at`; filter closed rows before the query limit and expire rendered rows on a timer, without deleting audit records or adding cleanup jobs. Why: closed alerts must disappear even on an already-open page while open alerts remain available.

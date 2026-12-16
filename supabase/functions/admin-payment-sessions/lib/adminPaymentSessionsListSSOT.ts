@@ -483,6 +483,11 @@ export async function listAdminPaymentSessions(
     buffer_pence: number | null;
     authorised_amount_pence: number | null;
     captured_amount_pence: number | null;
+    capture_requested_pence: number | null;
+    capture_confirmed_pence: number | null;
+    capture_confirmation_state: string | null;
+    outstanding_pence: number | null;
+    capture_class: string | null;
     released_amount_pence: number | null;
     refunded_amount_pence: number | null;
     provider_processing_fee_pence: number | null;
@@ -751,6 +756,11 @@ export async function listAdminPaymentSessions(
       buffer_pence: extra?.buffer_pence ?? null,
       authorised_amount_pence: extra?.authorised_amount_pence ?? null,
       captured_amount_pence: extra?.captured_amount_pence ?? null,
+      capture_requested_pence: extra?.capture_requested_pence ?? null,
+      capture_confirmed_pence: extra?.capture_confirmed_pence ?? null,
+      capture_confirmation_state: extra?.capture_confirmation_state ?? null,
+      outstanding_pence: extra?.outstanding_pence ?? null,
+      capture_class: extra?.capture_class ?? null,
       released_amount_pence: extra?.released_amount_pence ?? null,
       refunded_amount_pence: extra?.refunded_amount_pence ?? null,
       provider_processing_fee_pence: extra?.provider_processing_fee_pence ?? null,

@@ -165,7 +165,7 @@ serveWithEdgeTiming("cancel-trip", corsHeaders, async (req, stages?: EdgeStageCl
       supabase
         .from("trips")
         .select(
-          "id, status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, corporate_account_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider",
+          "id, status, dispatch_status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, corporate_account_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider",
         )
         .eq("id", trip_id)
         .maybeSingle(),
@@ -489,7 +489,7 @@ serveWithEdgeTiming("cancel-trip", corsHeaders, async (req, stages?: EdgeStageCl
         const { data: freshTrip, error: freshErr } = await supabase
           .from("trips")
           .select(
-            "id, status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider",
+            "id, status, dispatch_status, driver_id, confirmed_driver_id, previous_driver_id, cancelled_driver_ids, excluded_driver_ids, passenger_id, service_area_id, vehicle_type_id, assigned_at, arrived_at, cancellation_grace_expires_at, free_wait_expires_at, payment_method, waiting_minutes, waiting_charge_pence, scheduled_at, started_at, is_scheduled, scheduled_status, completed_at, authorised_amount_pence, payment_session_id, payment_provider",
           )
           .eq("id", trip_id)
           .maybeSingle();
@@ -842,7 +842,6 @@ serveWithEdgeTiming("cancel-trip", corsHeaders, async (req, stages?: EdgeStageCl
             canonicalPickupWaitingSeconds: pendingWaitingSeconds,
           });
           console.log("[PAYMENT_AUDIT] cancel-trip pending disposition retry", {
-            trip_id,
             fee_pence: pendingFeePence,
             fee_type: feeType,
             ...retry,

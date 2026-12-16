@@ -99,24 +99,7 @@ export function customerIosInterruptionLevelForEvent(
 // deno-lint-ignore ban-types
 type InvokeClient = object;
 
-type ExpireNotifyClient = {
-  rpc: (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { message?: string } | null }>;
-  from: (table: string) => {
-    select: (cols: string) => {
-      eq: (
-        col: string,
-        val: string,
-      ) => {
-        maybeSingle: () => Promise<{
-          data: { passenger_id?: string | null } | null;
-        }>;
-      };
-    };
-  };
-};
+type ExpireNotifyClient = import("./customerLifecycleNotifyDurable.ts").CustomerLifecycleNotifyClient;
 
 function serviceRoleNotifyHeaders(serviceRoleKey: string): Record<string, string> {
   return {

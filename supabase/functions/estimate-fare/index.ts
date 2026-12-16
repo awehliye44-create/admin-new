@@ -1,3 +1,4 @@
+import type { AnySupabaseClient } from "../_shared/supabaseClientTypes.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getDirections } from "../_shared/googleMaps.ts";
 import { resolvePricingZone } from "./lib/zoneRoutePricing.ts";
@@ -121,7 +122,7 @@ type CalculateFareVehicleRow = {
 /** Commission terms are internal: only verified drivers, staff or service callers receive them. */
 async function callerMaySeeCommission(
   req: Request,
-  supabase: ReturnType<typeof createClient>,
+  supabase: AnySupabaseClient,
   serviceKey: string,
 ): Promise<boolean> {
   const auth = req.headers.get("Authorization") ?? "";

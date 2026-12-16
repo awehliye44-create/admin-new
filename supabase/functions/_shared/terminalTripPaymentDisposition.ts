@@ -188,7 +188,7 @@ export type TerminalDispositionResult = {
   outcome: TerminalDispositionOutcome;
   trip_id: string;
   provider_order_id_mask?: string;
-  provider_state?: string;
+  provider_state?: string | null;
   authorised_pence?: number;
   captured_fee_pence?: number;
   released_pence?: number;
