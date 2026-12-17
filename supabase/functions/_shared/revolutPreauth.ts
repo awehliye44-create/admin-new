@@ -365,6 +365,8 @@ export async function createRevolutPreauthResponse(
   let paymentSessionId: string | null = null;
   /** Reserved OPEN receivables folded into this preauth (pence). */
   let receivableReservedTotal = 0;
+  /** Preserved across order-link upsert so quote / fold keys are not wiped. */
+  let foldedReceivableIds: unknown = null;
   let receivableFoldAdmission: string | null = null;
   let receivableFoldResult: string | null = null;
   let receivableQuoteVersionOut: string | null = null;
@@ -1044,6 +1046,7 @@ export async function createRevolutPreauthResponse(
             });
           }
           receivableReservedTotal = reserve.data.reserved_total_pence;
+          foldedReceivableIds = reserve.data.fold?.receivable_ids ?? null;
           authorisedAmountPence = opaqueQuote.total_authorisation_pence;
           if (receivableReservedTotal !== opaqueQuote.receivable_pence) {
             await releaseReceivablesOnCancelIfAllowed(supabase, {
@@ -1188,6 +1191,7 @@ export async function createRevolutPreauthResponse(
           });
         }
         receivableReservedTotal = reserve.data.reserved_total_pence;
+        foldedReceivableIds = reserve.data.fold?.receivable_ids ?? null;
         authorisedAmountPence = reserve.data.fold.authorised_amount_pence;
         // Never call provider with a silently rewritten total vs CTA consent.
         // Do not re-read global gate — admission already frozen.
@@ -1356,6 +1360,13 @@ export async function createRevolutPreauthResponse(
         idempotency_key_suffix: idempotencyKeySuffix,
         idempotency_key: idempotencyKey,
         customer_receivables_pence: receivableReservedTotal,
+        // Order-link upsert replaces metadata wholesale — re-stamp quote/fold
+        // keys from the pending row so CTAP / receivable release stay consistent.
+        booking_payment_quote_id: opaqueQuote?.id ?? null,
+        preauth_receivable_ordering: PREAUTH_RECEIVABLE_ORDERING,
+        ...(foldedReceivableIds != null
+          ? { customer_receivable_ids: foldedReceivableIds }
+          : {}),
       },
     });
     const priorPaymentSessionId = paymentSessionId;
@@ -1545,6 +1556,7 @@ export async function createRevolutPreauthResponse(
         holdStartedAt,
         browserEnvironment: validatedBrowserEnv!,
         edgeTiming,
+        preloadedTokenRow: tokenRow,
       });
       if (savedAttempt) return savedAttempt;
       logStep("Revolut saved-card charge failed despite provider token", {
@@ -1650,12 +1662,16 @@ async function attemptRevolutSavedCardCharge(args: {
   /** Pre-validated CIT browser environment — never invent defaults. */
   browserEnvironment: RevolutCitBrowserEnvironment;
   edgeTiming: PreauthEdgeTiming;
+  /** Skip a second DB round-trip when the caller already loaded the token row. */
+  preloadedTokenRow?: Awaited<ReturnType<typeof lookupProviderPaymentMethodToken>> | null;
 }): Promise<Response | null> {
-  const tokenRow = await lookupProviderPaymentMethodToken(args.supabase, {
-    userId: args.userId,
-    platformPaymentMethodId: args.platformPaymentMethodId,
-    paymentProvider: "revolut",
-  });
+  const tokenRow = args.preloadedTokenRow !== undefined
+    ? args.preloadedTokenRow
+    : await lookupProviderPaymentMethodToken(args.supabase, {
+      userId: args.userId,
+      platformPaymentMethodId: args.platformPaymentMethodId,
+      paymentProvider: "revolut",
+    });
   if (!tokenRow?.provider_payment_method_id) {
     args.logStep("Revolut saved-card token missing for platform PM", {
       orderId: args.orderId,
@@ -1742,6 +1758,8 @@ async function attemptRevolutSavedCardCharge(args: {
           clientActionId: args.clientActionId,
           captureDeadline: resolved.order?.capture_deadline ?? null,
           captureDeadlineSource: "provider_retrieve",
+          // Telemetry must not extend the Book→Finding wall after AUTHORISED.
+          deferHoldTelemetry: true,
         });
         args.edgeTiming.markPersistEnd();
       }
@@ -1954,14 +1972,16 @@ async function resolveSavedCardPaymentOutcome(args: {
    * - failures stay terminal
    */
   const settleStartedAt = Date.now();
+  // Evaluate the Pay POST body first — skip the first GET when Revolut already
+  // returned a terminal / ACS / authorised payment on the pay response.
   let latest = args.payment;
   let iteration = 0;
   while (Date.now() - settleStartedAt <= SAVED_CARD_PREAUTH_SETTLE_MAX_MS) {
     if (iteration > 0) {
       await new Promise((resolve) => setTimeout(resolve, SAVED_CARD_PREAUTH_SETTLE_POLL_MS));
+      latest = await retrieveRevolutOrderPayment(args.environment, args.secretKey, latest.id);
     }
     iteration += 1;
-    latest = await retrieveRevolutOrderPayment(args.environment, args.secretKey, latest.id);
     const state = String(latest.state ?? "");
     const challenge = latest.authentication_challenge;
     args.logStep("Revolut saved-card payment poll", {
@@ -1969,6 +1989,7 @@ async function resolveSavedCardPaymentOutcome(args: {
       state,
       elapsed_ms: Date.now() - settleStartedAt,
       iteration,
+      from_pay_response: iteration === 1,
       // Field names only — challenge payloads (ACS URL, fingerprint HTML) are never logged.
       challenge_type: challenge?.type ?? null,
       challenge_fields: challenge && typeof challenge === "object" ? Object.keys(challenge).sort() : null,

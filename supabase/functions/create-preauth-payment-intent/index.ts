@@ -687,8 +687,36 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
 
     // Opaque quote already froze buffer. The settings read would be discarded
     // by resolvePreauthAmountsFromQuote. Currency remains a hard gate.
+    // Start currency (+ later overlap) as soon as SA is known so they overlap
+    // buffer / customer-id resolution. Await stays at the original gates.
     edgeTiming.markBufferStart();
     edgeTiming.markCurrencyStart();
+    const currencyServiceAreaId =
+      body.service_area_id || metadataExtra.service_area_id || resolvedServiceAreaId || null;
+    const currencyP = resolveRegionCurrency(
+      supabaseClient,
+      tripId,
+      currencyServiceAreaId,
+    ).then((c) => {
+      edgeTiming.markCurrencyEnd();
+      return c;
+    });
+    // Overlap is a read gate. When the quote-path customer id is already known,
+    // start it alongside currency/buffer; still await before any provider order.
+    type OverlapGate = Awaited<ReturnType<typeof assertPassengerClearForNewPreauth>>;
+    let overlapP: Promise<OverlapGate> | null = null;
+    if (
+      customerGatewayCheck?.ok &&
+      customerGatewayCheck.provider === "revolut" &&
+      quotePathCustomerId
+    ) {
+      overlapP = assertPassengerClearForNewPreauth(supabaseClient, {
+        passengerUserId: user.id,
+        customerId: quotePathCustomerId,
+        body: body as Record<string, unknown>,
+        excludeTripId: tripId,
+      });
+    }
     let bufferPence: number;
     let bufferSource: Awaited<ReturnType<typeof resolvePreauthBuffer>>["source"];
     let regionCurrency: string;
@@ -704,12 +732,7 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
         config_table: "booking_payment_quotes",
       };
       edgeTiming.markBufferEnd();
-      regionCurrency = await resolveRegionCurrency(
-        supabaseClient,
-        tripId,
-        body.service_area_id || metadataExtra.service_area_id || null,
-      );
-      edgeTiming.markCurrencyEnd();
+      regionCurrency = await currencyP;
     } else {
       const resolved = await Promise.all([
         resolvePreauthBuffer(
@@ -718,17 +741,12 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
           resolvedServiceAreaId,
           { skipMinHoldWhenDiscounted: offerDiscountPenceForBuffer > 0 },
         ),
-        resolveRegionCurrency(
-          supabaseClient,
-          tripId,
-          body.service_area_id || metadataExtra.service_area_id || null,
-        ),
+        currencyP,
       ]);
       bufferPence = resolved[0].bufferPence;
       bufferSource = resolved[0].source;
       regionCurrency = resolved[1];
       edgeTiming.markBufferEnd();
-      edgeTiming.markCurrencyEnd();
     }
     const authorisedAmountPence = estimatedTotalPence + bufferPence;
     // #89 — freeze Admin financial contract at booking create (prospective only).
@@ -793,12 +811,14 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
       // which orphaned AUTHORISED holds (MK-261124-002). Same-trip reauth
       // excludes trip_id; same client_action_id reuse still happens inside
       // createRevolutPreauthResponse before a second provider order.
-      const overlapGate = await assertPassengerClearForNewPreauth(supabaseClient, {
-        passengerUserId: user.id,
-        customerId: dbCustomerForSessionId,
-        body: body as Record<string, unknown>,
-        excludeTripId: tripId,
-      });
+      const overlapGate = overlapP
+        ? await overlapP
+        : await assertPassengerClearForNewPreauth(supabaseClient, {
+          passengerUserId: user.id,
+          customerId: dbCustomerForSessionId,
+          body: body as Record<string, unknown>,
+          excludeTripId: tripId,
+        });
       if (!overlapGate.ok) {
         logStep("PREAUTH_SCHEDULE_OVERLAP_BLOCKED", {
           code: overlapGate.code,

@@ -47,6 +47,7 @@ import {
   readGooglePayAttemptSnapshot,
   verifyGooglePayAttemptBinding,
 } from "./lib/googlePayPaymentAttemptContract.ts";
+import { scheduleEdgeBackground } from "../_shared/scheduleEdgeBackground.ts";
 
 const RATE_LIMIT_CONFIG = { limit: 15, windowMs: 60 * 1000 };
 
@@ -114,14 +115,15 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
-    const { data: { user }, error: authErr } = await supabase.auth.getUser(
-      auth.replace("Bearer ", ""),
-    );
+    // Auth JWT validation ∥ body parse — independent network/CPU work.
+    const [userSettled, body] = await Promise.all([
+      supabase.auth.getUser(auth.replace("Bearer ", "")),
+      req.json().catch(() => null),
+    ]);
+    const { data: { user }, error: authErr } = userSettled;
     if (authErr || !user) {
       return errorResponse("Unauthorized", 401, undefined, "AUTH_INVALID");
     }
-
-    const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return errorResponse("Invalid JSON body", 400, undefined, "VALIDATION_FAILED");
     }
@@ -168,13 +170,21 @@ serve(async (req) => {
     if (paymentSessionId) query = query.eq("id", paymentSessionId);
     if (clientActionId) query = query.eq("client_action_id", clientActionId);
 
-    const { data: ps, error: psErr } = await query.maybeSingle();
+    // Session load ∥ merchant vault ∥ token hash — all independent until ownership gates.
+    const [psSettled, merchantSettled, tokenHash] = await Promise.all([
+      query.maybeSingle(),
+      resolveRevolutMerchantContext(supabase, "live"),
+      sha256Hex(googlePayToken),
+    ]);
+    const { data: ps, error: psErr } = psSettled;
     if (psErr || !ps) {
       return errorResponse("payment_session not found", 404, undefined, "SESSION_NOT_FOUND");
     }
     if (ps.user_id !== user.id) {
       return errorResponse("Forbidden", 403, undefined, "AUTH_INVALID");
     }
+
+    const { secretKey, environment } = merchantSettled;
 
     const provState = String(ps.provider_state ?? "").toUpperCase();
     const status = String(ps.status ?? "").toLowerCase();
@@ -200,7 +210,6 @@ serve(async (req) => {
     const meta = (ps.metadata && typeof ps.metadata === "object"
       ? ps.metadata
       : {}) as Record<string, unknown>;
-    const tokenHash = await sha256Hex(googlePayToken);
     if (
       typeof meta.google_pay_token_sha256 === "string" &&
       meta.google_pay_token_sha256 === tokenHash &&
@@ -215,6 +224,12 @@ serve(async (req) => {
         provider_state: ps.provider_state,
       });
     }
+
+    // Soft-check (read-only) overlaps binding / billing / token checks. Result is
+    // only acted on after those gates pass — never widens the pay race window.
+    const softCheckP = retrieveRevolutOrder(environment, secretKey, providerOrderId)
+      .then((existing) => ({ ok: true as const, existing }))
+      .catch(() => ({ ok: false as const, existing: null }));
 
     // Immutable attempt binding — Wallet token must match the create-preauth order.
     const attemptSnapshot = readGooglePayAttemptSnapshot(meta);
@@ -271,8 +286,6 @@ serve(async (req) => {
         failure.code,
       );
     }
-
-    const { secretKey, environment } = await resolveRevolutMerchantContext(supabase, "live");
 
     const billingContract = resolveGooglePayBillingContract(
       body.billing_address && typeof body.billing_address === "object"
@@ -388,10 +401,10 @@ serve(async (req) => {
       }, failure.code);
     }
 
-    // Soft-check order still payable
-    try {
-      const existing = await retrieveRevolutOrder(environment, secretKey, providerOrderId);
-      const state = String(existing.state ?? "").toUpperCase();
+    // Soft-check order still payable (started in parallel with binding/billing).
+    const softCheck = await softCheckP;
+    if (softCheck.ok && softCheck.existing) {
+      const state = String(softCheck.existing.state ?? "").toUpperCase();
       if (state === "AUTHORISED" || state === "COMPLETED") {
         return successResponse({
           submitted: true,
@@ -399,20 +412,19 @@ serve(async (req) => {
           provider_order_id: providerOrderId,
           payment_session_id: ps.id,
           status: ps.status,
-          provider_state: existing.state,
+          provider_state: softCheck.existing.state,
         });
       }
       if (["CANCELLED", "FAILED", "REFUNDED"].includes(state)) {
         return errorResponse(
           "Order is no longer payable",
           409,
-          { provider_state: existing.state, correlation_id: correlationId },
+          { provider_state: softCheck.existing.state, correlation_id: correlationId },
           "ORDER_NOT_PAYABLE",
         );
       }
-    } catch {
-      // Continue — pay endpoint will fail clearly if order missing.
     }
+    // Soft-check miss → continue; pay endpoint fails clearly if order missing.
 
     let revolutResult;
     try {
@@ -520,6 +532,7 @@ serve(async (req) => {
       );
     }
 
+    // Exactly-once marker MUST stay awaited before the response.
     await supabase
       .from("payment_sessions")
       .update({
@@ -535,19 +548,24 @@ serve(async (req) => {
       })
       .eq("id", ps.id);
 
-    await logAuditEvent(supabase, "GOOGLE_PAY_SUBMITTED", {
-      details: {
-        payment_session_id: ps.id,
-        provider_order_id: providerOrderId,
-        token_sha256: tokenHash,
-        provider_state: revolutResult.state ?? null,
-        field_presence: billingContract.field_presence,
-        correlation_id: correlationId,
-        payment_stage: "pay_for_order",
-      },
-      ipAddress: clientIP,
-      userAgent: req.headers.get("user-agent") || "unknown",
-    });
+    // Success audit is telemetry-only — do not extend the submit wall.
+    scheduleEdgeBackground(
+      () =>
+        logAuditEvent(supabase, "GOOGLE_PAY_SUBMITTED", {
+          details: {
+            payment_session_id: ps.id,
+            provider_order_id: providerOrderId,
+            token_sha256: tokenHash,
+            provider_state: revolutResult.state ?? null,
+            field_presence: billingContract.field_presence,
+            correlation_id: correlationId,
+            payment_stage: "pay_for_order",
+          },
+          ipAddress: clientIP,
+          userAgent: req.headers.get("user-agent") || "unknown",
+        }),
+      "google_pay_submitted_audit",
+    );
 
     if (isFailedPaymentState(revolutResult.state)) {
       const failure = classifyGooglePaySubmitFailure({

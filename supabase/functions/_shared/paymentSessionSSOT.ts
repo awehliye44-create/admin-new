@@ -145,6 +145,12 @@ export async function markPaymentSessionAuthorised(
     /** Revolut capture_deadline — persist when present; never clear with NULL. */
     captureDeadline?: string | null;
     captureDeadlineSource?: string | null;
+    /**
+     * create-preauth only: keep AUTHORISED session write on the response path,
+     * but schedule HOLD_AUTHORISED audit telemetry after the response.
+     * Webhook / confirm callers leave this unset (await telemetry as before).
+     */
+    deferHoldTelemetry?: boolean;
   },
 ): Promise<void> {
   const orderId = String(args.providerOrderId ?? "").trim();
@@ -179,12 +185,20 @@ export async function markPaymentSessionAuthorised(
     providerOrderId: orderId,
   }, patch);
 
-  const { emitHoldTelemetry } = await import("./holdTelemetrySSOT.ts");
-  await emitHoldTelemetry(supabase, "HOLD_AUTHORISED", {
-    providerOrderId: orderId,
-    clientActionId: args.clientActionId ?? null,
-    source: "markPaymentSessionAuthorised",
-  });
+  const emit = async () => {
+    const { emitHoldTelemetry } = await import("./holdTelemetrySSOT.ts");
+    await emitHoldTelemetry(supabase, "HOLD_AUTHORISED", {
+      providerOrderId: orderId,
+      clientActionId: args.clientActionId ?? null,
+      source: "markPaymentSessionAuthorised",
+    });
+  };
+  if (args.deferHoldTelemetry) {
+    const { scheduleEdgeBackground } = await import("./scheduleEdgeBackground.ts");
+    scheduleEdgeBackground(emit, "hold_authorised_telemetry");
+    return;
+  }
+  await emit();
 }
 
 /** Customer opened Revolut checkout — not a payment confirmation. */
