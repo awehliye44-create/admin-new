@@ -157,7 +157,8 @@ async function deriveEncryptionKeyBytes(): Promise<Uint8Array> {
   const explicit = Deno.env.get(ENCRYPTION_KEY_ENV)?.trim();
   const seed = explicit && explicit.length >= 32
     ? explicit
-    : (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "onecab-payout-destination-default-key");
+    : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!seed) throw new Error("PAYOUT_DESTINATION_ENCRYPTION_KEY_UNAVAILABLE");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
   return new Uint8Array(digest);
 }

@@ -8,40 +8,69 @@ export type CorporateAuthEnsureResult =
   | { ok: true; created: boolean; userId: string }
   | { ok: false; reason: "not_corporate_contact" | "create_failed" };
 
-export async function isKnownCorporateContactEmail(
+/**
+ * Sign-in may be created only for a contact an administrator has already approved:
+ * the registered contact of an active company account, or an active member of one.
+ * Pending, rejected or suspended requests never qualify.
+ */
+export async function resolveApprovedCorporateContact(
   // deno-lint-ignore no-explicit-any
   admin: any,
   email: string,
-): Promise<boolean> {
+): Promise<{ approved: boolean; contactAccountId: string | null }> {
   const normalized = email.trim().toLowerCase();
-  if (!normalized) return false;
+  if (!normalized) return { approved: false, contactAccountId: null };
+  // ilike treats % and _ as wildcards; an address containing them must never match another contact.
+  const exact = normalized.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-  const checks: Array<{ table: string; column: string }> = [
-    { table: "corporate_accounts", column: "contact_email" },
-    { table: "corporate_users", column: "email" },
-    { table: "corporate_account_requests", column: "contact_email" },
-  ];
-
-  for (const { table, column } of checks) {
-    const { data, error } = await admin
-      .from(table)
-      .select("id")
-      .ilike(column, normalized)
-      .limit(1);
-    if (error) {
-      console.warn("[password-recovery] corporate contact lookup failed", {
-        table,
-        message: error.message,
-      });
-      continue;
-    }
-    if (Array.isArray(data) && data.length > 0) return true;
+  const { data: accounts, error: accountError } = await admin
+    .from("corporate_accounts")
+    .select("id")
+    .ilike("contact_email", exact)
+    .eq("status", "active")
+    .limit(1);
+  if (accountError) {
+    console.warn("[password-recovery] corporate account lookup failed", {
+      message: accountError.message,
+    });
+    return { approved: false, contactAccountId: null };
   }
-  return false;
+  const contactAccountId = (accounts?.[0]?.id as string | undefined) ?? null;
+  if (contactAccountId) return { approved: true, contactAccountId };
+
+  const { data: members, error: memberError } = await admin
+    .from("corporate_users")
+    .select("corporate_account_id")
+    .ilike("email", exact)
+    .eq("status", "active");
+  if (memberError) {
+    console.warn("[password-recovery] corporate member lookup failed", {
+      message: memberError.message,
+    });
+    return { approved: false, contactAccountId: null };
+  }
+  const memberAccountIds = (members ?? [])
+    .map((m: { corporate_account_id?: string | null }) => m.corporate_account_id)
+    .filter(Boolean);
+  if (memberAccountIds.length === 0) return { approved: false, contactAccountId: null };
+
+  const { data: activeAccounts, error: activeError } = await admin
+    .from("corporate_accounts")
+    .select("id")
+    .in("id", memberAccountIds)
+    .eq("status", "active")
+    .limit(1);
+  if (activeError) {
+    console.warn("[password-recovery] corporate member account lookup failed", {
+      message: activeError.message,
+    });
+    return { approved: false, contactAccountId: null };
+  }
+  return { approved: (activeAccounts ?? []).length > 0, contactAccountId: null };
 }
 
 /**
- * If email is a known corporate contact but has no Auth user, create one
+ * If email is an approved corporate contact but has no Auth user, create one
  * (email confirmed) and best-effort link corporate_users / corporate_user_accounts.
  */
 export async function ensureCorporateAuthUserForRecovery(
@@ -50,8 +79,8 @@ export async function ensureCorporateAuthUserForRecovery(
   email: string,
 ): Promise<CorporateAuthEnsureResult> {
   const normalized = email.trim().toLowerCase();
-  const known = await isKnownCorporateContactEmail(admin, normalized);
-  if (!known) return { ok: false, reason: "not_corporate_contact" };
+  const contact = await resolveApprovedCorporateContact(admin, normalized);
+  if (!contact.approved) return { ok: false, reason: "not_corporate_contact" };
 
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email: normalized,
@@ -101,7 +130,8 @@ export async function ensureCorporateAuthUserForRecovery(
     await admin
       .from("corporate_users")
       .update({ user_id: userId })
-      .ilike("email", normalized)
+      .ilike("email", normalized.replace(/[\\%_]/g, (c) => `\\${c}`))
+      .eq("status", "active")
       .is("user_id", null);
   } catch (e) {
     console.warn("[password-recovery] corporate_users link failed", {
@@ -110,12 +140,8 @@ export async function ensureCorporateAuthUserForRecovery(
   }
 
   try {
-    const { data: accounts } = await admin
-      .from("corporate_accounts")
-      .select("id")
-      .ilike("contact_email", normalized)
-      .limit(1);
-    const accountId = accounts?.[0]?.id as string | undefined;
+    // Administrator access goes only to the registered contact of an approved, active account.
+    const accountId = contact.contactAccountId;
     if (accountId && userId) {
       const { data: existing } = await admin
         .from("corporate_user_accounts")

@@ -804,6 +804,16 @@ serveWithEdgeTiming("create-trip-after-payment", corsHeaders, async (req, stages
       });
     }
 
+    const sessionOwnerUserId = String(
+      (preloadedSession as { user_id?: string | null } | null)?.user_id ?? "",
+    );
+    if (sessionOwnerUserId && sessionOwnerUserId !== user.id) {
+      log("REJECTED — payment session does not belong to user", { userId: user.id });
+      return new Response(JSON.stringify({ error: "Payment does not belong to this user" }), {
+        status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     verifiedRevolutOrder = order;
     preauthAmount = Number(order.amount ?? 0);
     preauthMetadata = (order.metadata ?? {}) as Record<string, string>;

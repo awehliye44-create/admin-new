@@ -280,7 +280,7 @@ export async function deliverDriverStatement(
         : STATEMENT_PDF_BUCKET;
       const { data: signed, error: signError } = await supabase.storage
         .from(bucket)
-        .createSignedUrl(pdfStoragePath, 60 * 60);
+        .createSignedUrl(pdfStoragePath, DRIVER_STATEMENT_LINK_TTL_SECONDS);
 
       if (signError) {
         throw new Error(`Signed URL failed: ${signError.message}`);
@@ -333,8 +333,11 @@ export async function deliverDriverStatement(
   }
 }
 
+/** Driver statement links stay usable briefly, so a removed driver cannot keep opening them. */
+const DRIVER_STATEMENT_LINK_TTL_SECONDS = 15 * 60;
+
 /**
- * One-hour link to a driver statement PDF from its storage path (admin invoice bucket
+ * Short-lived link to a driver statement PDF from its storage path (admin invoice bucket
  * or statement bucket). Returns null when the PDF has not been stored yet.
  */
 export async function freshDriverStatementPdfUrl(
@@ -346,7 +349,7 @@ export async function freshDriverStatementPdfUrl(
   if (!invoice.pdf_storage_path) return null;
   const { data: signed, error } = await supabase.storage
     .from(STATEMENT_PDF_BUCKET)
-    .createSignedUrl(invoice.pdf_storage_path, 60 * 60);
+    .createSignedUrl(invoice.pdf_storage_path, DRIVER_STATEMENT_LINK_TTL_SECONDS);
   if (error || !signed?.signedUrl) return null;
   return signed.signedUrl;
 }
@@ -362,7 +365,7 @@ async function signedUrlFromAdminInvoice(
   }
   const { data: signed, error } = await supabase.storage
     .from(ADMIN_INVOICE_BUCKET)
-    .createSignedUrl(path, 60 * 60);
+    .createSignedUrl(path, DRIVER_STATEMENT_LINK_TTL_SECONDS);
   if (error || !signed?.signedUrl) return null;
   return signed.signedUrl;
 }
@@ -417,7 +420,7 @@ export async function getDriverStatementSignedUrl(
 
   const { data: signed, error: signError } = await supabase.storage
     .from(STATEMENT_PDF_BUCKET)
-    .createSignedUrl(invoice.pdf_storage_path, 60 * 60);
+    .createSignedUrl(invoice.pdf_storage_path, DRIVER_STATEMENT_LINK_TTL_SECONDS);
 
   if (signError || !signed?.signedUrl) {
     const delivered = await deliverDriverStatement(supabase, invoiceId, { regeneratePdf: true });

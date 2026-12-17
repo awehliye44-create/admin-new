@@ -140,8 +140,8 @@ export async function bankDestinationFingerprint(args: {
   const country = args.country.trim().toUpperCase();
   const material = `ukbank|${country}|${currency}|${sort}|${acct}`;
   const seed = Deno.env.get("PAYOUT_DESTINATION_ENCRYPTION_KEY")?.trim()
-    || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
-    || "onecab-payout-destination-default-key";
+    || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!seed) throw new Error("PAYOUT_DESTINATION_ENCRYPTION_KEY_UNAVAILABLE");
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(seed),

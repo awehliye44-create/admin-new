@@ -102,9 +102,10 @@ export function assertClientActionIdOrgBound(args: {
   sessionCorporateAccountId: string | null | undefined;
   authoritativeCorporateAccountId: string;
 }): { ok: true } | { ok: false; code: "CLIENT_ACTION_ORG_REUSE_DENIED" } {
+  // Only called for a record that already exists: one with no company binding
+  // belongs to another flow and must never be returned to a corporate caller.
   const sid = String(args.sessionCorporateAccountId ?? "").trim();
-  if (!sid) return { ok: true }; // new key
-  if (sid !== args.authoritativeCorporateAccountId) {
+  if (!sid || sid !== args.authoritativeCorporateAccountId) {
     return { ok: false, code: "CLIENT_ACTION_ORG_REUSE_DENIED" };
   }
   return { ok: true };

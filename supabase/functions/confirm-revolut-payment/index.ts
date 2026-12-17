@@ -27,6 +27,33 @@ const corsHeaders = {
 
 const FAILED_STATES = new Set(["FAILED", "CANCELLED", "REFUNDED"]);
 
+/**
+ * Payment history may be marked failed only for an order the signed-in caller owns.
+ * The booking id is taken from the owned record, never from the request.
+ */
+async function resolveOwnedLedgerTarget(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  userId: string,
+  orderId: string,
+  order: { metadata?: Record<string, string | undefined> | null } | null | undefined,
+): Promise<{ owned: boolean; clientActionId: string | null }> {
+  const { data: session } = await supabase
+    .from("payment_sessions")
+    .select("user_id, client_action_id")
+    .eq("provider_order_id", orderId)
+    .maybeSingle();
+  if (session) {
+    return String(session.user_id ?? "") === userId
+      ? { owned: true, clientActionId: (session.client_action_id as string | null) ?? null }
+      : { owned: false, clientActionId: null };
+  }
+  if (order?.metadata?.customer_user_id === userId) {
+    return { owned: true, clientActionId: order.metadata.client_action_id ?? null };
+  }
+  return { owned: false, clientActionId: null };
+}
+
 serveWithEdgeTiming("confirm-revolut-payment", corsHeaders, async (req, stages) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -299,7 +326,7 @@ serveWithEdgeTiming("confirm-revolut-payment", corsHeaders, async (req, stages) 
           if (mapping.terminal) {
             await markRevolutAuthLedgerFailed(supabase, {
               orderId,
-              clientActionId: body.client_action_id,
+              clientActionId: (sessionRow.client_action_id as string | null) ?? null,
               orderState: mapping.lifecycle_provider_state,
               providerErrorMessage: mapping.failure_reason ?? mapping.decline_reason,
               providerErrorType: mapping.decline_reason,
@@ -332,14 +359,17 @@ serveWithEdgeTiming("confirm-revolut-payment", corsHeaders, async (req, stages) 
             });
           }
         } else if (mapping.terminal) {
-          await markRevolutAuthLedgerFailed(supabase, {
-            orderId,
-            clientActionId: body.client_action_id,
-            orderState: mapping.lifecycle_provider_state,
-            providerErrorMessage: mapping.failure_reason ?? mapping.decline_reason,
-            providerErrorType: mapping.decline_reason,
-            source: "confirm-revolut-payment",
-          }).catch(() => {});
+          const target = await resolveOwnedLedgerTarget(supabase, userId, orderId, order);
+          if (target.owned) {
+            await markRevolutAuthLedgerFailed(supabase, {
+              orderId,
+              clientActionId: target.clientActionId,
+              orderState: mapping.lifecycle_provider_state,
+              providerErrorMessage: mapping.failure_reason ?? mapping.decline_reason,
+              providerErrorType: mapping.decline_reason,
+              source: "confirm-revolut-payment",
+            }).catch(() => {});
+          }
           return json({
             confirmed: false,
             failed: true,
@@ -367,14 +397,17 @@ serveWithEdgeTiming("confirm-revolut-payment", corsHeaders, async (req, stages) 
     }
 
     if (FAILED_STATES.has(state)) {
-      await markRevolutAuthLedgerFailed(supabase, {
-        orderId,
-        clientActionId: body.client_action_id,
-        orderState: state,
-        providerErrorMessage: body.provider_error_message ?? confirmation.reason,
-        providerErrorType: body.provider_error_type,
-        source: "confirm-revolut-payment",
-      });
+      const target = await resolveOwnedLedgerTarget(supabase, userId, orderId, order);
+      if (target.owned) {
+        await markRevolutAuthLedgerFailed(supabase, {
+          orderId,
+          clientActionId: target.clientActionId,
+          orderState: state,
+          providerErrorMessage: body.provider_error_message ?? confirmation.reason,
+          providerErrorType: body.provider_error_type,
+          source: "confirm-revolut-payment",
+        });
+      }
       // Align with webhook: terminalize payment_sessions out of pending_payment.
       const { data: sessionRow } = await supabase
         .from("payment_sessions")

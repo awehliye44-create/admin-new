@@ -10,7 +10,7 @@ import {
   successResponse,
   errorResponse,
 } from "../_shared/security.ts";
-import { requireAdminOrService, escapeHtml } from "../_shared/callerGate.ts";
+import { requireSignedInOrService, escapeHtml } from "../_shared/callerGate.ts";
 import {
   fcmProjectIdFromServiceAccount,
   getFcmHttpV1AccessToken,
@@ -40,8 +40,12 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return handleCORSPreflight();
   }
-  const callerGate = await requireAdminOrService(req);
+  // Customer pushes are sent only by the app's own server flows, never by a signed-in account.
+  const callerGate = await requireSignedInOrService(req);
   if (!callerGate.ok) return callerGate.response;
+  if (!callerGate.isService) {
+    return errorResponse("FORBIDDEN", "Server callers only", 403);
+  }
 
   const clientIP = getClientIP(req);
   const rateLimitResult = checkRateLimit(clientIP, RATE_LIMIT_CONFIG);

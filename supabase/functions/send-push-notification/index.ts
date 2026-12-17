@@ -271,45 +271,20 @@ serve(async (req) => {
     const vapidPublicKey = Deno.env.get("VAPID_PUBLIC_KEY")!;
     const vapidPrivateKey = Deno.env.get("VAPID_PRIVATE_KEY")!;
 
-    // --- Authentication: only allow service-role or admin callers ---
+    // --- Authentication: server-to-server callers only ---
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : "";
+    if (!token) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const token = authHeader.replace("Bearer ", "");
-
-    // If the token is the service role key, allow (server-to-server call)
-    const isServiceRole = token === supabaseServiceKey;
-
-    if (!isServiceRole) {
-      // Validate as a user JWT and check for admin role
-      const supabaseAuth = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
-        global: { headers: { Authorization: authHeader } },
+    if (token !== supabaseServiceKey) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
-      const { data: claims, error: claimsError } = await supabaseAuth.auth.getUser(token);
-      if (claimsError || !claims?.user) {
-        return new Response(JSON.stringify({ error: "Unauthorized" }), {
-          status: 401,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      // Only admins can call this directly (non-service-role)
-      const adminCheck = createClient(supabaseUrl, supabaseServiceKey);
-      const { data: roleData } = await adminCheck
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", claims.user.id)
-        .eq("role", "admin")
-        .maybeSingle();
-      if (!roleData) {
-        return new Response(JSON.stringify({ error: "Forbidden" }), {
-          status: 403,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
     }
     // --- End authentication ---
 

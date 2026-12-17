@@ -122,6 +122,20 @@ export async function upsertPaymentSessionPending(
     row.advance_window_validated_scheduled_at = input.advanceWindowValidatedScheduledAt;
   }
 
+  const { data: owned, error: ownerError } = await supabase
+    .from("payment_sessions")
+    .select("user_id")
+    .eq("client_action_id", input.clientActionId)
+    .maybeSingle();
+  if (ownerError) {
+    console.warn("[paymentSessionSSOT] owner check failed", ownerError.message);
+    return { sessionId: null, error: ownerError.message };
+  }
+  if (owned && String(owned.user_id ?? "") !== String(input.userId ?? "")) {
+    console.warn("[paymentSessionSSOT] client_action_id owned by another account");
+    return { sessionId: null, error: "CLIENT_ACTION_ID_CONFLICT" };
+  }
+
   const { data, error } = await supabase
     .from("payment_sessions")
     .upsert(row, { onConflict: "client_action_id" })

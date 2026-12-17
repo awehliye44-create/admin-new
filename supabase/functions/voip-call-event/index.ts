@@ -16,6 +16,14 @@ import {
   TRIP_COMMUNICATION_ERROR,
 } from "../_shared/tripCommunicationSsot.ts";
 
+const ALLOWED_END_REASONS = new Set<string>(Object.values(VOIP_END_REASON));
+
+/** Only known end reasons reach call logs and the other party's push. */
+function resolveEndReason(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return ALLOWED_END_REASONS.has(value) ? value : VOIP_END_REASON.CLIENT_ENDED;
+}
+
 interface VoipCallEventRequest {
   trip_id?: string;
   call_log_id?: string;
@@ -163,7 +171,7 @@ Deno.serve(async (req) => {
         0,
         Number.isFinite(body.duration_seconds) ? Math.floor(body.duration_seconds!) : 0,
       );
-      const endReason = body.end_reason?.trim() || VOIP_END_REASON.CLIENT_ENDED;
+      const endReason = resolveEndReason(body.end_reason);
       await finalizeVoipCallLog(serviceClient, logId, {
         duration_seconds: durationSeconds,
         end_reason: endReason,
@@ -178,7 +186,7 @@ Deno.serve(async (req) => {
 
     const result = await terminateVoipSession(serviceClient, {
       callId: logId,
-      endReason: body.end_reason?.trim() || VOIP_END_REASON.CLIENT_ENDED,
+      endReason: resolveEndReason(body.end_reason),
       status: "completed",
       livekitUrl,
       livekitApiKey,

@@ -472,6 +472,15 @@ export async function createRevolutPreauthResponse(
   merchant = merchantResult;
   ledgerOrderId = ledgerId;
   prefetchedQuoteRevalidate = quotePrefetch;
+  const existingSessionOwner = String(existingSession?.user_id ?? "");
+  if (existingSession && userId && existingSessionOwner !== userId) {
+    // A booking request id belongs to the account that created it.
+    return jsonResponseWithPreauthTiming({
+      error: "This booking request has already been used.",
+      code: "CLIENT_ACTION_ID_CONFLICT",
+      charge_state: "no_charge",
+    }, corsHeaders, 409, edgeTiming);
+  }
   const sessionOrderId = (existingSession?.provider_order_id as string | undefined) ?? null;
   paymentSessionId = (existingSession?.id as string | undefined) ?? null;
   existingOrderId = sessionOrderId || ledgerOrderId;

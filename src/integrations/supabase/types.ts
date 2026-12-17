@@ -37619,6 +37619,7 @@ export type Database = {
         Returns: boolean
       }
       staff_has_page_access: { Args: { p_page_slug: string }; Returns: boolean }
+      staff_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       staff_is_active_owner: {
         Args: Record<PropertyKey, never>
         Returns: boolean

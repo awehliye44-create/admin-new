@@ -48,6 +48,7 @@ function baseDeps(
       financial_model: "PLATFORM_COLLECTED",
     }) as never,
     inspectProviderOrder: async () => ({ id: "ord_1", state: "COMPLETED" }),
+    isRecordedProviderOrder: async () => true,
     ...overrides,
   };
 }
@@ -116,6 +117,22 @@ Deno.test("inspect provider upstream failure returns 502, not 200", async () => 
   assertEquals(body.success, false);
   assertStringIncludes(String(body.error), "upstream");
   assertEquals(typeof body.provider_verification_message, "string");
+});
+
+Deno.test("inspecting an order not recorded in the app returns 404 without a provider call", async () => {
+  let providerCalled = false;
+  const res = await post(
+    { inspect_provider_order_id: "ord_unknown" },
+    baseDeps({
+      isRecordedProviderOrder: async () => false,
+      inspectProviderOrder: async () => {
+        providerCalled = true;
+        return {};
+      },
+    }),
+  );
+  assertEquals(res.status, 404);
+  assertEquals(providerCalled, false);
 });
 
 Deno.test("omitted tab defaults to captured", () => {

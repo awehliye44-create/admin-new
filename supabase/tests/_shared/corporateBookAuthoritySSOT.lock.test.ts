@@ -93,6 +93,23 @@ Deno.test("cannot reuse another org client_action_id", () => {
   if (!r.ok) assertEquals(r.code, "CLIENT_ACTION_ORG_REUSE_DENIED");
 });
 
+Deno.test("an existing record with no company binding is never returned", () => {
+  for (const sid of [null, undefined, "", "  "]) {
+    const r = assertClientActionIdOrgBound({
+      sessionCorporateAccountId: sid,
+      authoritativeCorporateAccountId: orgA,
+    });
+    assertEquals(r.ok, false);
+  }
+  assertEquals(
+    assertClientActionIdOrgBound({
+      sessionCorporateAccountId: orgA,
+      authoritativeCorporateAccountId: orgA,
+    }).ok,
+    true,
+  );
+});
+
 Deno.test("wallet/invoice unavailable unless implemented+enabled", () => {
   assertEquals(
     assertPaymentMethodAllowed({

@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Active staff admins can read settings" ON public.admin_settings;

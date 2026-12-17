@@ -117,6 +117,12 @@ export type AdminPaymentSessionsHandlerDeps = {
     supabase: any;
     orderId: string;
   }) => Promise<Record<string, unknown>>;
+  /** True only when the order id is already recorded against a payment session. */
+  isRecordedProviderOrder: (args: {
+    // deno-lint-ignore no-explicit-any
+    supabase: any;
+    orderId: string;
+  }) => Promise<boolean>;
 };
 
 /** Staff must hold Payment Sessions page access; any active staff profile is not enough. */
@@ -141,6 +147,15 @@ export const defaultAdminPaymentSessionsDeps: AdminPaymentSessionsHandlerDeps = 
       orderId,
     );
     return sanitiseRevolutOrder(order as unknown as Record<string, unknown>);
+  },
+  isRecordedProviderOrder: async ({ supabase, orderId }) => {
+    const { data, error } = await supabase
+      .from("payment_sessions")
+      .select("id")
+      .eq("provider_order_id", orderId)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) && data.length > 0;
   },
 };
 
@@ -184,6 +199,19 @@ export async function handleAdminPaymentSessions(
     }
 
     if (parsed.data.inspect_provider_order_id) {
+      // Only orders already recorded against a payment session may be inspected.
+      let known = false;
+      try {
+        known = await deps.isRecordedProviderOrder({
+          supabase: gate.supabase,
+          orderId: parsed.data.inspect_provider_order_id,
+        });
+      } catch {
+        return jsonResponse({ success: false, error: "Could not verify provider order" }, 500);
+      }
+      if (!known) {
+        return jsonResponse({ success: false, error: "Provider order not found" }, 404);
+      }
       try {
         const sanitised = await deps.inspectProviderOrder({
           supabase: gate.supabase,
