@@ -1,5 +1,7 @@
 # Roadmap — Roles & Permissions
 
+- [x] Restored the Trip History vehicle registration, council verification and booking-register interface after the current app version lost the earlier licensing commits; 7 interface/export tests and 22 isolated database checks pass, with preserved trip records unchanged. Signed-in screen verification is unavailable for the user-managed Supabase project.
+
 - [x] Fix the shared admin module-import recovery: retry failed downloads, scope reloads per route, and replace persistent crashes with a retry action. Six focused tests pass; a real-browser retry loaded the Service Areas component without errors. The signed-in preview disconnected during navigation, so the full signed-in screen remains unverified.
 
 - [x] Verify trip-detail monitoring finding: later migration already restored signed-in lookup access; closed as stale.

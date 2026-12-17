@@ -288,7 +288,7 @@ export default function ServiceAreaPricing() {
       enabled: scheduledFeeEnabled,
       poundsText: scheduledFeePoundsText,
     });
-    if (!feeCheck.ok) {
+    if (feeCheck.ok === false) {
       toast.error(feeCheck.error);
       return;
     }

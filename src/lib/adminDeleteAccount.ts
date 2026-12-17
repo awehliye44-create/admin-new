@@ -80,11 +80,15 @@ export async function invokeAdminDeleteAccount(input: {
     };
   }
 
-  const payload = data as AdminDeleteAccountSuccess & {
-    ok?: boolean;
-    error?: string;
-    code?: string;
-  } | null;
+  // `ok` is widened to boolean here so the failure branch below stays comparable;
+  // the success shape is rebuilt explicitly at the return.
+  const payload = data as
+    | (Omit<AdminDeleteAccountSuccess, 'ok'> & {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+      })
+    | null;
 
   if (!payload || payload.ok === false || payload.error) {
     return {
