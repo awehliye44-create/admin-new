@@ -313,9 +313,18 @@ export function createPreauthEdgeTiming(startedAtMs = Date.now()): PreauthEdgeTi
         body.booking_milestones && typeof body.booking_milestones === "object"
           ? (body.booking_milestones as Record<string, unknown>)
           : {};
+      // Alias client_action_id for Book→Broadcast correlation (client + Edge + session + trip).
+      const correlationRaw = body.client_action_id ?? body.book_correlation_id;
+      const book_correlation_id =
+        typeof correlationRaw === "string" && correlationRaw.trim().length > 0
+          ? correlationRaw.trim()
+          : undefined;
       return {
         ...body,
         ...flat,
+        ...(book_correlation_id
+          ? { book_correlation_id, client_action_id: book_correlation_id }
+          : {}),
         booking_milestones: {
           ...existingMilestones,
           ...flat.booking_milestones,
