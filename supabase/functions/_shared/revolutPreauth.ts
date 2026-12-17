@@ -725,6 +725,10 @@ export async function createRevolutPreauthResponse(
   // on every successful Instant + Scheduled preauth (MK P0 2026-11-12).
   let advanceWindowValidatedAt: string | null = null;
   let advanceWindowValidatedScheduledAt: string | null = null;
+  // Same hoist rule: Rank 1 re-stamps booking_payment_quote_id on the order-link
+  // upsert (outside this try). An inner `let opaqueQuote` → ReferenceError
+  // `opaqueQuote is not defined` and cancelled every Book (2026-12-17).
+  let opaqueQuote: BookingPaymentQuoteRow | null = null;
   const orderCreateFailed = async (err: unknown) => {
     const revolutErr = err as { message?: string; status?: number };
     // Plain objects thrown by revolutMerchantRequest stringify as [object Object].
@@ -845,7 +849,7 @@ export async function createRevolutPreauthResponse(
     // NO_REPRICE_AFTER_BOOK_TAP: quoted total wins over live estimate-fare.
     let rideFarePence = estimatedTotalPence;
     let bufferPenceForSession = bufferPence;
-    let opaqueQuote: BookingPaymentQuoteRow | null = null;
+    opaqueQuote = null;
     const opaqueQuoteId = String(
       receivableConsent.booking_payment_quote_id ?? "",
     ).trim() || null;
