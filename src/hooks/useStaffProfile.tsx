@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, createContext, useContext, ReactNode 
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { isCatalogPageSlug } from '../../shared/adminPageCatalogSSOT';
+import { staffRoleDisplayName } from '@/lib/staffRoleDisplayName';
 
 export type StaffRole = 'super_admin' | 'admin' | 'operator' | 'finance_manager' | 'customer_support' | 'compliance_officer';
 
@@ -50,7 +51,7 @@ const StaffProfileContext = createContext<StaffProfileContextType | undefined>(u
 
 const ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: 'Super Admin',
-  admin: 'Admin',
+  admin: 'Manager',
   operator: 'Operator',
   finance_manager: 'Finance Manager',
   customer_support: 'Customer Support',
@@ -174,7 +175,9 @@ export function StaffProfileProvider({ children }: { children: ReactNode }) {
 
       const resolvedProfile: StaffProfile = {
         ...(profile as unknown as StaffProfile),
-        role_name: (profile as any).staff_roles_catalog?.name ?? undefined,
+        role_name: (profile as any).staff_roles_catalog?.name
+          ? staffRoleDisplayName((profile as any).staff_roles_catalog.name)
+          : undefined,
       };
       setStaffProfile(resolvedProfile);
 

@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { adminServiceAreasLookup } from '@/lib/adminPageGatedData';
+import { staffRoleDisplayName } from '@/lib/staffRoleDisplayName';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffProfile, StaffRole, ROLE_LABELS, ROLE_PREFIXES } from '@/hooks/useStaffProfile';
 import { useRoleCapabilities } from '@/hooks/useRoleCapabilities';
@@ -148,7 +149,7 @@ interface ServiceArea {
 
 const ROLE_CONFIG: Record<StaffRole, { label: string; icon: typeof Crown; color: string; prefix: string }> = {
   super_admin: { label: 'Super Admin', icon: Crown, color: 'bg-amber-500/10 text-amber-500 border-amber-500/30', prefix: 'SA' },
-  admin: { label: 'Admin', icon: ShieldCheck, color: 'bg-blue-500/10 text-blue-500 border-blue-500/30', prefix: 'AD' },
+  admin: { label: 'Manager', icon: ShieldCheck, color: 'bg-blue-500/10 text-blue-500 border-blue-500/30', prefix: 'AD' },
   operator: { label: 'Operator', icon: UserCog, color: 'bg-green-500/10 text-green-500 border-green-500/30', prefix: 'OP' },
   finance_manager: { label: 'Finance Manager', icon: DollarSign, color: 'bg-purple-500/10 text-purple-500 border-purple-500/30', prefix: 'FM' },
   customer_support: { label: 'Customer Support', icon: Headphones, color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30', prefix: 'CS' },
@@ -270,7 +271,7 @@ export default function RolesPermissions() {
       setError(`Could not load roles: ${rolesErr.message}`);
       return;
     }
-    setRoles((data || []) as CatalogRole[]);
+    setRoles((data || []).map(role => ({ ...role, name: staffRoleDisplayName(role.name) })) as CatalogRole[]);
   }, []);
   const roleById = (id: string | null | undefined) => roles.find(r => r.id === id);
   const roleName = (id: string | null | undefined) => roleById(id)?.name ?? 'Unknown role';
@@ -771,7 +772,7 @@ export default function RolesPermissions() {
         {([
           { key: 'total', label: 'Total Staff', icon: Users, color: 'text-primary' },
           { key: 'super_admin', label: 'Super Admins', icon: Crown, color: 'text-amber-500' },
-          { key: 'admin', label: 'Admins', icon: ShieldCheck, color: 'text-blue-500' },
+          { key: 'admin', label: 'Managers', icon: ShieldCheck, color: 'text-blue-500' },
           { key: 'operator', label: 'Operators', icon: UserCog, color: 'text-green-500' },
           { key: 'finance_manager', label: 'Finance', icon: DollarSign, color: 'text-purple-500' },
           { key: 'customer_support', label: 'Support', icon: Headphones, color: 'text-cyan-500' },
