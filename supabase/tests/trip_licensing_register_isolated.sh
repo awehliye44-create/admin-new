@@ -2,7 +2,7 @@
 # Isolated local Postgres only; never connects to the Supabase project.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PG_BIN="${PG_BIN:-$(dirname "$(command -v initdb)")}"
+PG_BIN="${PG_BIN:-$(dirname "$(readlink -f "$(command -v initdb)")")}"
 DATA="$(mktemp -d /tmp/trip-licensing-register-tests.XXXXXX)"
 PORT="${PORT:-55458}"
 RUN=()
@@ -44,4 +44,5 @@ PY
 "${PSQL[@]}" -f "$HERE/trip_licensing_register_isolated.setup.sql"
 "${PSQL[@]}" -f "$DATA/functions.sql"
 "${PSQL[@]}" -f "$HERE/trip_licensing_register_isolated.sql"
+"${PSQL[@]}" -f "$HERE/trip_licensing_verification_correction.sql"
 echo TRIP_LICENSING_REGISTER_TESTS_PASSED

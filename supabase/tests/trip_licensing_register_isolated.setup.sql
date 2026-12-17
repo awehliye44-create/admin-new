@@ -20,7 +20,8 @@ CREATE TABLE public.drivers (
   id uuid PRIMARY KEY,
   driver_code text,
   first_name text,
-  last_name text
+  last_name text,
+  approval_status text DEFAULT 'approved'
 );
 CREATE TABLE public.service_areas (id uuid PRIMARY KEY, name text);
 CREATE TABLE public.trips (
