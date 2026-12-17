@@ -43,3 +43,19 @@ Deno.test("preauthEdgeTiming flat fields include edge_total and revolut split", 
     throw new Error("booking_milestones.hold_duration_ms missing on processing path");
   }
 });
+
+Deno.test("preauthEdgeTiming attachToBody stamps book_correlation_id from client_action_id", () => {
+  const t = createPreauthEdgeTiming(1_000);
+  t.markAuthStart();
+  t.markAuthEnd();
+  const body = t.attachToBody({
+    success: true,
+    client_action_id: "cai-corr-1",
+  }) as Record<string, unknown>;
+  if (body.book_correlation_id !== "cai-corr-1") {
+    throw new Error(`book_correlation_id missing: ${String(body.book_correlation_id)}`);
+  }
+  if (body.client_action_id !== "cai-corr-1") {
+    throw new Error("client_action_id must remain the shared correlation id");
+  }
+});
