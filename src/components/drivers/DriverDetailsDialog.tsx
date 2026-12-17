@@ -60,6 +60,7 @@ import {
   type DocumentReviewTarget,
 } from '@/components/documents/DocumentReviewDialog';
 import { AdminVehicleReasonDialog } from '@/components/vehicles/AdminVehicleReasonDialog';
+import { VehicleRegistrationPlate } from '@/components/vehicles/VehicleRegistrationPlate';
 import {
   adminResolveDocumentVehicleLink,
   adminSuspendDriverVehicle,
@@ -1173,7 +1174,7 @@ export function DriverDetailsDialog({
                                     <p className="text-xs text-muted-foreground">
                                       {item.vehicleScoped
                                         ? activeVehicle
-                                          ? `Active vehicle · ${activeVehicle.license_plate || 'registration on file'}`
+                                          ? <>Active vehicle · <VehicleRegistrationPlate registration={activeVehicle.license_plate} /></>
                                           : 'Active vehicle · none assigned'
                                         : 'Driver document'}
                                     </p>
@@ -1417,9 +1418,10 @@ export function DriverDetailsDialog({
                                   </Badge>
                                 )}
                               </div>
-                              <p className="text-sm text-muted-foreground">
-                                {vehicle.color} • {vehicle.license_plate}
-                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                                <span>{vehicle.color}</span>
+                                <VehicleRegistrationPlate registration={vehicle.license_plate} />
+                              </div>
                               <p className="text-xs text-muted-foreground mt-1">
                                 Vehicle documents retained for Admin history.
                               </p>

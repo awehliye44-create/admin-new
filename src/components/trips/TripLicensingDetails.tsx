@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { fetchTripLicensingDetails } from '@/lib/tripLicensingRegister';
+import { VehicleRegistrationPlate } from '@/components/vehicles/VehicleRegistrationPlate';
 
 export function TripLicensingDetails({ tripId }: { tripId: string }) {
   const query = useQuery({
@@ -39,11 +40,7 @@ export function TripLicensingDetails({ tripId }: { tripId: string }) {
             <div>
               <Label className="text-xs text-muted-foreground">Vehicle registration</Label>
               <p className="mt-1">
-                {query.data.vehicle_registration ? (
-                  <span className="vehicle-registration-plate">{query.data.vehicle_registration}</span>
-                ) : (
-                  <span className="font-medium text-muted-foreground">Not recorded</span>
-                )}
+                <VehicleRegistrationPlate registration={query.data.vehicle_registration} />
               </p>
             </div>
             <div>

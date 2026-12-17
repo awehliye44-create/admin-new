@@ -14,6 +14,7 @@ import {
 import { VehicleChangeReviewDialog } from '@/components/vehicles/VehicleChangeReviewDialog';
 import { AdminVehicleEditDialog } from '@/components/vehicles/AdminVehicleEditDialog';
 import { AdminVehicleReasonDialog } from '@/components/vehicles/AdminVehicleReasonDialog';
+import { VehicleRegistrationPlate } from '@/components/vehicles/VehicleRegistrationPlate';
 import { supabase } from '@/integrations/supabase/client';
 import { adminLookupByIds, adminPageSelect } from '@/lib/adminPageGatedData';
 import {
@@ -100,9 +101,6 @@ function vehicleStatusBadge(vehicle: Vehicle) {
   }
   return <Badge variant="secondary">Inactive</Badge>;
 }
-
-const displayPlate = (plate: string) =>
-  plate?.startsWith('DELETED-') ? 'Released' : plate;
 
 type VehicleChangeRequest = VehicleChangeRequestRow;
 
@@ -298,7 +296,7 @@ export default function Vehicles() {
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {req.vehicle
-                          ? `${req.vehicle.year} ${req.vehicle.make} ${req.vehicle.model} (${req.vehicle.license_plate})`
+                          ? <div className="space-y-1"><div>{req.vehicle.year} {req.vehicle.make} {req.vehicle.model}</div><VehicleRegistrationPlate registration={req.vehicle.license_plate} /></div>
                           : '—'}
                       </TableCell>
                       <TableCell>
@@ -306,8 +304,9 @@ export default function Vehicles() {
                       </TableCell>
                       <TableCell className="font-medium">
                         {req.requested_year} {req.requested_make} {req.requested_model}
-                        <div className="text-xs text-muted-foreground">
-                          {req.requested_color} · {req.requested_license_plate}
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span>{req.requested_color}</span>
+                          <VehicleRegistrationPlate registration={req.requested_license_plate} />
                         </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground text-sm">
@@ -391,7 +390,7 @@ export default function Vehicles() {
                       <TableCell className="font-medium">
                         {vehicle.year} {vehicle.make} {vehicle.model}
                       </TableCell>
-                      <TableCell>{displayPlate(vehicle.license_plate)}</TableCell>
+                      <TableCell><VehicleRegistrationPlate registration={vehicle.license_plate} /></TableCell>
                       <TableCell>{vehicle.color}</TableCell>
                       <TableCell className="text-muted-foreground">
                         {vehicle.driver
@@ -487,7 +486,10 @@ export default function Vehicles() {
                         )}
                       </TableCell>
                       <TableCell>
-                        {req.requested_year} {req.requested_make} {req.requested_model} ({req.requested_license_plate})
+                        <div className="space-y-1">
+                          <div>{req.requested_year} {req.requested_make} {req.requested_model}</div>
+                          <VehicleRegistrationPlate registration={req.requested_license_plate} />
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge
