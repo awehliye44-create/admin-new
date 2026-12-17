@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Car, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Loader2, ShieldCheck } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,9 +38,12 @@ export function TripLicensingDetails({ tripId }: { tripId: string }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Label className="text-xs text-muted-foreground">Vehicle registration</Label>
-              <p className="font-medium flex items-center gap-1.5">
-                <Car className="h-3.5 w-3.5 text-muted-foreground" />
-                {query.data.vehicle_registration || 'Not recorded'}
+              <p className="mt-1">
+                {query.data.vehicle_registration ? (
+                  <span className="vehicle-registration-plate">{query.data.vehicle_registration}</span>
+                ) : (
+                  <span className="font-medium text-muted-foreground">Not recorded</span>
+                )}
               </p>
             </div>
             <div>
