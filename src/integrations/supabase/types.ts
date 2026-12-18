@@ -4774,6 +4774,7 @@ export type Database = {
           expires_at: string | null
           id: string
           is_active: boolean
+          last_redeemed_trip_id: string | null
           max_uses: number
           min_fare: number
           notes: string | null
@@ -4790,6 +4791,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           is_active?: boolean
+          last_redeemed_trip_id?: string | null
           max_uses?: number
           min_fare?: number
           notes?: string | null
@@ -4805,6 +4807,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           is_active?: boolean
+          last_redeemed_trip_id?: string | null
           max_uses?: number
           min_fare?: number
           notes?: string | null
@@ -4831,6 +4834,34 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "customers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "admin_trip_lifecycle_fees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "available_scheduled_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_lifecycle_audit"
+            referencedColumns: ["trip_id"]
           },
         ]
       }
@@ -21539,6 +21570,61 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      personal_voucher_redemptions: {
+        Row: {
+          redeemed_at: string
+          trip_id: string
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          redeemed_at?: string
+          trip_id: string
+          voucher_id: string
+        }
+        Update: {
+          redeemed_at?: string
+          trip_id?: string
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "admin_trip_lifecycle_fees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "available_scheduled_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_lifecycle_audit"
+            referencedColumns: ["trip_id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "customer_personal_vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       places: {
         Row: {
