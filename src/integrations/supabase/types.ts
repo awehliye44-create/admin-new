@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "17.1"
+    PostgrestVersion: "17.2"
   }
   public: {
     Tables: {
@@ -4835,6 +4835,34 @@ export type Database = {
             referencedRelation: "customers"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "admin_trip_lifecycle_fees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "available_scheduled_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_personal_vouchers_last_redeemed_trip_id_fkey"
+            columns: ["last_redeemed_trip_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_lifecycle_audit"
+            referencedColumns: ["trip_id"]
+          },
         ]
       }
       customer_push_tokens: {
@@ -7250,6 +7278,67 @@ export type Database = {
             referencedColumns: ["driver_id"]
           },
         ]
+      }
+      driver_alert_sound_device_status: {
+        Row: {
+          app_version: string | null
+          configured_version: string | null
+          created_at: string
+          driver_id: string | null
+          effective_source: string
+          event_key: string
+          failure_reason: string | null
+          installation_id: string
+          installed_version: string | null
+          last_synced_at: string
+          loaded_update_id: string | null
+          locked_sound: boolean
+          outcome: string
+          platform: string
+          runtime_version: string | null
+          sound_uri_class: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          driver_id?: string | null
+          effective_source: string
+          event_key: string
+          failure_reason?: string | null
+          installation_id: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome: string
+          platform: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Update: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          driver_id?: string | null
+          effective_source?: string
+          event_key?: string
+          failure_reason?: string | null
+          installation_id?: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome?: string
+          platform?: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       driver_alerts: {
         Row: {
@@ -14995,6 +15084,7 @@ export type Database = {
           fairness_idle_minutes: number
           fleet_max_pickup_distance_miles: number | null
           id: string
+          jit_adaptive_postpone_enabled: boolean
           jit_auto_activate_enabled: boolean
           jit_eta_spike_confirm_samples: number
           jit_local_safety_buffer_minutes: number
@@ -15100,6 +15190,7 @@ export type Database = {
           fairness_idle_minutes?: number
           fleet_max_pickup_distance_miles?: number | null
           id?: string
+          jit_adaptive_postpone_enabled?: boolean
           jit_auto_activate_enabled?: boolean
           jit_eta_spike_confirm_samples?: number
           jit_local_safety_buffer_minutes?: number
@@ -15204,6 +15295,7 @@ export type Database = {
           fairness_idle_minutes?: number
           fleet_max_pickup_distance_miles?: number | null
           id?: string
+          jit_adaptive_postpone_enabled?: boolean
           jit_auto_activate_enabled?: boolean
           jit_eta_spike_confirm_samples?: number
           jit_local_safety_buffer_minutes?: number
@@ -21479,6 +21571,61 @@ export type Database = {
         }
         Relationships: []
       }
+      personal_voucher_redemptions: {
+        Row: {
+          redeemed_at: string
+          trip_id: string
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          redeemed_at?: string
+          trip_id: string
+          voucher_id: string
+        }
+        Update: {
+          redeemed_at?: string
+          trip_id?: string
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "admin_trip_lifecycle_fees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "available_scheduled_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_lifecycle_audit"
+            referencedColumns: ["trip_id"]
+          },
+          {
+            foreignKeyName: "personal_voucher_redemptions_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "customer_personal_vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       places: {
         Row: {
           address: string
@@ -26547,6 +26694,77 @@ export type Database = {
           },
         ]
       }
+      trip_record_corrections: {
+        Row: {
+          actor_role: string | null
+          changed_by: string | null
+          changed_by_name: string | null
+          created_at: string
+          id: string
+          new_values: NonNullable<Json>
+          previous_values: NonNullable<Json>
+          reason: string
+          trip_id: string
+          trip_reference: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_role?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          new_values: NonNullable<Json>
+          previous_values: NonNullable<Json>
+          reason: string
+          trip_id: string
+          trip_reference?: string | null
+        }
+        Update: {
+          actor_role?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          new_values?: NonNullable<Json>
+          previous_values?: NonNullable<Json>
+          reason?: string
+          trip_id?: string
+          trip_reference?: string | null
+        }
+        Relationships: []
+      }
+      trip_record_export_log: {
+        Row: {
+          actor_name: string | null
+          actor_user_id: string | null
+          created_at: string
+          filters: NonNullable<Json>
+          format: string
+          id: string
+          record_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          filters?: NonNullable<Json>
+          format: string
+          id?: string
+          record_count?: number
+        }
+        Update: {
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          filters?: NonNullable<Json>
+          format?: string
+          id?: string
+          record_count?: number
+        }
+        Relationships: []
+      }
       trip_route_cache: {
         Row: {
           cached_at: string
@@ -27108,10 +27326,12 @@ export type Database = {
           dispatch_status: string | null
           distance_unit: string | null
           driver_checked_in_at: string | null
+          driver_code_snapshot: string | null
           driver_confirm_deadline_at: string | null
           driver_id: string | null
           driver_location_lat: number | null
           driver_location_lng: number | null
+          driver_name_snapshot: string | null
           driver_net_amount: number | null
           driver_net_before_tip_pence: number | null
           driver_net_pence: number | null
@@ -27193,6 +27413,8 @@ export type Database = {
           last_eta_calculated_at: string | null
           last_eta_minutes: number | null
           late_cancel_fee_pence: number | null
+          licensing_council_snapshot: string | null
+          licensing_council_verified: boolean
           locked_base_fare_pence: number | null
           locked_offer_type: string | null
           max_broadcast_rounds: number | null
@@ -27313,6 +27535,11 @@ export type Database = {
           scheduled_jit_eta_observed_at: string | null
           scheduled_jit_eta_source: string | null
           scheduled_jit_eta_spike_samples: number
+          scheduled_jit_postpone_candidate_at: string | null
+          scheduled_jit_postpone_confirm_samples: number
+          scheduled_jit_postpone_evidence_key: string | null
+          scheduled_jit_postpone_observed_at: string | null
+          scheduled_jit_pre_postpone_activate_at: string | null
           scheduled_publish_attempts: number
           scheduled_status: string | null
           searching_expires_at: string | null
@@ -27360,6 +27587,7 @@ export type Database = {
           trip_type: string | null
           trip_version: number
           updated_at: string
+          vehicle_registration_snapshot: string | null
           vehicle_type: string | null
           vehicle_type_id: string | null
           voucher_discount_pence: number
@@ -27476,10 +27704,12 @@ export type Database = {
           dispatch_status?: string | null
           distance_unit?: string | null
           driver_checked_in_at?: string | null
+          driver_code_snapshot?: string | null
           driver_confirm_deadline_at?: string | null
           driver_id?: string | null
           driver_location_lat?: number | null
           driver_location_lng?: number | null
+          driver_name_snapshot?: string | null
           driver_net_amount?: number | null
           driver_net_before_tip_pence?: number | null
           driver_net_pence?: number | null
@@ -27561,6 +27791,8 @@ export type Database = {
           last_eta_calculated_at?: string | null
           last_eta_minutes?: number | null
           late_cancel_fee_pence?: number | null
+          licensing_council_snapshot?: string | null
+          licensing_council_verified?: boolean
           locked_base_fare_pence?: number | null
           locked_offer_type?: string | null
           max_broadcast_rounds?: number | null
@@ -27681,6 +27913,11 @@ export type Database = {
           scheduled_jit_eta_observed_at?: string | null
           scheduled_jit_eta_source?: string | null
           scheduled_jit_eta_spike_samples?: number
+          scheduled_jit_postpone_candidate_at?: string | null
+          scheduled_jit_postpone_confirm_samples?: number
+          scheduled_jit_postpone_evidence_key?: string | null
+          scheduled_jit_postpone_observed_at?: string | null
+          scheduled_jit_pre_postpone_activate_at?: string | null
           scheduled_publish_attempts?: number
           scheduled_status?: string | null
           searching_expires_at?: string | null
@@ -27728,6 +27965,7 @@ export type Database = {
           trip_type?: string | null
           trip_version?: number
           updated_at?: string
+          vehicle_registration_snapshot?: string | null
           vehicle_type?: string | null
           vehicle_type_id?: string | null
           voucher_discount_pence?: number
@@ -27815,10 +28053,12 @@ export type Database = {
           dispatch_status?: string | null
           distance_unit?: string | null
           driver_checked_in_at?: string | null
+          driver_code_snapshot?: string | null
           driver_confirm_deadline_at?: string | null
           driver_id?: string | null
           driver_location_lat?: number | null
           driver_location_lng?: number | null
+          driver_name_snapshot?: string | null
           driver_net_amount?: number | null
           driver_net_before_tip_pence?: number | null
           driver_net_pence?: number | null
@@ -27900,6 +28140,8 @@ export type Database = {
           last_eta_calculated_at?: string | null
           last_eta_minutes?: number | null
           late_cancel_fee_pence?: number | null
+          licensing_council_snapshot?: string | null
+          licensing_council_verified?: boolean
           locked_base_fare_pence?: number | null
           locked_offer_type?: string | null
           max_broadcast_rounds?: number | null
@@ -28020,6 +28262,11 @@ export type Database = {
           scheduled_jit_eta_observed_at?: string | null
           scheduled_jit_eta_source?: string | null
           scheduled_jit_eta_spike_samples?: number
+          scheduled_jit_postpone_candidate_at?: string | null
+          scheduled_jit_postpone_confirm_samples?: number
+          scheduled_jit_postpone_evidence_key?: string | null
+          scheduled_jit_postpone_observed_at?: string | null
+          scheduled_jit_pre_postpone_activate_at?: string | null
           scheduled_publish_attempts?: number
           scheduled_status?: string | null
           searching_expires_at?: string | null
@@ -28067,6 +28314,7 @@ export type Database = {
           trip_type?: string | null
           trip_version?: number
           updated_at?: string
+          vehicle_registration_snapshot?: string | null
           vehicle_type?: string | null
           vehicle_type_id?: string | null
           voucher_discount_pence?: number
@@ -32708,8 +32956,36 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_booking_register_export: {
+        Args: {
+          p_actor_user_id?: string
+          p_council?: string
+          p_driver_code?: string
+          p_end: string
+          p_format?: string
+          p_limit?: number
+          p_offset?: number
+          p_service_area_id?: string
+          p_start: string
+          p_status?: string
+        }
+        Returns: Json
+      }
+      admin_booking_register_filter_options: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       admin_cancel_trip_negotiation: {
         Args: { p_reason?: string; p_trip_id: string }
+        Returns: Json
+      }
+      admin_correct_trip_record: {
+        Args: {
+          p_actor_user_id: string
+          p_changes: Json
+          p_reason: string
+          p_trip_id: string
+        }
         Returns: Json
       }
       admin_create_staff_member: {
@@ -33197,6 +33473,10 @@ export type Database = {
       }
       admin_suspend_driver_vehicle: {
         Args: { p_reason: string; p_vehicle_id: string }
+        Returns: Json
+      }
+      admin_trip_licensing_details: {
+        Args: { p_trip_id: string }
         Returns: Json
       }
       admin_unlock_customer_name_edit: {
@@ -33922,6 +34202,20 @@ export type Database = {
           p_quote_id: string
         }
         Returns: Json
+      }
+      consume_offer_for_trip: {
+        Args: {
+          p_currency: string
+          p_customer_id: string
+          p_discount_pence: number
+          p_final_fare_pence: number
+          p_offer_id: string
+          p_original_fare_pence: number
+          p_service_area_id: string
+          p_trip_id: string
+          p_user_id: string
+        }
+        Returns: boolean
       }
       consume_personal_voucher: {
         Args: { p_trip_id: string; p_voucher_id: string }
@@ -36599,6 +36893,7 @@ export type Database = {
           p_lng: number
           p_radius_meters?: number
           p_stale_seconds?: number
+          p_vehicle_type_id?: string
         }
         Returns: {
           distance_meters: number
@@ -37521,6 +37816,7 @@ export type Database = {
         Returns: boolean
       }
       staff_has_page_access: { Args: { p_page_slug: string }; Returns: boolean }
+      staff_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       staff_is_active_owner: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -37798,6 +38094,14 @@ export type Database = {
         Args: { p_attempts: number; p_now?: string }
         Returns: string
       }
+      trip_licensing_record_is_terminal: {
+        Args: {
+          p_cancelled_at: string
+          p_completed_at: string
+          p_status: string
+        }
+        Returns: boolean
+      }
       trip_negotiation_base_fare_pence: {
         Args: {
           p_trip: Omit<
@@ -37819,6 +38123,16 @@ export type Database = {
           >
         }
         Returns: boolean
+      }
+      trip_record_retention_anchor: {
+        Args: {
+          p_cancelled_at: string
+          p_completed_at: string
+          p_created_at: string
+          p_scheduled_at: string
+          p_started_at: string
+        }
+        Returns: string
       }
       trip_row_is_commission_wallet_driver_collected: {
         Args: {

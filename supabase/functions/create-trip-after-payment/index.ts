@@ -82,6 +82,7 @@ import {
 } from "../_shared/captureDeadlinePersistenceSSOT.ts";
 import { ensureScheduledCaptureCoverage } from "../_shared/scheduledBookingPaymentCoverageSSOT.ts";
 import { isCardFundedPaymentMethod } from "../_shared/scheduledCaptureCoverageSSOT.ts";
+import { resolveBookingPayerOwnership } from "./lib/bookingPayerOwnership.ts";
 
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 
@@ -796,9 +797,22 @@ serveWithEdgeTiming("create-trip-after-payment", corsHeaders, async (req, stages
       });
     }
 
+    // The payment must be provably the caller's own: the provider order and the app's
+    // payment session each name their payer, and every recorded payer must be this user.
     const orderCustomerUserId = order.metadata?.customer_user_id;
-    if (orderCustomerUserId && orderCustomerUserId !== user.id) {
-      log("REJECTED — Revolut order does not belong to user", { orderCustomerUserId, userId: user.id });
+    const sessionPayerUserId = preloadedSession?.user_id ? String(preloadedSession.user_id) : "";
+    const payerDecision = resolveBookingPayerOwnership({
+      callerUserId: user.id,
+      orderPayerUserId: orderCustomerUserId ? String(orderCustomerUserId) : "",
+      sessionPayerUserId,
+    });
+    if (!payerDecision.ok) {
+      log("REJECTED — Revolut order does not belong to user", {
+        orderCustomerUserId,
+        sessionPayerUserId,
+        userId: user.id,
+        reason: payerDecision.reason,
+      });
       return new Response(JSON.stringify({ error: "Payment does not belong to this user" }), {
         status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

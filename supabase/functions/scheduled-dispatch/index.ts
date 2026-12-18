@@ -1833,7 +1833,7 @@ Deno.serve(async (req) => {
     // ============================================================
 
     const expireSelect =
-      "id, status, scheduled_status, dispatch_status, dispatch_mode, updated_at, searching_expires_at, scheduled_at, passenger_id, confirmed_driver_id, is_scheduled, broadcast_enabled";
+      "id, service_area_id, status, scheduled_status, dispatch_status, dispatch_mode, updated_at, searching_expires_at, scheduled_at, passenger_id, confirmed_driver_id, is_scheduled, broadcast_enabled";
 
     const { data: expireConverted, error: expireConvertedError } = await supabase
       .from("trips")

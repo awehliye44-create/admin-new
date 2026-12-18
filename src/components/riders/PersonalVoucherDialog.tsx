@@ -7,6 +7,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  personalVoucherFailureMessage,
+  personalVoucherInvokeErrorMessage,
+} from '@/lib/personalVoucherInvokeError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -116,27 +120,22 @@ export function PersonalVoucherDialog({ open, onOpenChange, rider }: Props) {
       const { data, error } = await supabase.functions.invoke('admin-create-personal-voucher', {
         body: payload,
       });
-      if (error) throw error;
-      const body = data as { success?: boolean; error?: string; message?: string } | null;
+      if (error) {
+        console.error('Error creating personal voucher:', error);
+        toast.error(await personalVoucherInvokeErrorMessage(error));
+        return;
+      }
+      const body = data as { success?: boolean; error?: string } | null;
       if (!body?.success) {
-        const code = String(body?.error ?? '');
-        if (code === 'code_already_exists') {
-          toast.error('This voucher code already exists');
-          return;
-        }
-        throw new Error(body?.message || body?.error || 'Failed to create voucher');
+        toast.error(personalVoucherFailureMessage(body));
+        return;
       }
 
       toast.success(`Personal voucher created for ${riderDisplayName(rider)}`);
       onOpenChange(false);
     } catch (err: unknown) {
       console.error('Error creating personal voucher:', err);
-      const message = err instanceof Error ? err.message : 'Failed to create voucher';
-      if (message.includes('duplicate') || message.includes('unique') || message.includes('already exists')) {
-        toast.error('This voucher code already exists');
-      } else {
-        toast.error(message);
-      }
+      toast.error('Failed to create voucher');
     } finally {
       setIsSaving(false);
     }
