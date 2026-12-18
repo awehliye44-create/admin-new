@@ -1,0 +1,32 @@
+---
+description: Dedicated physical Preview devices — iPhone 15 and Motorola G67 only; never owner production phones
+alwaysApply: true
+---
+
+# Dedicated Preview devices lock (ONECAB)
+
+## Permanent policy (owner-approved 2026-12-18)
+
+Identify devices by **hardware identifiers**, never display names alone.
+
+### iOS Preview — iPhone 15
+
+- ProductType `iPhone15,4` · HardwareModel `D37AP`
+- UDID `00008120-000145680142601E` · Serial `KYL9F5YGYN`
+- Keep Customer Preview `com.onecab.customer.app.preview` and Driver Preview `com.onecab.driver.app.preview` installed.
+
+### Android Preview — Motorola G67
+
+- USB serial `ZY22NG4CFJ` · product `moto g67`
+- Keep Customer Preview and Driver Preview installed.
+
+## Forbidden for Preview testing
+
+- iPhone 15 Pro Max — UDID `00008130-00146C260C0A001C`, ProductType `iPhone16,2`
+- Other owner production devices (reserved for production verification after approved releases)
+
+## Backend / payments
+
+Preview payment audits must not weaken production RLS, Revolut validation, or dispatch. Use isolated test accounts. Never deploy the customer-native Edge mirror — admin-new is the Edge SSOT.
+
+Booking-critical Customer workflows require physical PASS on both dedicated Preview devices before production Edge/OTA publication.
