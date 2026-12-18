@@ -36,8 +36,9 @@ export function resolvePreviousLockedPromotionPence(trip: TripSettlementTripRow)
     if (fromSnap > 0) return fromSnap;
   }
   const src = typeof trip.discount_source === "string" ? trip.discount_source : "";
-  if (src !== "global_offer") return 0;
-  return nonNegInt(trip.offer_discount_pence);
+  if (src === "global_offer") return nonNegInt(trip.offer_discount_pence);
+  if (src === "personal_voucher") return nonNegInt(trip.voucher_discount_pence);
+  return 0;
 }
 
 export * from "../../../functions/_shared/tripSettlement.ts";

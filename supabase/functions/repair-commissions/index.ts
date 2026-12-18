@@ -4,6 +4,7 @@ import { getDriverCommissionPct } from "../_shared/commission.ts";
 import { resolveCurrencyFromTrip } from "../_shared/regionCurrency.ts";
 import {
   calculateTripSettlement,
+  calculateTripSettlementFromTripRow,
   SETTLEMENT_FORMULA_VERSION,
 } from "../_shared/tripSettlement.ts";
 import { tripBlocksDriverWalletLedgerPosting } from "../_shared/commissionWalletDeduction.ts";
@@ -77,7 +78,7 @@ serve(async (req) => {
     for (;;) {
       let batchQuery = supabase
         .from('trips')
-        .select('id, driver_id, service_area_id, gross_fare_pence, final_fare_pence, capture_amount_pence, airport_charge_pence, other_pass_through_charges_pence, commission_pence, driver_net_pence, payment_method, payment_status, currency_code, financial_outcome, completed_at, fare, tip_pence, tip_amount_pence, accepted_commission_percent, driver_tier_commission_percent, commission_pct, settlement_formula_version')
+        .select('id, driver_id, service_area_id, gross_fare_pence, final_fare_pence, capture_amount_pence, airport_charge_pence, other_pass_through_charges_pence, commission_pence, driver_net_pence, payment_method, payment_status, currency_code, financial_outcome, completed_at, fare, tip_pence, tip_amount_pence, accepted_commission_percent, driver_tier_commission_percent, commission_pct, settlement_formula_version, discount_source, offer_discount_pence, voucher_discount_pence, locked_base_fare_pence, fare_snapshot_json, customer_modification_charge_pence, locked_offer_type, accepted_driver_offer_fare_pence, scheduled_booking_fee_pence, final_customer_fare_pence, platform_promotion_subsidy_pence')
         .eq('status', 'completed')
         .not('driver_id', 'is', null)
         .order('completed_at', { ascending: true })
@@ -181,23 +182,58 @@ serve(async (req) => {
           ? Math.max(0, Number(trip.capture_amount_pence) - tipPence)
           : Number(trip.final_fare_pence || trip.gross_fare_pence || 0),
       );
-      const settlement = calculateTripSettlement({
-        final_fare_pence: finalFare,
-        airport_charge_pence: airportPence,
-        tips_pence: tipPence,
-        driver_tier_commission_percent: correctPct,
-        provider_fee_pence: 0,
-      });
-      const correctCommission = settlement.commission_pence;
-      const correctNet = settlement.driver_net_pence;
+      // Prefer trip-row SSOT so global_offer / personal_voucher stay ONECAB-funded
+      // (pre-promotion commissionable). Payable-only settle would cut driver_net.
+      const fromRow = calculateTripSettlementFromTripRow(
+        {
+          ...trip,
+          final_fare_pence: finalFare,
+          capture_amount_pence: Number(trip.capture_amount_pence ?? 0) || finalFare,
+          tip_pence: tipPence,
+          tip_amount_pence: tipPence,
+          airport_charge_pence: airportPence,
+          accepted_commission_percent: correctPct,
+          driver_tier_commission_percent: correctPct,
+          commission_pct: correctPct,
+        },
+        0,
+        { provider_fee_confirmed: true },
+      );
+      const promoSrc = String(trip.discount_source ?? '');
+      const isPromotedTrip = promoSrc === 'global_offer' || promoSrc === 'personal_voucher';
+      // Permanent: automated repair must NEVER retrospectively recalculate promoted
+      // completed trips (historical settlements / wallet / payouts stay frozen).
+      if (isPromotedTrip) {
+        issues.push('promoted_trip_money_frozen: skipped money rewrite');
+      }
+      const promoEvidenceMissing = !fromRow && isPromotedTrip;
+      if (promoEvidenceMissing) {
+        issues.push('promo_settlement_evidence_missing: skipped money rewrite');
+      }
+      const skipMoneyRewrite = isPromotedTrip;
+      const settlement = skipMoneyRewrite
+        ? null
+        : (fromRow ?? calculateTripSettlement({
+          final_fare_pence: finalFare,
+          airport_charge_pence: airportPence,
+          tips_pence: tipPence,
+          driver_tier_commission_percent: correctPct,
+          provider_fee_pence: 0,
+        }));
+      const correctCommission = settlement?.commission_pence ?? (trip.commission_pence || 0);
+      const correctNet = settlement?.driver_net_pence ?? (trip.driver_net_pence || 0);
       const oldCommission = trip.commission_pence || 0;
       const oldDriverNet = trip.driver_net_pence || 0;
-      const commissionDelta = correctCommission - oldCommission;
+      const commissionDelta = settlement && !skipMoneyRewrite
+        ? correctCommission - oldCommission
+        : 0;
 
-      if (commissionDelta !== 0) issues.push(`commission: ${oldCommission} → ${correctCommission}`);
-      if (oldDriverNet !== correctNet) issues.push(`driver_net: ${oldDriverNet} → ${correctNet}`);
-      if (String(trip.settlement_formula_version ?? '') !== SETTLEMENT_FORMULA_VERSION) {
-        issues.push(`formula_version: ${trip.settlement_formula_version ?? 'null'} → ${SETTLEMENT_FORMULA_VERSION}`);
+      if (settlement && !skipMoneyRewrite) {
+        if (commissionDelta !== 0) issues.push(`commission: ${oldCommission} → ${correctCommission}`);
+        if (oldDriverNet !== correctNet) issues.push(`driver_net: ${oldDriverNet} → ${correctNet}`);
+        if (String(trip.settlement_formula_version ?? '') !== SETTLEMENT_FORMULA_VERSION) {
+          issues.push(`formula_version: ${trip.settlement_formula_version ?? 'null'} → ${SETTLEMENT_FORMULA_VERSION}`);
+        }
       }
 
       // === Check for missing driver_wallet_ledger entries (SSOT) ===
@@ -210,8 +246,10 @@ serve(async (req) => {
       const walletTypes = new Set((existingWalletEntries || []).map(e => e.type));
       const missingWalletEntries: string[] = [];
 
-      if (!walletTypes.has('TRIP_EARNING_NET') && correctNet > 0) missingWalletEntries.push('TRIP_EARNING_NET');
-      if (!walletTypes.has('PLATFORM_COMMISSION') && correctCommission > 0) missingWalletEntries.push('PLATFORM_COMMISSION');
+      if (!skipMoneyRewrite) {
+        if (!walletTypes.has('TRIP_EARNING_NET') && correctNet > 0) missingWalletEntries.push('TRIP_EARNING_NET');
+        if (!walletTypes.has('PLATFORM_COMMISSION') && correctCommission > 0) missingWalletEntries.push('PLATFORM_COMMISSION');
+      }
 
       if (missingWalletEntries.length > 0) issues.push(`missing wallet_ledger: ${missingWalletEntries.join(', ')}`);
 
@@ -221,7 +259,7 @@ serve(async (req) => {
       corrections.push({
         trip_id: trip.id,
         driver_id: dId,
-        gross_fare_pence: settlement.commissionable_fare_pence,
+        gross_fare_pence: settlement?.commissionable_fare_pence ?? null,
         old_commission_pence: oldCommission,
         correct_commission_pence: correctCommission,
         correct_driver_net_pence: correctNet,
@@ -237,16 +275,18 @@ serve(async (req) => {
 
       // === Apply corrections ===
       if (!dry_run) {
-        // 1. Update trip record
+        // 1. Update trip record (money only when settlement SSOT is authoritative)
         const tripUpdate: Record<string, unknown> = {
-          commission_pence: correctCommission,
-          driver_net_pence: correctNet,
-          commissionable_fare_pence: settlement.commissionable_fare_pence,
-          commission_pct: correctPct,
-          driver_tier_commission_percent: correctPct,
-          settlement_formula_version: SETTLEMENT_FORMULA_VERSION,
           updated_at: new Date().toISOString(),
         };
+        if (settlement && !skipMoneyRewrite) {
+          tripUpdate.commission_pence = correctCommission;
+          tripUpdate.driver_net_pence = correctNet;
+          tripUpdate.commissionable_fare_pence = settlement.commissionable_fare_pence;
+          tripUpdate.commission_pct = correctPct;
+          tripUpdate.driver_tier_commission_percent = correctPct;
+          tripUpdate.settlement_formula_version = SETTLEMENT_FORMULA_VERSION;
+        }
 
         if (missingOutcome) {
           tripUpdate.financial_outcome = 'COMPLETED';

@@ -112,15 +112,27 @@ export function PersonalVoucherDialog({ open, onOpenChange, rider }: Props) {
         created_by: user?.id ?? null,
       };
 
-      const { error } = await (supabase as any).from('customer_personal_vouchers').insert([payload]);
+      // Service-role Edge create — never direct client INSERT (RLS/DDL fragile).
+      const { data, error } = await supabase.functions.invoke('admin-create-personal-voucher', {
+        body: payload,
+      });
       if (error) throw error;
+      const body = data as { success?: boolean; error?: string; message?: string } | null;
+      if (!body?.success) {
+        const code = String(body?.error ?? '');
+        if (code === 'code_already_exists') {
+          toast.error('This voucher code already exists');
+          return;
+        }
+        throw new Error(body?.message || body?.error || 'Failed to create voucher');
+      }
 
       toast.success(`Personal voucher created for ${riderDisplayName(rider)}`);
       onOpenChange(false);
     } catch (err: unknown) {
       console.error('Error creating personal voucher:', err);
       const message = err instanceof Error ? err.message : 'Failed to create voucher';
-      if (message.includes('duplicate') || message.includes('unique')) {
+      if (message.includes('duplicate') || message.includes('unique') || message.includes('already exists')) {
         toast.error('This voucher code already exists');
       } else {
         toast.error(message);

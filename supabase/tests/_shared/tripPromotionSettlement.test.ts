@@ -328,3 +328,28 @@ Deno.test("E — existing promoted trip MK-260818-001 canonical settlement", () 
   assertEquals(s.commission_after_promotion_pence, 55);
   assertEquals(s.driver_net_pence + s.commission_after_promotion_pence, 480);
 });
+
+/** Personal voucher is ONECAB-funded — same driver entitlement as global_offer (£20 / 15% / £5). */
+Deno.test("personal_voucher — driver net from pre-promotion base (ONECAB-funded)", () => {
+  const voucherTrip = {
+    fare_snapshot_json: { gross_fare_pence: 2000, original_fare_pence: 2000 },
+    locked_base_fare_pence: 2000,
+    voucher_discount_pence: 500,
+    offer_discount_pence: 0,
+    discount_source: "personal_voucher",
+    customer_modification_charge_pence: 0,
+    final_fare_pence: 1500,
+    capture_amount_pence: 1500,
+    accepted_commission_percent: 15,
+    airport_charge_pence: 0,
+  };
+  assertEquals(resolveLockedPromotionPence(voucherTrip), 500);
+  const s = calculateTripSettlementFromTripRow(voucherTrip)!;
+  assertEquals(s.commissionable_fare_pence, 2000);
+  assertEquals(s.commission_pence, 300);
+  assertEquals(s.driver_net_pence, 1700);
+  assertEquals(s.locked_promotion_pence, 500);
+  // Subsidy can exceed gross commission → ONECAB absorbs the remainder (policy £5 on 15% of £20).
+  assertEquals(s.commission_after_promotion_pence, -200);
+  assertEquals(s.applied_customer_promotion_pence, 500);
+});

@@ -623,6 +623,18 @@ export async function rollbackOrphanPendingPaymentSession(
 
 export function quotePublicResponseFields(quote: BookingPaymentQuoteRow): Record<string, unknown> {
   const quoteVersion = buildServerReceivableQuoteVersion(quote.receivable_pence);
+  const meta = quote.metadata && typeof quote.metadata === "object" ? quote.metadata : {};
+  const grossFarePence = nonNeg(meta.gross_fare_pence);
+  const discountPence = nonNeg(meta.discount_pence);
+  const discountSource =
+    typeof meta.discount_source === "string" && meta.discount_source.trim()
+      ? String(meta.discount_source).trim()
+      : null;
+  const appliedPersonalVoucherCode =
+    typeof meta.applied_personal_voucher_code === "string" &&
+      meta.applied_personal_voucher_code.trim()
+      ? String(meta.applied_personal_voucher_code).trim().toUpperCase()
+      : null;
   return {
     ok: true,
     quote_id: quote.id,
@@ -632,6 +644,11 @@ export function quotePublicResponseFields(quote: BookingPaymentQuoteRow): Record
     route_fingerprint: quote.route_fingerprint,
     currency: quote.currency,
     trip_fare_pence: quote.trip_fare_pence,
+    // Pre-discount gross + discount evidence — Book must preserve gross vs payable for CTAP.
+    gross_fare_pence: grossFarePence > 0 ? grossFarePence : quote.trip_fare_pence + discountPence,
+    discount_pence: discountPence,
+    discount_source: discountSource,
+    applied_personal_voucher_code: appliedPersonalVoucherCode,
     buffer_pence: quote.buffer_pence,
     receivable_pence: quote.receivable_pence,
     outstanding_pence: quote.receivable_pence,

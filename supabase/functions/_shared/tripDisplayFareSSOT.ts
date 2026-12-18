@@ -408,9 +408,11 @@ export function applyBookingFinancialSnapshotToTripData(
   const fareSplit = bookingFareSplitFromQuote({
     payablePence: snapshot.final_fare_pence,
     fareBreakdown: splitSource,
-    // global_offer is ONECAB-funded: it must not shrink the commission base (MK-007).
+    // global_offer + personal_voucher are ONECAB-funded: must not shrink commission base.
     lockedPromotionPence: snapshot.discount_source === "global_offer"
       ? Math.max(0, Math.round(Number(snapshot.offer_discount_pence) || 0))
+      : snapshot.discount_source === "personal_voucher"
+      ? Math.max(0, Math.round(Number(snapshot.voucher_discount_pence) || 0))
       : 0,
   });
   if (authoritativeBreakdown) {

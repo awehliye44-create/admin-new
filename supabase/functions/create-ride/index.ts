@@ -664,6 +664,43 @@ Deno.serve(async (req) => {
 
     console.log("[create-ride] Ride created successfully:", trip.id);
 
+    if (discountSource === "personal_voucher" && appliedVoucherId) {
+      const { consumePersonalVoucherForTrip } = await import(
+        "../_shared/resolve-personal-voucher.ts"
+      );
+      const consumed = await consumePersonalVoucherForTrip(
+        supabase,
+        trip.id,
+        appliedVoucherId,
+      );
+      console.log("[create-ride] personal_voucher_consume", {
+        trip_id: trip.id,
+        voucher_id: appliedVoucherId,
+        consumed,
+      });
+      if (!consumed) {
+        // Fail closed: strip voucher discount so the trip is not an unaccounted promo.
+        const gross = originalFarePence;
+        await supabase.from("trips").update({
+          discount_source: null,
+          voucher_discount_pence: 0,
+          discount_pence: 0,
+          applied_personal_voucher_id: null,
+          applied_personal_voucher_code: null,
+          final_fare_pence: gross || null,
+          final_customer_fare_pence: gross || null,
+          estimated_total_pence: gross || null,
+          fare: (gross || 0) / 100,
+          estimated_fare: (gross || 0) / 100,
+        }).eq("id", trip.id);
+        return errorResponse(
+          "VOUCHER_CONSUME_FAILED",
+          "This voucher could not be applied. Please refresh and try again.",
+          409,
+        );
+      }
+    }
+
     if (serviceAreaResolution) {
       const { logServiceAreaCorrection } = await import("../_shared/resolveTripServiceArea.ts");
       await logServiceAreaCorrection(supabase, trip.id, serviceAreaResolution, {
