@@ -248,3 +248,35 @@ export function geoBoundaryToBbox(geoBoundary: unknown): {
   if (minLat > maxLat || minLng > maxLng) return null;
   return { minLat, maxLat, minLng, maxLng };
 }
+
+/**
+ * Compact postal codes (UK "mk137ns", CA "k1a0b1") get a spaced variant; the
+ * inward part must mix a digit and a letter, so partial codes and plain words
+ * never cost an extra provider call.
+ */
+export function spacedPostalVariant(query: string): string | null {
+  const trimmed = query.trim();
+  if (/\s/.test(trimmed)) return null;
+  if (trimmed.length < 5 || trimmed.length > 10) return null;
+  if (!/^[A-Za-z0-9]+$/.test(trimmed)) return null;
+  const inward = trimmed.slice(-3);
+  if (!/\d/.test(inward) || !/[A-Za-z]/.test(inward)) return null;
+  return `${trimmed.slice(0, -3)} ${inward}`;
+}
+
+/**
+ * Which provider lookups one search runs. Queries containing a digit
+ * (postcodes, house numbers) start Autocomplete alongside Text Search; plain
+ * place names keep Autocomplete as a fallback only.
+ */
+export function planProviderLookups(
+  query: string,
+): { textQueries: string[]; autocompleteInParallel: boolean } {
+  const trimmed = query.trim();
+  const hasDigit = /\d/.test(trimmed);
+  const spaced = hasDigit ? spacedPostalVariant(trimmed) : null;
+  return {
+    textQueries: spaced ? [trimmed, spaced] : [trimmed],
+    autocompleteInParallel: hasDigit,
+  };
+}

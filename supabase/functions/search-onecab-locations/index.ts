@@ -8,7 +8,7 @@ import { sanitizePostgrestFilterValue } from "../_shared/security.ts";
  *   3. Shared 14-day result cache keyed by service area + query + language + rounded centre.
  *   4. Places Text Search (New) first (geometry in one RTT), then Autocomplete
  *      Details fill ≤3 missing slots. Never N+1 Details on every prediction.
- *      Never locationRestriction. Serviceability is post-select.
+ *      Never a hard restriction circle. Serviceability is post-select.
  *
  * Country / language / bias radius are derived from the active service area
  * as ranking hints — nothing is hardcoded to one market.
@@ -24,6 +24,7 @@ import {
   LOCATION_SEARCH_MAX_RESULTS,
   LOCATION_SEARCH_MIN_QUERY_LENGTH,
   normalizeCountryCode,
+  planProviderLookups,
   type OnecabLocationResult,
   rankLocationSearchResults,
 } from "./lib/onecabLocationSearchSSOT.ts";
@@ -37,16 +38,6 @@ const MIN_RADIUS_M = 5_000;
 const MAX_RADIUS_M = 50_000;
 const SEARCH_UNAVAILABLE =
   "Place search is temporarily unavailable. Please try again.";
-
-/** Compact postal codes (UK/CA/etc.) — supplemental retry, never a reject gate. */
-function supplementalCompactQuery(query: string): string | null {
-  const compact = query.replace(/\s+/g, "");
-  if (compact.length < 5 || compact.length > 10) return null;
-  if (!/^[A-Za-z0-9]+$/.test(compact)) return null;
-  if (/\s/.test(query.trim())) return null;
-  const spaced = `${compact.slice(0, -3)} ${compact.slice(-3)}`;
-  return spaced.toLowerCase() === query.trim().toLowerCase() ? null : spaced;
-}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -121,11 +112,20 @@ Deno.serve(async (req) => {
       : undefined;
 
     // ---- Rollout config ----------------------------------------------------
-    const { data: rollout } = await supabase
-      .from("location_search_rollout")
-      .select("global_enabled, google_places_enabled, enabled_service_area_ids, min_query_length, max_results")
-      .eq("id", true)
-      .maybeSingle();
+    const [{ data: rollout }, { data: sa }] = await Promise.all([
+      supabase
+        .from("location_search_rollout")
+        .select("global_enabled, google_places_enabled, enabled_service_area_ids, min_query_length, max_results")
+        .eq("id", true)
+        .maybeSingle(),
+      serviceAreaId
+        ? supabase
+          .from("service_areas")
+          .select("id, region_id, name, country, center_lat, center_lng, geo_boundary")
+          .eq("id", serviceAreaId)
+          .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
     const minLength = LOCATION_SEARCH_MIN_QUERY_LENGTH;
     const limit = Math.min(
@@ -141,12 +141,6 @@ Deno.serve(async (req) => {
     if (!ssotEnabled) return json({ success: true, results: [], reason: "rollout_disabled" });
 
     // ---- Service area geography (dynamic, international) -------------------
-    const { data: sa } = await supabase
-      .from("service_areas")
-      .select("id, region_id, name, country, center_lat, center_lng, geo_boundary")
-      .eq("id", serviceAreaId)
-      .maybeSingle();
-
     if (!sa) return json({ success: true, results: [], reason: "service_area_not_found" });
 
     let countryCode = normalizeCountryCode(sa.country);
@@ -315,21 +309,46 @@ Deno.serve(async (req) => {
     };
     const origin = { latitude: searchLat, longitude: searchLng };
 
+    let providerErrorStatus: number | null = null;
+
+    /** A slow or failed provider call is a miss, never a crashed request. */
+    const providerJson = async (
+      label: string,
+      run: () => Promise<Response>,
+    ): Promise<Record<string, any> | null> => {
+      try {
+        const res = await run();
+        if (!res.ok) {
+          providerErrorStatus = res.status;
+          console.error(
+            `[search-onecab-locations] ${label} HTTP ${res.status}: ${await res.text()}`,
+          );
+          return null;
+        }
+        return await res.json();
+      } catch (err) {
+        providerErrorStatus = 504;
+        console.error(
+          `[search-onecab-locations] ${label} failed: ${(err as Error).name}: ${(err as Error).message}`,
+        );
+        return null;
+      }
+    };
+
     const fetchPlaceDetails = async (placeId: string) => {
       const url = new URL(`${PLACES_DETAILS}/${encodeURIComponent(placeId)}`);
       url.searchParams.set("languageCode", language);
       if (sessionToken) url.searchParams.set("sessionToken", sessionToken);
-      const res = await fetch(url.toString(), {
-        headers: {
-          "X-Goog-Api-Key": key,
-          "X-Goog-FieldMask":
-            "id,displayName,formattedAddress,location,primaryType",
-        },
-        // Cap Details so Autocomplete fill cannot hang the Edge request.
-        signal: AbortSignal.timeout(2500),
-      });
-      if (!res.ok) return null;
-      return await res.json();
+      return await providerJson("Place Details", () =>
+        fetch(url.toString(), {
+          headers: {
+            "X-Goog-Api-Key": key,
+            "X-Goog-FieldMask":
+              "id,displayName,formattedAddress,location,primaryType",
+          },
+          // Cap Details so Autocomplete fill cannot hang the Edge request.
+          signal: AbortSignal.timeout(2500),
+        }));
     };
 
     const mapTextSearchPlaces = (data: { places?: Record<string, any>[] }) => {
@@ -439,45 +458,79 @@ Deno.serve(async (req) => {
       return detailed.filter((row): row is OnecabLocationResult => row != null);
     };
 
-    let googleResults: OnecabLocationResult[] = [];
-    let providerErrorStatus: number | null = null;
+    // Text Search first (geometry in one RTT). Queries containing a digit
+    // (postcodes, house numbers) are where Text Search is weakest, so their
+    // spaced variant and Autocomplete start at the same time instead of
+    // queueing behind it — three serial provider calls outlasted the app's wait.
+    const plan = planProviderLookups(query);
+    const startedAt = Date.now();
+    const runAutocomplete = () =>
+      providerJson("Autocomplete", () => callAutocomplete(query));
+    const autocompleteEarly = plan.autocompleteInParallel ? runAutocomplete() : null;
 
-    // Hot path: Text Search only (one Google RTT + geometry). Never wait on
-    // Autocomplete+Details when Text Search already returned rows — that was
-    // the multi-second “Searching nearby…” stall on crans/cranswick.
-    let textRes = await callTextSearch(query);
-    if (textRes.ok) {
-      googleResults = mapTextSearchPlaces(await textRes.json());
-    } else {
-      providerErrorStatus = textRes.status;
-      console.error(
-        `[search-onecab-locations] Text Search HTTP ${textRes.status}: ${await textRes.text()}`,
-      );
-    }
-    const compactRetry = supplementalCompactQuery(query);
-    if (googleResults.length === 0 && compactRetry) {
-      textRes = await callTextSearch(compactRetry);
-      if (textRes.ok) {
-        googleResults = mapTextSearchPlaces(await textRes.json());
-      }
-    }
+    const textLists = await Promise.all(
+      plan.textQueries.map(async (textQuery) => {
+        const data = await providerJson("Text Search", () => callTextSearch(textQuery));
+        return data ? mapTextSearchPlaces(data) : [];
+      }),
+    );
+    const seenIds = new Set<string>();
+    let googleResults: OnecabLocationResult[] = textLists.flat().filter((row) => {
+      if (seenIds.has(row.id)) return false;
+      seenIds.add(row.id);
+      return true;
+    });
+    let via = "text_search";
 
     // Autocomplete Details fill ONLY when Text Search returned nothing.
     if (googleResults.length === 0) {
-      const acRes = await callAutocomplete(query);
-      if (acRes.ok) {
+      const acData = await (autocompleteEarly ?? runAutocomplete());
+      if (acData) {
         googleResults = await hydrateAutocompleteSparse(
-          await acRes.json(),
+          acData,
           new Set(),
           Math.min(3, limit),
         );
-      } else {
-        providerErrorStatus = acRes.status;
-        console.error(
-          `[search-onecab-locations] Autocomplete HTTP ${acRes.status}: ${await acRes.text()}`,
-        );
+        via = "autocomplete";
       }
     }
+
+    // Provider down or too slow: reuse the last good answer for this query in
+    // this service area (any centre) rather than showing the rider an error.
+    let servedStale = false;
+    if (googleResults.length === 0 && providerErrorStatus) {
+      const { data: stale } = await supabase
+        .from("location_search_cache")
+        .select("results")
+        .eq("service_area_id", serviceAreaId)
+        .in("normalized_query", plan.textQueries.map(normaliseQuery))
+        .order("last_used_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const staleRows = (stale?.results ?? []) as OnecabLocationResult[];
+      if (staleRows.length > 0) {
+        googleResults = staleRows.map((row) => ({
+          ...row,
+          distance_from_search_centre_metres: haversineMetres(
+            searchLat,
+            searchLng,
+            row.latitude,
+            row.longitude,
+          ),
+        }));
+        servedStale = true;
+        via = "cache_stale";
+      }
+    }
+
+    console.log(JSON.stringify({
+      fn: "search-onecab-locations",
+      query_length: query.length,
+      via,
+      results: googleResults.length,
+      provider_status: providerErrorStatus,
+      provider_ms: Date.now() - startedAt,
+    }));
 
     if (googleResults.length === 0 && providerErrorStatus && landmarks.length === 0) {
       return json({
@@ -488,7 +541,7 @@ Deno.serve(async (req) => {
     }
 
     // ---- 4. Persist cache (best effort) — never cache an empty Google miss
-    if (googleResults.length > 0) {
+    if (googleResults.length > 0 && !servedStale) {
       await supabase.from("location_search_cache").upsert({
         cache_key: cacheKey,
         service_area_id: serviceAreaId,
@@ -511,7 +564,7 @@ Deno.serve(async (req) => {
       country_code: countryCode,
       service_area_id: serviceAreaId,
       results: rankLocationSearchResults([...landmarks, ...googleResults], query).slice(0, limit),
-      source: googleResults.length > 0 ? "google_places" : "landmarks_only",
+      source: servedStale ? "cache_stale" : googleResults.length > 0 ? "google_places" : "landmarks_only",
     });
   } catch (err) {
     console.error("[search-onecab-locations] error", err);
