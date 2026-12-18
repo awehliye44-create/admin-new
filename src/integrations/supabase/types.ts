@@ -26608,6 +26608,77 @@ export type Database = {
           },
         ]
       }
+      trip_record_corrections: {
+        Row: {
+          actor_role: string | null
+          changed_by: string | null
+          changed_by_name: string | null
+          created_at: string
+          id: string
+          new_values: NonNullable<Json>
+          previous_values: NonNullable<Json>
+          reason: string
+          trip_id: string
+          trip_reference: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_role?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          new_values: NonNullable<Json>
+          previous_values: NonNullable<Json>
+          reason: string
+          trip_id: string
+          trip_reference?: string | null
+        }
+        Update: {
+          actor_role?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          new_values?: NonNullable<Json>
+          previous_values?: NonNullable<Json>
+          reason?: string
+          trip_id?: string
+          trip_reference?: string | null
+        }
+        Relationships: []
+      }
+      trip_record_export_log: {
+        Row: {
+          actor_name: string | null
+          actor_user_id: string | null
+          created_at: string
+          filters: NonNullable<Json>
+          format: string
+          id: string
+          record_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          filters?: NonNullable<Json>
+          format: string
+          id?: string
+          record_count?: number
+        }
+        Update: {
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          filters?: NonNullable<Json>
+          format?: string
+          id?: string
+          record_count?: number
+        }
+        Relationships: []
+      }
       trip_route_cache: {
         Row: {
           cached_at: string
@@ -27169,10 +27240,12 @@ export type Database = {
           dispatch_status: string | null
           distance_unit: string | null
           driver_checked_in_at: string | null
+          driver_code_snapshot: string | null
           driver_confirm_deadline_at: string | null
           driver_id: string | null
           driver_location_lat: number | null
           driver_location_lng: number | null
+          driver_name_snapshot: string | null
           driver_net_amount: number | null
           driver_net_before_tip_pence: number | null
           driver_net_pence: number | null
@@ -27545,10 +27618,12 @@ export type Database = {
           dispatch_status?: string | null
           distance_unit?: string | null
           driver_checked_in_at?: string | null
+          driver_code_snapshot?: string | null
           driver_confirm_deadline_at?: string | null
           driver_id?: string | null
           driver_location_lat?: number | null
           driver_location_lng?: number | null
+          driver_name_snapshot?: string | null
           driver_net_amount?: number | null
           driver_net_before_tip_pence?: number | null
           driver_net_pence?: number | null
@@ -27892,10 +27967,12 @@ export type Database = {
           dispatch_status?: string | null
           distance_unit?: string | null
           driver_checked_in_at?: string | null
+          driver_code_snapshot?: string | null
           driver_confirm_deadline_at?: string | null
           driver_id?: string | null
           driver_location_lat?: number | null
           driver_location_lng?: number | null
+          driver_name_snapshot?: string | null
           driver_net_amount?: number | null
           driver_net_before_tip_pence?: number | null
           driver_net_pence?: number | null
@@ -32794,7 +32871,18 @@ export type Database = {
         Returns: undefined
       }
       admin_booking_register_export: {
-        Args: { p_council?: string; p_end: string; p_start: string }
+        Args: {
+          p_actor_user_id?: string
+          p_council?: string
+          p_driver_code?: string
+          p_end: string
+          p_format?: string
+          p_limit?: number
+          p_offset?: number
+          p_service_area_id?: string
+          p_start: string
+          p_status?: string
+        }
         Returns: Json
       }
       admin_booking_register_filter_options: {
@@ -32803,6 +32891,10 @@ export type Database = {
       }
       admin_cancel_trip_negotiation: {
         Args: { p_reason?: string; p_trip_id: string }
+        Returns: Json
+      }
+      admin_correct_trip_record: {
+        Args: { p_changes: Json; p_reason: string; p_trip_id: string }
         Returns: Json
       }
       admin_create_staff_member: {
@@ -37926,6 +38018,16 @@ export type Database = {
           >
         }
         Returns: boolean
+      }
+      trip_record_retention_anchor: {
+        Args: {
+          p_cancelled_at: string
+          p_completed_at: string
+          p_created_at: string
+          p_scheduled_at: string
+          p_started_at: string
+        }
+        Returns: string
       }
       trip_row_is_commission_wallet_driver_collected: {
         Args: {
