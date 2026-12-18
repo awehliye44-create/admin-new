@@ -32894,7 +32894,12 @@ export type Database = {
         Returns: Json
       }
       admin_correct_trip_record: {
-        Args: { p_changes: Json; p_reason: string; p_trip_id: string }
+        Args: {
+          p_actor_user_id: string
+          p_changes: Json
+          p_reason: string
+          p_trip_id: string
+        }
         Returns: Json
       }
       admin_create_staff_member: {

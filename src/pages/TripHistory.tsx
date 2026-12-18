@@ -1459,7 +1459,7 @@ export default function TripHistory() {
             </Select>
             <Button variant="outline" onClick={() => setIsRegisterOpen(true)}>
               <Download className="h-4 w-4 mr-2" />
-              Booking register
+              Export Records
             </Button>
             <Button variant="outline" onClick={() => fetchData()} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />

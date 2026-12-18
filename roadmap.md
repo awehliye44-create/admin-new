@@ -1,3 +1,6 @@
+- [x] Trip History record keeping: 24-month retention for bookings and their assignment/status history, finished-record lock with correction log, driver identity kept on each booking, and logged Export Records (CSV/PDF with date, driver ID, service area, status and council filters). 74 isolated database checks and 15 interface/export tests pass; live database changes applied. Signed-in screen check unavailable for user-managed Supabase.
+- [ ] Owner decision: add an on-screen form for correcting a finished booking (the checked route and log exist; no screen yet).
+
 # Roadmap — Roles & Permissions
 
 - [x] Restored the Trip History vehicle registration, council verification and booking-register interface after the current app version lost the earlier licensing commits; 7 interface/export tests and 22 isolated database checks pass, with preserved trip records unchanged. Signed-in screen verification is unavailable for the user-managed Supabase project.
