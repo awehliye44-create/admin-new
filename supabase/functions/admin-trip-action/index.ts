@@ -17,7 +17,12 @@ import {
   ensureCommissionWalletDeductionForCompletedTrip,
 } from "../_shared/commissionWalletDeduction.ts";
 import { tripUsesCommissionWalletDeduction } from "../_shared/commissionWalletSSOT.ts";
-import { calculateTripSettlement, resolveTripTierPercent, tripSettlementDbColumns } from "../_shared/tripSettlement.ts";
+import {
+  calculateTripSettlement,
+  calculateTripSettlementFromTripRow,
+  resolveTripTierPercent,
+  tripSettlementDbColumns,
+} from "../_shared/tripSettlement.ts";
 import { closeAllOpenWaitingSegmentsForTrip } from "../_shared/waitingSegmentClock.ts";
 import { notifyCustomerTripLifecycle } from "../_shared/customerTripLifecycleNotify.ts";
 import { assertPlatformCollectedCompletionPaymentGate } from "../_shared/executeFareIncreaseModificationPayment.ts";
@@ -218,15 +223,45 @@ Deno.serve(async (req) => {
         driver_tier_commission_percent: trip.driver_tier_commission_percent,
         commission_pct: trip.commission_pct,
       });
-      const settlement = calculateTripSettlement({
+      const tipPence = Number(trip.tip_amount_pence ?? trip.tip_pence ?? 0);
+      const airportPence = Number(trip.airport_charge_pence ?? 0);
+      const otherPass = Number(trip.other_pass_through_charges_pence ?? 0);
+      // ONECAB-funded promo SSOT: settle from trip row (global_offer / personal_voucher).
+      const fromRow = calculateTripSettlementFromTripRow(
+        {
+          ...(trip as Record<string, unknown>),
+          final_fare_pence: farePence,
+          final_customer_fare_pence: farePence,
+          tip_pence: tipPence,
+          tip_amount_pence: tipPence,
+          airport_charge_pence: airportPence,
+          other_pass_through_charges_pence: otherPass,
+          accepted_commission_percent: tierPct,
+          driver_tier_commission_percent: tierPct,
+          commission_pct: tierPct,
+        },
+        0,
+        { provider_fee_confirmed: true },
+      );
+      const settlement = fromRow ?? calculateTripSettlement({
         final_fare_pence: farePence,
-        airport_charge_pence: Number(trip.airport_charge_pence ?? 0),
-        other_pass_through_charges_pence: Number(
-          trip.other_pass_through_charges_pence ?? 0,
-        ),
-        tips_pence: Number(trip.tip_amount_pence ?? trip.tip_pence ?? 0),
+        airport_charge_pence: airportPence,
+        other_pass_through_charges_pence: otherPass,
+        tips_pence: tipPence,
         driver_tier_commission_percent: tierPct,
       });
+      const promoSrc = String((trip as { discount_source?: string }).discount_source ?? "");
+      if (
+        !fromRow &&
+        (promoSrc === "global_offer" || promoSrc === "personal_voucher")
+      ) {
+        return json({
+          success: false,
+          error:
+            "Cannot force-complete a promoted trip without pre-promotion fare evidence",
+          code: "PRE_PROMOTION_FARE_EVIDENCE_MISSING",
+        }, 409);
+      }
 
       await gate.supabase
         .from("trip_stops")

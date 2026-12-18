@@ -32,7 +32,10 @@ import {
   resolveAuthoritativeAirportSplitForBooking,
 } from "./authoritativeAirportBookingPersistSSOT.ts";
 import { resolveBestOfferForTrip } from "../../_shared/resolve-offer.ts";
-import { resolvePersonalVoucherForTrip } from "../../_shared/resolve-personal-voucher.ts";
+import {
+  consumePersonalVoucherForTrip,
+  resolvePersonalVoucherForTrip,
+} from "../../_shared/resolve-personal-voucher.ts";
 import {
   buildPreauthIdempotencyKey,
   recordPaymentAuthorizationEvent,
@@ -263,11 +266,54 @@ async function enrichTripFareAsync(
     Math.round(Number((existingTrip as { airport_charge_pence?: number } | null)?.airport_charge_pence) || 0),
   );
 
-  const personalVoucherCode = body.personal_voucher_code?.trim() || "";
   const adminClient = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
+
+  // Recover voucher code: body → preauth order metadata → payment session snapshot.
+  // Older Customer builds may drop personal_voucher_code on CTAP while preauth
+  // already bound the opaque-quote voucher (fail-closed if we cannot consume).
+  let personalVoucherCode = body.personal_voucher_code?.trim() || "";
+  let sessionIntendedPersonalVoucher = false;
+  if (!personalVoucherCode) {
+    const metaCode = String(
+      ctx.preauthMetadata.applied_personal_voucher_code
+        ?? ctx.preauthMetadata.personal_voucher_code
+        ?? "",
+    ).trim();
+    if (metaCode) personalVoucherCode = metaCode;
+  }
+  if (!personalVoucherCode && ctx.paymentSessionId) {
+    const { data: ps } = await adminClient
+      .from("payment_sessions")
+      .select("booking_snapshot, fare_snapshot")
+      .eq("id", ctx.paymentSessionId)
+      .maybeSingle();
+    const book = (ps as { booking_snapshot?: Record<string, unknown> } | null)
+      ?.booking_snapshot;
+    const fare = (ps as { fare_snapshot?: Record<string, unknown> } | null)
+      ?.fare_snapshot;
+    const snapCode = String(
+      book?.personal_voucher_code
+        ?? book?.applied_personal_voucher_code
+        ?? fare?.applied_personal_voucher_code
+        ?? "",
+    ).trim();
+    if (snapCode) personalVoucherCode = snapCode;
+    const snapSrc = String(
+      book?.discount_source ?? fare?.discount_source ?? "",
+    ).trim();
+    if (snapSrc === "personal_voucher" || personalVoucherCode) {
+      sessionIntendedPersonalVoucher = true;
+    }
+  }
+  if (
+    String(ctx.preauthMetadata.applied_personal_voucher_id ?? "").trim()
+    || String(ctx.preauthMetadata.applied_personal_voucher_code ?? "").trim()
+  ) {
+    sessionIntendedPersonalVoucher = true;
+  }
 
   if (personalVoucherCode) {
     const voucherResult = await resolvePersonalVoucherForTrip({
@@ -277,12 +323,44 @@ async function enrichTripFareAsync(
       estimatedFarePence: grossFarePence,
     }).catch(() => null);
     if (voucherResult?.ok) {
-      appliedPersonalVoucherId = voucherResult.resolved.voucherId;
-      appliedPersonalVoucherCode = voucherResult.resolved.voucherCode;
-      voucherDiscountPence = voucherResult.resolved.discountPence;
-      finalFarePence = Math.max(0, grossFarePence - voucherDiscountPence);
-      discountSource = "personal_voucher";
+      // Consume BEFORE stamping discount — never leave an unaccounted discounted trip
+      // when max_uses is exhausted by a concurrent booking.
+      const consumed = await consumePersonalVoucherForTrip(
+        adminClient,
+        tripId,
+        voucherResult.resolved.voucherId,
+      );
+      log("personal_voucher_consume", {
+        trip_id: tripId,
+        voucher_id: voucherResult.resolved.voucherId,
+        consumed,
+        phase: "before_stamp",
+      });
+      if (consumed) {
+        appliedPersonalVoucherId = voucherResult.resolved.voucherId;
+        appliedPersonalVoucherCode = voucherResult.resolved.voucherCode;
+        voucherDiscountPence = voucherResult.resolved.discountPence;
+        finalFarePence = Math.max(0, grossFarePence - voucherDiscountPence);
+        discountSource = "personal_voucher";
+      } else {
+        // Fail closed: keep authorised payable from ctx; do not invent a campaign offer.
+        log("personal_voucher_consume_failed_no_stamp", {
+          trip_id: tripId,
+          voucher_code: voucherResult.resolved.voucherCode,
+        });
+        finalFarePence = ctx.finalFarePence;
+      }
+    } else if (sessionIntendedPersonalVoucher) {
+      log("personal_voucher_resolve_failed_session_intended", {
+        trip_id: tripId,
+        code_present: true,
+      });
+      finalFarePence = ctx.finalFarePence;
     }
+  } else if (sessionIntendedPersonalVoucher) {
+    // Opaque quote / preauth bound a voucher but CTAP cannot recover the code.
+    log("personal_voucher_code_missing_session_intended", { trip_id: tripId });
+    finalFarePence = ctx.finalFarePence;
   } else {
     const resolved = await resolveBestOfferForTrip({
       admin: adminClient,

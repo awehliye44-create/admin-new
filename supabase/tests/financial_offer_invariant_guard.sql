@@ -6,6 +6,7 @@
 --               20270222210000 (global_offer commission base = pre-promotion; MK-007 6820)
 --               20270222230000 (rollout-safe: pending FO001/FO002 WARN by default,
 --                               EXCEPTION only when onecab.enforce_offer_financial_invariant = on)
+--               20270418120000 (personal_voucher ONECAB-funded same as global_offer)
 --
 -- LOCAL DB ONLY. One transaction, ends in ROLLBACK. All candidate migrations
 -- are applied INSIDE the transaction (idempotent when already present).
@@ -16,6 +17,7 @@
 --     -v stacked_migration=supabase/migrations/20270222170000_financial_offer_invariant_guard_stacked_and_recovery.sql \
 --     -v global_offer_migration=supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql \
 --     -v warn_migration=supabase/migrations/20270222230000_financial_offer_invariant_warn_by_default.sql \
+--     -v voucher_platform_migration=supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql \
 --     -f supabase/tests/financial_offer_invariant_guard.sql
 --
 -- Any FAIL raises (ON_ERROR_STOP => non-zero exit). A missing schema object also fails.
@@ -23,7 +25,7 @@
 \set ON_ERROR_STOP on
 \if :{?stacked_migration}
 \else
-  \echo 'usage: -v ssot_migration=<150000> -v migration=<160000> -v stacked_migration=<170000> -v global_offer_migration=<210000> -v warn_migration=<230000>'
+  \echo 'usage: -v ssot_migration=<150000> -v migration=<160000> -v stacked_migration=<170000> -v global_offer_migration=<210000> -v warn_migration=<230000> -v voucher_platform_migration=<20270418120000>'
   SELECT 1/0 AS missing_stacked_migration_variable;
 \endif
 \if :{?global_offer_migration}
@@ -36,6 +38,11 @@
   \echo 'usage: -v warn_migration=<230000>'
   SELECT 1/0 AS missing_warn_migration_variable;
 \endif
+\if :{?voucher_platform_migration}
+\else
+  \echo 'usage: -v voucher_platform_migration=<20270418120000>'
+  SELECT 1/0 AS missing_voucher_platform_migration_variable;
+\endif
 
 BEGIN;
 SET LOCAL client_min_messages = warning;
@@ -47,6 +54,7 @@ SELECT set_config('request.jwt.claim.role', 'service_role', true);
 \i :stacked_migration
 \i :global_offer_migration
 \i :warn_migration
+\i :voucher_platform_migration
 
 SET LOCAL client_min_messages = notice;
 
@@ -168,7 +176,7 @@ DECLARE
   v_nothing_trip uuid;       -- breakdown-only, nothing verifiable
   v_other_trip uuid;         -- committed 7300, airport 700, other pass-through 100
   v_go_trip uuid;            -- MK-007 global_offer: payable 7300, promotion 200, airport 700 -> 6820
-  v_vc_trip uuid;            -- voucher discount: payable 7300, airport 700 -> 6640 (not ONECAB-funded)
+  v_vc_trip uuid;            -- voucher discount: ONECAB-funded → expected driver 6820 (same as global_offer)
 BEGIN
   -- Sections 1-N prove the ENFORCED guard (FO001 / FO002 raised). The default (WARN) mode is
   -- proven in the last section. Enforcement is a session/DB setting, off by default.
@@ -412,10 +420,10 @@ BEGIN
   PERFORM pg_temp.expect_true('  ... for the right reason (wrong_commission)', pg_temp.err_has('wrong_commission'));
   v_state := pg_temp.try_offer(v_go_trip, 'pending', pg_temp.stk(7300, 700, 7000), true, 7000, 10);
   PERFORM pg_temp.expect_true('MK-007 global_offer stacked inflated 7000 rejected', v_state = 'FO001');
-  v_state := pg_temp.try_offer(v_vc_trip, 'pending', pg_temp.stk(7300, 700, 6640), true, 6640, 10);
-  PERFORM pg_temp.expect_true('voucher stacked 6640 passes (promotion is not ONECAB-funded)', v_state = 'ok');
   v_state := pg_temp.try_offer(v_vc_trip, 'pending', pg_temp.stk(7300, 700, 6820), true, 6820, 10);
-  PERFORM pg_temp.expect_true('voucher stacked 6820 rejected (driver would be paid the voucher)', v_state = 'FO001');
+  PERFORM pg_temp.expect_true('voucher stacked 6820 passes (personal_voucher is ONECAB-funded)', v_state = 'ok');
+  v_state := pg_temp.try_offer(v_vc_trip, 'pending', pg_temp.stk(7300, 700, 6640), true, 6640, 10);
+  PERFORM pg_temp.expect_true('voucher stacked 6640 rejected (driver paid the voucher)', v_state = 'FO001');
 
   -- ======================================================================
   -- ROLLOUT-SAFE DEFAULT: pending FO001 / FO002 WARN (never block a booking while old Edge is live)

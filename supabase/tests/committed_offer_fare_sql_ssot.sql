@@ -15,17 +15,22 @@
 -- global_dispatch_settings row INSIDE the transaction; the SQL under test reads
 -- them (resolve_wave_commission_percent) - no rate is hardcoded in the function.
 --
---   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v migration=<150000> -v global_offer_migration=<210000> -f this.sql
+--   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v migration=<150000> -v global_offer_migration=<210000> -v voucher_platform_migration=<20270418120000> -f this.sql
 -- ============================================================================
 \set ON_ERROR_STOP on
 \if :{?migration}
 \else
-  \echo 'usage: -v migration=<path to 20270222150000_committed_offer_fare_sql_ssot.sql> -v global_offer_migration=<path to 20270222210000_global_offer_commission_base_pre_promotion.sql>'
+  \echo 'usage: -v migration=<path to 20270222150000_committed_offer_fare_sql_ssot.sql> -v global_offer_migration=<path to 20270222210000_global_offer_commission_base_pre_promotion.sql> -v voucher_platform_migration=<path to 20270418120000_personal_voucher_platform_funded_settlement.sql>'
   \quit
 \endif
 \if :{?global_offer_migration}
 \else
   \echo 'usage: -v global_offer_migration=<path to 20270222210000_global_offer_commission_base_pre_promotion.sql>'
+  \quit
+\endif
+\if :{?voucher_platform_migration}
+\else
+  \echo 'usage: -v voucher_platform_migration=<path to 20270418120000_personal_voucher_platform_funded_settlement.sql>'
   \quit
 \endif
 
@@ -36,6 +41,7 @@ SELECT set_config('request.jwt.claim.role', 'service_role', true);
 
 \i :migration
 \i :global_offer_migration
+\i :voucher_platform_migration
 
 SET LOCAL client_min_messages = notice;
 
@@ -324,13 +330,15 @@ BEGIN
   v_offer := pg_temp.mk_offer(v_trip);
   PERFORM pg_temp.expect('MK-007 global_offer (session evidence) driver total 6820', pg_temp.offer_net(v_offer), 6820);
 
-  -- Controls: only ONECAB-funded global_offer keeps the pre-promotion base.
+  -- Controls: ONECAB-funded personal_voucher keeps the pre-promotion base (same as global_offer).
   v_trip := pg_temp.mk_trip(jsonb_build_object(
     'airport_charge_pence', 700, 'offer_discount_pence', 0, 'voucher_discount_pence', 200, 'discount_pence', 200,
     'discount_source', 'personal_voucher', 'gross_fare_pence', 7500,
     'final_customer_fare_pence', 7300, 'final_fare_pence', 7300, 'estimated_total_pence', 7300));
+  PERFORM pg_temp.expect('personal_voucher is ONECAB-funded promotion pence',
+    (SELECT public.offer_global_offer_promotion_pence(t) FROM public.trips t WHERE t.id = v_trip), 200);
   v_offer := pg_temp.mk_offer(v_trip);
-  PERFORM pg_temp.expect('voucher discount is NOT ONECAB-funded: (7300 - 700) x 0.9 + 700 = 6640', pg_temp.offer_net(v_offer), 6640);
+  PERFORM pg_temp.expect('voucher discount IS ONECAB-funded: 6800 x 0.9 + 700 = 6820', pg_temp.offer_net(v_offer), 6820);
   v_trip := pg_temp.mk_trip(jsonb_build_object(
     'airport_charge_pence', 700, 'offer_discount_pence', 200, 'discount_pence', 200,
     'discount_source', 'global_offer', 'locked_offer_type', 'negotiated_offer', 'gross_fare_pence', 7500,

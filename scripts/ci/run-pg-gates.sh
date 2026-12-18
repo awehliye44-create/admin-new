@@ -8,8 +8,8 @@
 # Runs, against a LOCAL database that already carries the migrations under test:
 #   1. scheduled_rematch_waiting_concurrency_isolated.sh   (scenarios A-F + H, real parallel sessions)
 #   2. negotiation_lock_order_concurrency_isolated.sh      (L lock-order proof, N1-N5 races, M bounded retry)
-#   3. financial_offer_invariant_guard.sql                 (150000 + 160000 + 170000 + 210000 + 230000, rolled back)
-#   4. airport_split_commissionable_follows_payable.sql    (190000 + 210000 global_offer, rolled back)
+#   3. financial_offer_invariant_guard.sql                 (150000 + 160000 + 170000 + 210000 + 230000 + 20270418120000, rolled back)
+#   4. airport_split_commissionable_follows_payable.sql    (190000 + 210000 + 20270418120000 voucher platform, rolled back)
 #   5. vitest committedOfferFareSqlExecution               (SQL SSOT execution, 150000 + 210000, rolled back)
 #   6. ack_timeout_lock_order_concurrency_isolated.sh      (220000: sweep trip->offer lock order; L, LB, A1, A1b, A2, A3)
 #
@@ -109,6 +109,7 @@ if run "financial offer invariant guard (incl. stacked + recovery)" "$OUT/guard.
        -v stacked_migration=supabase/migrations/20270222170000_financial_offer_invariant_guard_stacked_and_recovery.sql \
        -v global_offer_migration=supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql \
        -v warn_migration=supabase/migrations/20270222230000_financial_offer_invariant_warn_by_default.sql \
+       -v voucher_platform_migration=supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql \
        -f supabase/tests/financial_offer_invariant_guard.sql; then
   grep -q 'ALL financial_offer_invariant_guard CHECKS PASSED' "$OUT/guard.log" || fail "guard test: success marker missing"
   n="$(grep -c 'PASS ' "$OUT/guard.log" || true)"
@@ -121,6 +122,7 @@ if run "airport split: commissionable follows payable (MK-007)" "$OUT/split.log"
      psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 \
        -v migration=supabase/migrations/20270222190000_airport_split_commissionable_follows_payable.sql \
        -v global_offer_migration=supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql \
+       -v voucher_platform_migration=supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql \
        -f supabase/tests/airport_split_commissionable_follows_payable.sql; then
   grep -q 'ALL airport_split_commissionable_follows_payable CHECKS PASSED' "$OUT/split.log" || fail "stamp test: success marker missing"
 fi

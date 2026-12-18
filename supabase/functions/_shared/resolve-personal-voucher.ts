@@ -115,3 +115,28 @@ export async function resolvePersonalVoucherForTrip(opts: {
   };
 }
 
+/**
+ * Atomically consume a personal voucher for a successfully created trip.
+ * Idempotent on (voucher_id, trip_id) via consume_personal_voucher RPC.
+ */
+export async function consumePersonalVoucherForTrip(
+  admin: SupabaseClient,
+  tripId: string,
+  voucherId: string | null | undefined,
+): Promise<boolean> {
+  if (!voucherId) return false;
+  const { data, error } = await admin.rpc("consume_personal_voucher", {
+    p_voucher_id: voucherId,
+    p_trip_id: tripId,
+  });
+  if (error) {
+    console.warn("[personal-voucher] consume failed", {
+      tripId,
+      voucherId,
+      error: error.message,
+    });
+    return false;
+  }
+  return data === true;
+}
+

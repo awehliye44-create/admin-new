@@ -65,8 +65,8 @@ function positiveInt(value: unknown): number | null {
 }
 
 /**
- * ONECAB-funded global_offer promotion locked on the trip (0 for voucher / negotiated /
- * unknown). Single resolver: tripSettlement.resolveLockedPromotionPence.
+ * ONECAB-funded promotion locked on the trip (`global_offer` or `personal_voucher`;
+ * 0 for negotiated / unknown). Single resolver: tripSettlement.resolveLockedPromotionPence.
  */
 export function resolveGlobalOfferPromotionPence(
   trip: TripSettlementTripRow | Record<string, unknown> | null | undefined,

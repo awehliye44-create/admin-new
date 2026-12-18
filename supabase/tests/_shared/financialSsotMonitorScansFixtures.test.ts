@@ -93,7 +93,7 @@ const T_HEATHROW_DISCOUNT: MonitorTripRow = {
   final_customer_fare_pence: 7300,
 };
 
-// Non-subsidised discount (personal voucher): the driver's commission base IS the discounted payable.
+// ONECAB-funded personal voucher: same pre-promotion commission base as global_offer.
 const T_HEATHROW_VOUCHER: MonitorTripRow = {
   ...T_HEATHROW,
   locked_base_fare_pence: 7500,
@@ -265,24 +265,24 @@ const OFFER_CASES: OfferCase[] = [
     expect: ["driver_net_vs_breakdown/offered_driver_net_pence:6820->6640", "offer_vs_committed/driver_net_pence:6820->6640"],
   },
   {
-    name: "voucher discount is NOT ONECAB-funded: 6640 on payable 7300 -> nothing",
-    trip: T_HEATHROW_VOUCHER,
-    offers: [offer({
-      id: "o1",
-      offered_driver_net_pence: 6640,
-      offer_snapshot: { baseFarePence: 7300, airport_charge_pence: 700, airport_charge_state: "present" },
-    })],
-    expect: [],
-  },
-  {
-    name: "voucher discount: 6820 (driver paid the voucher) is flagged",
+    name: "voucher discount IS ONECAB-funded: 6820 on payable 7300 -> nothing",
     trip: T_HEATHROW_VOUCHER,
     offers: [offer({
       id: "o1",
       offered_driver_net_pence: 6820,
       offer_snapshot: { baseFarePence: 7300, airport_charge_pence: 700, airport_charge_state: "present" },
     })],
-    expect: ["driver_net_vs_breakdown/offered_driver_net_pence:6640->6820", "offer_vs_committed/driver_net_pence:6640->6820"],
+    expect: [],
+  },
+  {
+    name: "voucher discount: 6640 (driver paid the voucher) is flagged",
+    trip: T_HEATHROW_VOUCHER,
+    offers: [offer({
+      id: "o1",
+      offered_driver_net_pence: 6640,
+      offer_snapshot: { baseFarePence: 7300, airport_charge_pence: 700, airport_charge_state: "present" },
+    })],
+    expect: ["driver_net_vs_breakdown/offered_driver_net_pence:6820->6640", "offer_vs_committed/driver_net_pence:6820->6640"],
   },
 ];
 

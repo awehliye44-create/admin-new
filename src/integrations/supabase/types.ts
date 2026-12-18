@@ -4774,6 +4774,7 @@ export type Database = {
           expires_at: string | null
           id: string
           is_active: boolean
+          last_redeemed_trip_id: string | null
           max_uses: number
           min_fare: number
           notes: string | null
@@ -4790,6 +4791,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           is_active?: boolean
+          last_redeemed_trip_id?: string | null
           max_uses?: number
           min_fare?: number
           notes?: string | null
@@ -4805,6 +4807,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           is_active?: boolean
+          last_redeemed_trip_id?: string | null
           max_uses?: number
           min_fare?: number
           notes?: string | null

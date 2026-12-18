@@ -11,21 +11,27 @@
 --   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
 --     -v migration=supabase/migrations/20270222190000_airport_split_commissionable_follows_payable.sql \
 --     -v global_offer_migration=supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql \
+--     -v voucher_platform_migration=supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql \
 --     -f supabase/tests/airport_split_commissionable_follows_payable.sql
 --
--- global_offer (ONECAB-funded, tripSettlement SSOT): (6800 x 0.9) + 700 = 6820, commissionable 6800.
--- Non-subsidised discount (voucher / unknown source): (7300 - 700) x 0.9 + 700 = 6640, commissionable 6600.
+-- global_offer / personal_voucher (ONECAB-funded, tripSettlement SSOT): (6800 x 0.9) + 700 = 6820, commissionable 6800.
+-- Unknown-source discount: (7300 - 700) x 0.9 + 700 = 6640, commissionable 6600.
 -- ============================================================================
 \set ON_ERROR_STOP on
 \if :{?migration}
 \else
-  \echo 'usage: -v migration=<190000 path> -v global_offer_migration=<210000 path>'
+  \echo 'usage: -v migration=<190000 path> -v global_offer_migration=<210000 path> -v voucher_platform_migration=<20270418120000 path>'
   SELECT 1/0 AS missing_migration_variable;
 \endif
 \if :{?global_offer_migration}
 \else
   \echo 'usage: -v global_offer_migration=<210000 path>'
   SELECT 1/0 AS missing_global_offer_migration_variable;
+\endif
+\if :{?voucher_platform_migration}
+\else
+  \echo 'usage: -v voucher_platform_migration=<20270418120000 path>'
+  SELECT 1/0 AS missing_voucher_platform_migration_variable;
 \endif
 
 BEGIN;
@@ -35,6 +41,7 @@ SELECT set_config('request.jwt.claim.role', 'service_role', true);
 
 \i :migration
 \i :global_offer_migration
+\i :voucher_platform_migration
 
 SET LOCAL client_min_messages = notice;
 
@@ -89,7 +96,12 @@ BEGIN
     'id', v_trip, 'passenger_id', gen_random_uuid(), 'pickup_address', 'a', 'dropoff_address', 'b',
     'financial_model', 'PLATFORM_COLLECTED', 'status', 'searching', 'payment_method', 'CARD', 'payment_type', 'CARD',
     'payment_session_id', v_ps, 'locked_base_fare_pence', p_payable)
-    || CASE WHEN p_promo > 0 THEN jsonb_build_object(
+    || CASE WHEN p_promo > 0 AND p_source = 'personal_voucher' THEN jsonb_build_object(
+         'voucher_discount_pence', p_promo, 'offer_discount_pence', 0, 'discount_pence', p_promo,
+         'gross_fare_pence', p_payable + p_promo,
+         'final_fare_pence', p_payable, 'final_customer_fare_pence', p_payable, 'estimated_total_pence', p_payable,
+         'discount_source', p_source, 'locked_offer_type', p_offer_type)
+       WHEN p_promo > 0 THEN jsonb_build_object(
          'offer_discount_pence', p_promo, 'discount_pence', p_promo, 'gross_fare_pence', p_payable + p_promo,
          'final_fare_pence', p_payable, 'final_customer_fare_pence', p_payable, 'estimated_total_pence', p_payable,
          'discount_source', p_source, 'locked_offer_type', p_offer_type)
@@ -146,12 +158,13 @@ BEGIN
   PERFORM pg_temp.expect_true('global_offer 100 < gap 200: commissionable = (7300 + 100) - 700 = 6700', r.trip_commissionable = 6700);
 
   -- ====================================================================
-  -- NOT ONECAB-funded: the 190000 payable-follows rule is retained (voucher / unknown / negotiated).
+  -- ONECAB-funded personal_voucher: same pre-promotion commissionable as global_offer.
+  -- Unknown / negotiated still follow payable (190000 behaviour retained).
   -- ====================================================================
   SELECT * INTO r FROM pg_temp.run_split(7500, 700, '{"trip_fare_pence":6800}', 7300, 200, 'personal_voucher');
-  PERFORM pg_temp.expect_true('voucher discount: commissionable = payable - airport = 6600', r.trip_commissionable = 6600);
-  PERFORM pg_temp.expect_true('voucher discount: driver total (7300-700) x 0.9 + 700 = 6640',
-    (r.trip_commissionable - round(r.trip_commissionable * 0.10) + r.trip_airport) = 6640);
+  PERFORM pg_temp.expect_true('voucher discount: commissionable stays quote ride 6800', r.trip_commissionable = 6800);
+  PERFORM pg_temp.expect_true('voucher discount: driver total 6800 x 0.9 + 700 = 6820',
+    (r.trip_commissionable - round(r.trip_commissionable * 0.10) + r.trip_airport) = 6820);
 
   SELECT * INTO r FROM pg_temp.run_split(7500, 700, '{"trip_fare_pence":6800}', 7300, 200, NULL);
   PERFORM pg_temp.expect_true('discount with unknown source: commissionable 6600 (no invented subsidy)', r.trip_commissionable = 6600);

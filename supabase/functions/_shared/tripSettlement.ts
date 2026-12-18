@@ -50,7 +50,11 @@ export type TripSettlementInput = {
   provider_fee_pence?: number;
   /** When false, ONECAB net is PENDING even if a fee number is present. */
   provider_fee_confirmed?: boolean;
-  /** Locked global_offer amount (`offer_discount_pence`). Deducted from ONECAB only. */
+  /**
+   * Locked ONECAB-funded promotion amount.
+   * `global_offer` → `offer_discount_pence`; `personal_voucher` → `voucher_discount_pence`.
+   * Deducted from ONECAB only — never from driver_net.
+   */
   locked_promotion_pence?: number;
   /**
    * Pre-promotion commissionable base. When set, used instead of final_fare − airport − fee.
@@ -119,6 +123,7 @@ export type TripSettlementTripRow = {
   fare_snapshot_json?: Record<string, unknown> | null;
   locked_base_fare_pence?: number | null;
   offer_discount_pence?: number | null;
+  voucher_discount_pence?: number | null;
   discount_source?: string | null;
   customer_modification_charge_pence?: number | null;
   locked_offer_type?: string | null;
@@ -147,12 +152,17 @@ export function isPromotionSupersededByNegotiation(trip: TripSettlementTripRow):
   return fareSource === "negotiated" || fareSource === "negotiated_offer";
 }
 
-/** Locked ONECAB-funded promotion — existing `offer_discount_pence` when source is global_offer. */
+/**
+ * Locked ONECAB-funded promotion (campaign global_offer OR personal_voucher).
+ * Both are company-funded: commissionable / driver net use the pre-promotion fare;
+ * the discount is absorbed as `platform_promotion_subsidy_pence`.
+ */
 export function resolveLockedPromotionPence(trip: TripSettlementTripRow): number {
   if (isPromotionSupersededByNegotiation(trip)) return 0;
   const src = typeof trip.discount_source === "string" ? trip.discount_source : "";
-  if (src !== "global_offer") return 0;
-  return nonNegInt(trip.offer_discount_pence);
+  if (src === "global_offer") return nonNegInt(trip.offer_discount_pence);
+  if (src === "personal_voucher") return nonNegInt(trip.voucher_discount_pence);
+  return 0;
 }
 
 /**
@@ -201,12 +211,10 @@ export function resolvePrePromotionCommissionableFarePence(trip: TripSettlementT
   return original + nonNegInt(trip.customer_modification_charge_pence);
 }
 
-/** True when global_offer exists but authoritative pre-promotion evidence is absent. */
+/** True when an ONECAB-funded promo exists but authoritative pre-promotion evidence is absent. */
 export function isPrePromotionFareEvidenceMissing(trip: TripSettlementTripRow): boolean {
   if (isPromotionSupersededByNegotiation(trip)) return false;
-  const src = typeof trip.discount_source === "string" ? trip.discount_source : "";
-  if (src !== "global_offer") return false;
-  if (nonNegInt(trip.offer_discount_pence) <= 0) return false;
+  if (resolveLockedPromotionPence(trip) <= 0) return false;
   return resolveOriginalPrePromotionRideFarePence(trip) <= 0;
 }
 

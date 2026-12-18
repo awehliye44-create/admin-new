@@ -503,15 +503,29 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
         const quoteMeta = fareSettled.row.metadata ?? {};
         const boundCode = normalizePersonalVoucherCode(quoteMeta.applied_personal_voucher_code);
         const requestCode = normalizePersonalVoucherCode(body.personal_voucher_code);
-        if (boundCode !== requestCode) {
+        // Opaque quote is voucher SSOT. Request may omit code (older clients) — adopt bound.
+        // Fail closed when request claims a different voucher than the quote, or claims a
+        // voucher the quote never priced (would silently change the authorised amount).
+        if (requestCode && boundCode && boundCode !== requestCode) {
           logStep("OPAQUE_QUOTE_VOUCHER_MISMATCH", {
             quote_id: opaqueQuoteId,
-            quote_has_voucher: boundCode != null,
-            request_has_voucher: requestCode != null,
+            quote_has_voucher: true,
+            request_has_voucher: true,
           });
           return new Response(
             JSON.stringify(bookingPaymentQuoteErrorPayload(FARE_QUOTE_CHANGED, {
               note: "voucher_not_bound_to_quote",
+            })),
+            { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+        if (requestCode && !boundCode) {
+          logStep("OPAQUE_QUOTE_VOUCHER_NOT_PRICED", {
+            quote_id: opaqueQuoteId,
+          });
+          return new Response(
+            JSON.stringify(bookingPaymentQuoteErrorPayload(FARE_QUOTE_CHANGED, {
+              note: "voucher_requires_requote",
             })),
             { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
           );

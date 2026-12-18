@@ -10,6 +10,10 @@ const sqlPath = new URL(
   "../../migrations/20260928150000_canonical_promotion_settlement_ssot.sql",
   import.meta.url,
 );
+const voucherPlatformSqlPath = new URL(
+  "../../migrations/20270418120000_personal_voucher_platform_funded_settlement.sql",
+  import.meta.url,
+);
 
 Deno.test("SQL SSOT defines promotion-aware commissionable resolver", async () => {
   const sql = await Deno.readTextFile(sqlPath);
@@ -19,6 +23,16 @@ Deno.test("SQL SSOT defines promotion-aware commissionable resolver", async () =
   assertStringIncludes(sql, "discount_source, '') = 'global_offer'");
   assertStringIncludes(sql, "original_fare_pence");
   assertStringIncludes(sql, "customer_modification_charge_pence");
+});
+
+Deno.test("personal_voucher is ONECAB-funded in settlement + subsidy stamp", async () => {
+  const sql = await Deno.readTextFile(voucherPlatformSqlPath);
+  assertStringIncludes(sql, "personal_voucher");
+  assertStringIncludes(sql, "voucher_discount_pence");
+  assertStringIncludes(sql, "CREATE OR REPLACE FUNCTION public.resolve_trip_locked_promotion_pence");
+  assertStringIncludes(sql, "CREATE OR REPLACE FUNCTION public.stamp_platform_promotion_subsidy");
+  assertStringIncludes(sql, "CREATE OR REPLACE FUNCTION public.consume_personal_voucher");
+  assertStringIncludes(sql, "customer_personal_vouchers");
 });
 
 Deno.test("fail-closed: PRE_PROMOTION_FARE_EVIDENCE_MISSING in resolver", async () => {

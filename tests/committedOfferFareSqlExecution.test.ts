@@ -24,6 +24,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const MIGRATION = join(root, "supabase/migrations/20270222150000_committed_offer_fare_sql_ssot.sql");
 const GLOBAL_OFFER_MIGRATION = join(root, "supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql");
+const VOUCHER_PLATFORM_MIGRATION = join(root, "supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql");
 const SQL_TEST = join(root, "supabase/tests/committed_offer_fare_sql_ssot.sql");
 const DB_URL = process.env.LOCAL_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const ENV = { ...process.env, PATH: `/opt/homebrew/bin:/opt/homebrew/opt/postgresql@17/bin:/usr/local/bin:${process.env.PATH ?? ""}` };
@@ -101,7 +102,12 @@ describe("global_offer pre-promotion commission base migration (20270222210000) 
 
 describeDb("SQL offer SSOT — execution (local DB, rolled back)", () => {
   it("MK-004 (480/500/10% -> 432 at creation), Heathrow (no promotion 6640) and MK-007 global_offer (6820)", () => {
-    const r = psql(["-v", `migration=${MIGRATION}`, "-v", `global_offer_migration=${GLOBAL_OFFER_MIGRATION}`, "-f", SQL_TEST]);
+    const r = psql([
+      "-v", `migration=${MIGRATION}`,
+      "-v", `global_offer_migration=${GLOBAL_OFFER_MIGRATION}`,
+      "-v", `voucher_platform_migration=${VOUCHER_PLATFORM_MIGRATION}`,
+      "-f", SQL_TEST,
+    ]);
     const out = `${r.stdout}\n${r.stderr}`;
     expect(out).not.toMatch(/ERROR:/);
     expect(r.status).toBe(0);

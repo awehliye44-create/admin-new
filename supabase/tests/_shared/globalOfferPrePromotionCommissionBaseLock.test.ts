@@ -103,6 +103,39 @@ Deno.test("a global_offer promotion NEVER reduces driver entitlement (any promot
   }
 });
 
+Deno.test("personal_voucher NEVER reduces driver entitlement vs identical no-promo fare", () => {
+  const base = calculateTripSettlementFromTripRow({
+    ...MK007_SETTLEMENT_TRIP,
+    offer_discount_pence: 0,
+    voucher_discount_pence: 0,
+    discount_source: null,
+    final_fare_pence: 7500,
+    final_customer_fare_pence: 7500,
+    capture_amount_pence: 7500,
+  });
+  assert(base);
+  for (const promo of [1, 50, 200, 340, 680]) {
+    const s = calculateTripSettlementFromTripRow({
+      ...MK007_SETTLEMENT_TRIP,
+      offer_discount_pence: 0,
+      voucher_discount_pence: promo,
+      discount_source: "personal_voucher",
+      final_fare_pence: 7500 - promo,
+      final_customer_fare_pence: 7500 - promo,
+      capture_amount_pence: 7500 - promo,
+    });
+    assert(s);
+    assertEquals(
+      s.driver_total_earnings_pence,
+      base.driver_total_earnings_pence,
+      `voucher ${promo} changed driver earnings`,
+    );
+    assertEquals(s.driver_net_pence, base.driver_net_pence);
+    assertEquals(s.commission_pence, base.commission_pence);
+    assertEquals(s.locked_promotion_pence, promo);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 2. TS write paths agree with the settlement golden
 // ---------------------------------------------------------------------------
@@ -112,7 +145,7 @@ Deno.test("bookingFareSplitFromQuote: global_offer keeps the quote ride as commi
     bookingFareSplitFromQuote({ payablePence: 7300, fareBreakdown, lockedPromotionPence: 200 }),
     { airport_charge_pence: 700, commissionable_fare_pence: 6800 },
   );
-  // Not ONECAB-funded (voucher / unknown / negotiated): 190000 behaviour retained.
+  // No locked promotion (unknown / omitted): 190000 payable-follows behaviour retained.
   assertEquals(
     bookingFareSplitFromQuote({ payablePence: 7300, fareBreakdown }),
     { airport_charge_pence: 700, commissionable_fare_pence: 6600 },
@@ -168,9 +201,20 @@ Deno.test("offer stamp (stampOfferDriverNetFromCommittedFare) = settlement drive
   }
 });
 
-Deno.test("voucher / negotiated / unknown sources do NOT keep the pre-promotion base", () => {
+Deno.test("personal_voucher IS ONECAB-funded; negotiated / unknown do NOT keep the pre-promotion base", () => {
+  const voucherTrip = {
+    ...MK007_OFFER_TRIP,
+    discount_source: "personal_voucher",
+    offer_discount_pence: 0,
+    voucher_discount_pence: 200,
+  };
+  assertEquals(resolveGlobalOfferPromotionPence(voucherTrip), 200);
+  assertEquals(
+    stampOfferDriverNetFromCommittedFare({ trip: voucherTrip, commissionPercent: 10 }).driverNetPence,
+    6820,
+  );
+
   for (const trip of [
-    { ...MK007_OFFER_TRIP, discount_source: "personal_voucher" },
     { ...MK007_OFFER_TRIP, discount_source: null },
     { ...MK007_OFFER_TRIP, locked_offer_type: "negotiated_offer" },
     { ...MK007_OFFER_TRIP, fare_snapshot_json: { promotion_application_status: "SUPERSEDED_BY_NEGOTIATION" } },
