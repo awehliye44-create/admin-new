@@ -1,7 +1,7 @@
 /**
  * admin-payment-sessions request handler — truthful HTTP statuses.
  * Success 200; auth 401; forbidden 403; bad input/scope 400;
- * provider inspect failure 502; unexpected 500.
+ * provider inspect failure 502; unrecorded provider order 404; unexpected 500.
  */
 import { z } from "https://esm.sh/zod@3.23.8";
 import {
@@ -117,6 +117,12 @@ export type AdminPaymentSessionsHandlerDeps = {
     supabase: any;
     orderId: string;
   }) => Promise<Record<string, unknown>>;
+  /** True only when the order id is recorded on one of the app's own payment sessions. */
+  isRecordedProviderOrder: (args: {
+    // deno-lint-ignore no-explicit-any
+    supabase: any;
+    orderId: string;
+  }) => Promise<boolean>;
 };
 
 /** Staff must hold Payment Sessions page access; any active staff profile is not enough. */
@@ -141,6 +147,15 @@ export const defaultAdminPaymentSessionsDeps: AdminPaymentSessionsHandlerDeps = 
       orderId,
     );
     return sanitiseRevolutOrder(order as unknown as Record<string, unknown>);
+  },
+  isRecordedProviderOrder: async ({ supabase, orderId }) => {
+    const { data, error } = await supabase
+      .from("payment_sessions")
+      .select("id")
+      .eq("provider_order_id", orderId)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) && data.length > 0;
   },
 };
 
@@ -184,6 +199,17 @@ export async function handleAdminPaymentSessions(
     }
 
     if (parsed.data.inspect_provider_order_id) {
+      // Only orders recorded on the app's own payment sessions may be looked up at the provider.
+      const recorded = await deps.isRecordedProviderOrder({
+        supabase: gate.supabase,
+        orderId: parsed.data.inspect_provider_order_id,
+      });
+      if (!recorded) {
+        return jsonResponse(
+          { success: false, error: "Payment order not found", error_code: "PROVIDER_ORDER_NOT_RECORDED" },
+          404,
+        );
+      }
       try {
         const sanitised = await deps.inspectProviderOrder({
           supabase: gate.supabase,
