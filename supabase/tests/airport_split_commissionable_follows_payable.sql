@@ -11,6 +11,7 @@
 --   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
 --     -v migration=supabase/migrations/20270222190000_airport_split_commissionable_follows_payable.sql \
 --     -v global_offer_migration=supabase/migrations/20270222210000_global_offer_commission_base_pre_promotion.sql \
+--     -v voucher_platform_migration=supabase/migrations/20270418120000_personal_voucher_platform_funded_settlement.sql \
 --     -f supabase/tests/airport_split_commissionable_follows_payable.sql
 --
 -- global_offer / personal_voucher (ONECAB-funded, tripSettlement SSOT): (6800 x 0.9) + 700 = 6820, commissionable 6800.
