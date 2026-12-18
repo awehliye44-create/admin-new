@@ -9,10 +9,11 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { resolveBestOfferForTrip } from "./resolve-offer.ts";
 import {
-  PERSONAL_VOUCHER_ERROR_MESSAGES,
+  personalVoucherErrorMessage,
   type PersonalVoucherValidationError,
   resolvePersonalVoucherForTrip,
 } from "./resolve-personal-voucher.ts";
+import { eligiblePromotionRideFarePence } from "./promotionEligibleRideFareSSOT.ts";
 
 export type ServerBookingDiscount = {
   discount_pence: number;
@@ -42,7 +43,15 @@ export async function resolveServerBookingDiscount(
   admin: SupabaseClient,
   input: {
     serviceAreaId: string;
+    /** Total customer payable before discount (may include airport + scheduled fee). */
     grossFarePence: number;
+    /**
+     * Eligible ride fare for min-fare + discount base. Prefer trip_fare; when
+     * omitted, callers must already have stripped airport/scheduled fee.
+     */
+    rideFarePence?: number | null;
+    airportChargePence?: number | null;
+    scheduledBookingFeePence?: number | null;
     userId: string;
     customerId: string;
     personalVoucherCode?: string | null;
@@ -52,18 +61,28 @@ export async function resolveServerBookingDiscount(
   | { ok: false; error: PersonalVoucherValidationError; message: string }
 > {
   const gross = Math.max(0, Math.floor(Number(input.grossFarePence) || 0));
+  const ride = eligiblePromotionRideFarePence({
+    grossFarePence: gross,
+    tripFarePence: input.rideFarePence,
+    airportChargePence: input.airportChargePence,
+    scheduledBookingFeePence: input.scheduledBookingFeePence,
+  });
   const code = normalizePersonalVoucherCode(input.personalVoucherCode);
   if (code) {
     const v = await resolvePersonalVoucherForTrip({
       admin,
       code,
       customerId: input.customerId,
-      estimatedFarePence: gross,
+      estimatedFarePence: ride,
     });
     if (!v.ok) {
-      return { ok: false, error: v.error, message: PERSONAL_VOUCHER_ERROR_MESSAGES[v.error] };
+      return {
+        ok: false,
+        error: v.error,
+        message: personalVoucherErrorMessage(v.error, v.minFareMajor),
+      };
     }
-    const d = Math.min(v.resolved.discountPence, gross);
+    const d = Math.min(v.resolved.discountPence, ride, gross);
     return {
       ok: true,
       discount: {
@@ -80,7 +99,7 @@ export async function resolveServerBookingDiscount(
     offer = await resolveBestOfferForTrip({
       admin,
       serviceAreaId: input.serviceAreaId,
-      estimatedFarePence: gross,
+      estimatedFarePence: ride,
       userId: input.userId,
       customerId: input.customerId,
     });
@@ -93,7 +112,7 @@ export async function resolveServerBookingDiscount(
     ok: true,
     discount: {
       ...NO_SERVER_DISCOUNT,
-      discount_pence: Math.min(offer.discountPence, gross),
+      discount_pence: Math.min(offer.discountPence, ride, gross),
       discount_source: "global_offer",
       applied_offer_id: offer.offerId,
       applied_offer_code: offer.offerCode,

@@ -73,6 +73,12 @@ interface CreateRidePayload {
   vehicle_type?: string;
   vehicle_type_id?: string;
   special_instructions?: string;
+  /** Eligible ride fare before extras (preferred for promo min/discount base). */
+  trip_fare?: number;
+  ride_fare?: number;
+  /** Airport / scheduled extras — excluded from promotion eligibility base. */
+  airport_charge?: number;
+  scheduled_booking_fee?: number;
   /** Locked demand-zone surge quote from estimate-fare (client multiplier never trusted). */
   surge_quote?: {
     quote_id?: string;
@@ -352,17 +358,25 @@ Deno.serve(async (req) => {
       return validationErrorResponse(validationErrors);
     }
 
-    // ── Fare SSOT: resolve + validate the discounted payable fare ──────────
-    // Hard rule: estimated_fare persisted on the trip MUST equal
-    // original_estimated_fare - discount_amount (±1p rounding tolerance).
-    // A discount is never trusted blind from the client — a personal voucher
-    // is always re-priced server-side; any other discount_amount is checked
-    // arithmetically against what the client claims as the original fare.
+    // ── Fare SSOT: server resolves discounts — never trust client discount_amount.
+    // Personal voucher re-priced here; global_offer resolved after service-area geofence.
     const originalFarePence = toPence(payload.original_estimated_fare ?? payload.estimated_fare);
+    const { eligiblePromotionRideFarePence } = await import(
+      "../_shared/promotionEligibleRideFareSSOT.ts"
+    );
+    const rideFareForPromo = eligiblePromotionRideFarePence({
+      grossFarePence: originalFarePence,
+      tripFarePence: toPence(payload.trip_fare ?? payload.ride_fare),
+      airportChargePence: toPence(payload.airport_charge),
+      scheduledBookingFeePence: toPence(payload.scheduled_booking_fee),
+    });
     let discountPence = 0;
     let discountSource: "personal_voucher" | "global_offer" | null = null;
     let appliedVoucherId: string | null = null;
     let appliedVoucherCode: string | null = null;
+    let appliedOfferId: string | null = null;
+    let appliedOfferCode: string | null = null;
+    let expectedFarePence = originalFarePence;
 
     if (payload.voucher_code && payload.voucher_code.trim()) {
       if (!customerId) {
@@ -372,47 +386,32 @@ Deno.serve(async (req) => {
           400,
         );
       }
-      const { resolvePersonalVoucherForTrip, PERSONAL_VOUCHER_ERROR_MESSAGES } =
-        await import("../_shared/resolve-personal-voucher.ts");
+      const {
+        resolvePersonalVoucherForTrip,
+        personalVoucherErrorMessage,
+      } = await import("../_shared/resolve-personal-voucher.ts");
       const voucherResult = await resolvePersonalVoucherForTrip({
         admin: supabase,
         code: payload.voucher_code,
         customerId,
-        estimatedFarePence: originalFarePence,
+        // Eligible ride fare only — airport / scheduled fee excluded when provided.
+        estimatedFarePence: rideFareForPromo,
       });
       if (!voucherResult.ok) {
         return errorResponse(
           "VOUCHER_INVALID",
-          PERSONAL_VOUCHER_ERROR_MESSAGES[voucherResult.error],
+          personalVoucherErrorMessage(voucherResult.error, voucherResult.minFareMajor),
           400,
         );
       }
-      // Server-computed discount — the client's discount_amount is ignored here.
-      discountPence = voucherResult.resolved.discountPence;
+      discountPence = Math.min(voucherResult.resolved.discountPence, rideFareForPromo);
       discountSource = "personal_voucher";
       appliedVoucherId = voucherResult.resolved.voucherId;
       appliedVoucherCode = voucherResult.resolved.voucherCode;
-    } else if (payload.discount_amount != null && payload.discount_amount > 0) {
-      discountPence = Math.min(toPence(payload.discount_amount), originalFarePence);
-      discountSource = payload.discount_source === "personal_voucher" ? "global_offer" : (payload.discount_source ?? "global_offer");
+      expectedFarePence = Math.max(originalFarePence - discountPence, 0);
     }
-
-    const expectedFarePence = Math.max(originalFarePence - discountPence, 0);
-    const providedFarePence = toPence(payload.estimated_fare);
-
-    if (Math.abs(expectedFarePence - providedFarePence) > 1) {
-      console.warn("[create-ride] FARE_SSOT_MISMATCH", JSON.stringify({
-        original_estimated_fare_pence: originalFarePence,
-        discount_pence: discountPence,
-        expected_estimated_fare_pence: expectedFarePence,
-        provided_estimated_fare_pence: providedFarePence,
-      }));
-      return errorResponse(
-        "FARE_SSOT_MISMATCH",
-        "The fare shown does not match the discount applied. Please refresh and try again.",
-        400,
-      );
-    }
+    // Client discount_amount / discount_source are intentionally ignored for
+    // global_offer — resolved after service_area_id is known (below).
 
     // Sanitize inputs
     const sanitizedName = sanitizeString(payload.passenger_name, MAX_PASSENGER_NAME_LENGTH);
@@ -466,6 +465,43 @@ Deno.serve(async (req) => {
       serviceAreaCode = precheck.resolution.final_service_area_code;
       serviceAreaRegionId = precheck.resolution.region_id;
       console.log("[create-ride] Resolved service area from pickup geofence:", serviceAreaId);
+    }
+
+    // Server-authoritative global offer (never trust client discount_amount).
+    if (!discountSource && serviceAreaId && customerId && rideFareForPromo > 0) {
+      const { resolveBestOfferForTrip } = await import("../_shared/resolve-offer.ts");
+      const resolved = await resolveBestOfferForTrip({
+        admin: supabase,
+        serviceAreaId,
+        estimatedFarePence: rideFareForPromo,
+        userId,
+        customerId,
+      }).catch(() => null);
+      if (resolved && resolved.discountPence > 0) {
+        discountPence = Math.min(resolved.discountPence, rideFareForPromo);
+        discountSource = "global_offer";
+        appliedOfferId = resolved.offerId;
+        appliedOfferCode = resolved.offerCode;
+        expectedFarePence = Math.max(originalFarePence - discountPence, 0);
+      }
+    }
+
+    {
+      const providedFarePence = toPence(payload.estimated_fare);
+      if (Math.abs(expectedFarePence - providedFarePence) > 1) {
+        console.warn("[create-ride] FARE_SSOT_MISMATCH", JSON.stringify({
+          original_estimated_fare_pence: originalFarePence,
+          discount_pence: discountPence,
+          discount_source: discountSource,
+          expected_estimated_fare_pence: expectedFarePence,
+          provided_estimated_fare_pence: providedFarePence,
+        }));
+        return errorResponse(
+          "FARE_SSOT_MISMATCH",
+          "The fare shown does not match the discount applied. Please refresh and try again.",
+          400,
+        );
+      }
     }
 
     // Generate trip code
@@ -592,6 +628,9 @@ Deno.serve(async (req) => {
       discount_source: discountSource,
       ...(discountSource === "personal_voucher" ? { voucher_discount_pence: discountPence } : {}),
       ...(discountSource === "global_offer" ? { offer_discount_pence: discountPence } : {}),
+      ...(appliedOfferId
+        ? { applied_offer_id: appliedOfferId, applied_offer_code: appliedOfferCode }
+        : {}),
       ...(appliedVoucherId
         ? { applied_personal_voucher_id: appliedVoucherId, applied_personal_voucher_code: appliedVoucherCode }
         : {}),
@@ -696,6 +735,46 @@ Deno.serve(async (req) => {
         return errorResponse(
           "VOUCHER_CONSUME_FAILED",
           "This voucher could not be applied. Please refresh and try again.",
+          409,
+        );
+      }
+    }
+
+    if (discountSource === "global_offer" && appliedOfferId) {
+      const { consumeOfferForTrip } = await import("../_shared/consumeOfferForTrip.ts");
+      const consumed = await consumeOfferForTrip(supabase, {
+        offerId: appliedOfferId,
+        tripId: trip.id,
+        customerId,
+        userId,
+        serviceAreaId,
+        discountPence,
+        originalFarePence: rideFareForPromo,
+        finalFarePence: expectedFarePence,
+        currency: "GBP",
+      });
+      console.log("[create-ride] offer_consume", {
+        trip_id: trip.id,
+        offer_id: appliedOfferId,
+        consumed,
+      });
+      if (!consumed) {
+        const gross = originalFarePence;
+        await supabase.from("trips").update({
+          discount_source: null,
+          offer_discount_pence: 0,
+          discount_pence: 0,
+          applied_offer_id: null,
+          applied_offer_code: null,
+          final_fare_pence: gross || null,
+          final_customer_fare_pence: gross || null,
+          estimated_total_pence: gross || null,
+          fare: (gross || 0) / 100,
+          estimated_fare: (gross || 0) / 100,
+        }).eq("id", trip.id);
+        return errorResponse(
+          "OFFER_CONSUME_FAILED",
+          "This offer could not be applied. Please refresh and try again.",
           409,
         );
       }

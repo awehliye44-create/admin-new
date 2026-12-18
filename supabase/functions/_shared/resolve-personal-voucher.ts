@@ -30,6 +30,19 @@ export const PERSONAL_VOUCHER_ERROR_MESSAGES: Record<PersonalVoucherValidationEr
   min_fare: "Minimum fare not met",
 };
 
+/** Dynamic customer-facing message; includes configured minimum when known. */
+export function personalVoucherErrorMessage(
+  error: PersonalVoucherValidationError,
+  minFareMajor?: number | null,
+): string {
+  if (error === "min_fare" && minFareMajor != null && Number(minFareMajor) > 0) {
+    const major = Number(minFareMajor);
+    const label = Number.isInteger(major) ? major.toFixed(2) : (Math.round(major * 100) / 100).toFixed(2);
+    return `A minimum ride fare of £${label} is required to use this offer.`;
+  }
+  return PERSONAL_VOUCHER_ERROR_MESSAGES[error];
+}
+
 export interface ResolvedPersonalVoucher {
   voucherId: string;
   voucherCode: string;
@@ -91,7 +104,7 @@ export async function resolvePersonalVoucherForTrip(opts: {
   estimatedFarePence: number;
 }): Promise<
   | { ok: true; resolved: ResolvedPersonalVoucher }
-  | { ok: false; error: PersonalVoucherValidationError }
+  | { ok: false; error: PersonalVoucherValidationError; minFareMajor?: number }
 > {
   const farePence = Math.max(0, Math.floor(Number(opts.estimatedFarePence) || 0));
   const voucher = await lookupPersonalVoucherByCode(opts.admin, opts.code);
@@ -100,7 +113,13 @@ export async function resolvePersonalVoucherForTrip(opts: {
     farePence,
   });
   if (validationError || !voucher) {
-    return { ok: false, error: validationError ?? "not_found" };
+    return {
+      ok: false,
+      error: validationError ?? "not_found",
+      ...(validationError === "min_fare" && voucher
+        ? { minFareMajor: Number(voucher.min_fare) || 0 }
+        : {}),
+    };
   }
 
   const discountPence = calcDiscountPence(voucher, farePence);

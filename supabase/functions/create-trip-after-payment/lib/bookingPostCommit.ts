@@ -36,6 +36,8 @@ import {
   consumePersonalVoucherForTrip,
   resolvePersonalVoucherForTrip,
 } from "../../_shared/resolve-personal-voucher.ts";
+import { consumeOfferForTrip } from "../../_shared/consumeOfferForTrip.ts";
+import { eligiblePromotionRideFarePence } from "../../_shared/promotionEligibleRideFareSSOT.ts";
 import {
   buildPreauthIdempotencyKey,
   recordPaymentAuthorizationEvent,
@@ -315,12 +317,22 @@ async function enrichTripFareAsync(
     sessionIntendedPersonalVoucher = true;
   }
 
+  // Prefer ride fare from existing breakdown; else gross − airport (scheduled fee
+  // already excluded from opaque quote trip_fare when used as ctx.gross).
+  const existingBreakdown = asRecordSafe(existingTrip?.fare_breakdown);
+  const rideFareForPromo = eligiblePromotionRideFarePence({
+    grossFarePence,
+    tripFarePence: existingBreakdown?.trip_fare_pence as number | undefined,
+    airportChargePence: existingAirportPence
+      || (existingBreakdown?.airport_charge_pence as number | undefined),
+  });
+
   if (personalVoucherCode) {
     const voucherResult = await resolvePersonalVoucherForTrip({
       admin: adminClient,
       code: personalVoucherCode,
       customerId: ctx.customerId,
-      estimatedFarePence: grossFarePence,
+      estimatedFarePence: rideFareForPromo,
     }).catch(() => null);
     if (voucherResult?.ok) {
       // Consume BEFORE stamping discount — never leave an unaccounted discounted trip
@@ -365,15 +377,41 @@ async function enrichTripFareAsync(
     const resolved = await resolveBestOfferForTrip({
       admin: adminClient,
       serviceAreaId: ctx.serviceAreaId,
-      estimatedFarePence: grossFarePence,
+      estimatedFarePence: rideFareForPromo,
       userId: ctx.userId,
       customerId: ctx.customerId,
     }).catch(() => null);
     if (resolved && resolved.discountPence > 0) {
-      appliedOfferId = resolved.offerId;
-      appliedDiscountPence = resolved.discountPence;
-      finalFarePence = resolved.finalFarePence;
-      discountSource = "global_offer";
+      const payable = Math.max(0, grossFarePence - resolved.discountPence);
+      const consumed = await consumeOfferForTrip(adminClient, {
+        offerId: resolved.offerId,
+        tripId,
+        customerId: ctx.customerId,
+        userId: ctx.userId,
+        serviceAreaId: ctx.serviceAreaId,
+        discountPence: resolved.discountPence,
+        originalFarePence: rideFareForPromo,
+        finalFarePence: payable,
+        currency: resolved.currency,
+      });
+      log("offer_consume", {
+        trip_id: tripId,
+        offer_id: resolved.offerId,
+        consumed,
+        phase: "before_stamp",
+      });
+      if (consumed) {
+        appliedOfferId = resolved.offerId;
+        appliedDiscountPence = resolved.discountPence;
+        finalFarePence = payable;
+        discountSource = "global_offer";
+      } else {
+        log("offer_consume_failed_no_stamp", {
+          trip_id: tripId,
+          offer_code: resolved.offerCode,
+        });
+        finalFarePence = ctx.finalFarePence;
+      }
     }
   }
 
