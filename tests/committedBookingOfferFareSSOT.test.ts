@@ -442,12 +442,16 @@ describe("MK-007 global_offer — commission base is the PRE-promotion total (dr
     expect(stamp.driverNetPence).not.toBe(6640);
   });
 
-  it("voucher (not ONECAB-funded) keeps payable - airport: 6640", () => {
+  it("voucher (ONECAB-funded) matches global_offer driver net: 6820", () => {
     const stamp = stampOfferDriverNetFromCommittedFare({
       trip: { ...trip, discount_source: "personal_voucher", offer_discount_pence: 0, voucher_discount_pence: 200 },
       commissionPercent: 10,
     });
-    expect(stamp.driverNetPence).toBe(6640);
+    expect(stamp.grossPence).toBe(7300);
+    expect(stamp.commissionablePence).toBe(6800);
+    expect(stamp.commissionPence).toBe(680);
+    expect(stamp.driverNetPence).toBe(6820);
+    expect(stamp.driverNetPence).not.toBe(6640);
   });
 
   it("bookingFareSplitFromQuote: global_offer never shrinks commissionable to payable - airport", () => {
@@ -470,14 +474,16 @@ describe("MK-007 global_offer — commission base is the PRE-promotion total (dr
     expect(tripData.airport_charge_pence).toBe(700);
   });
 
-  it("applyBookingFinancialSnapshotToTripData: voucher still follows the payable (6600)", () => {
+  it("applyBookingFinancialSnapshotToTripData: voucher stamps commissionable 6800 like global_offer", () => {
     const tripData: Record<string, unknown> = {};
     applyBookingFinancialSnapshotToTripData(
       tripData,
       { trip_fare_pence: 6800, airport_charge_pence: 700 },
       { grossFarePence: 7500, finalPayableFarePence: 7300, voucherDiscountPence: 200, discountSource: "personal_voucher", pricingSource: "test" },
     );
-    expect(tripData.commissionable_fare_pence).toBe(6600);
+    expect(tripData.final_customer_fare_pence).toBe(7300);
+    expect(tripData.commissionable_fare_pence).toBe(6800);
+    expect(tripData.airport_charge_pence).toBe(700);
   });
 
   it("planCommittedFareDriftRestamp restamps a stale 6570 offer to 6820 on a global_offer trip", () => {
