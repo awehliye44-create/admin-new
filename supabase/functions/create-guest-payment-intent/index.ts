@@ -77,6 +77,7 @@ import {
 import { assertPickupCoveredByResolveServiceArea } from "../_shared/whatsappPickupCoverageSSOT.ts";
 import { validatePhoneForCountry, isValidE164Phone } from "../_shared/phoneValidation.ts";
 import { assertRideNowVehicleAvailableOrError } from "../_shared/findDriversAvailabilitySSOT.ts";
+import { canReopenGuestCheckout } from "./lib/guestCheckoutReopen.ts";
 
 interface GuestPaymentRequest {
   source?: string;
@@ -528,6 +529,8 @@ Deno.serve(async (req) => {
    * inbound_whatsapp_message. Possession of a validly signed token alone is NOT phone verification.
    */
   let verifyPhoneOwnership: PhoneOwnershipVerifier | null = null;
+  /** True only when the guest identity came from a valid signed booking token, never from a typed phone number. */
+  let identityFromSignedToken = false;
 
   const resolvePhoneFromCustomerField = ():
     | { ok: true; e164: string; waId: string }
@@ -585,6 +588,7 @@ Deno.serve(async (req) => {
         resolvedWaId = claims.waId;
         passengerPhone = fromToken;
         activeContinuationToken = rawContinuation;
+        identityFromSignedToken = true;
         if (issuance.basis === "inbound_whatsapp_message") {
           verifyPhoneOwnership = buildPhoneOwnershipVerifier(supabase, claims, issuance);
         }
@@ -681,7 +685,9 @@ Deno.serve(async (req) => {
     const existingWaId = String(
       ((existingSession.metadata ?? {}) as Record<string, unknown>).wa_id ?? "",
     );
-    if (!resolvedWaId || !existingWaId || existingWaId !== resolvedWaId) {
+    // A typed phone number is not proof of identity: only a valid signed booking token
+    // for the same guest may reopen an existing checkout.
+    if (!canReopenGuestCheckout({ identityFromSignedToken, resolvedWaId, existingWaId })) {
       return json({ error: "This booking request has already been used.", code: "CLIENT_REQUEST_ID_CONFLICT" }, 409);
     }
   }
