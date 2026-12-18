@@ -1,8 +1,8 @@
 /**
  * Admin shared-vehicle assign / return / reactivate / set-active / suspend /
  * archive and document vehicle-link resolve / soft-retire.
- * List/compliance reads: 20270305130000 (page-gated; no direct table).
- * Server SSOT: migrations 20270305100000–20270305130000.
+ * List reads: 20270305130000; full-checklist compliance: 20261214083026.
+ * Server SSOT: migrations 20270305100000–20261214083026.
  */
 
 import { supabase } from '@/integrations/supabase/client';
@@ -175,8 +175,8 @@ export type VehicleDocComplianceSummary = {
 };
 
 /**
- * Per-vehicle SA ∩ vehicle-scoped document compliance.
- * Only documents with vehicle_id = that vehicle; never driver-level or other vehicles.
+ * Full mandatory service-area checklist for each listed vehicle's driver.
+ * Driver-level documents must be unlinked; vehicle documents must match that vehicle.
  */
 export async function adminVehicleDocumentComplianceSummaries(
   vehicleIds: string[],

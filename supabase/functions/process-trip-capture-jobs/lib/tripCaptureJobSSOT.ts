@@ -9,7 +9,7 @@
  * failed_terminal: always stamps admin_alert_pending; delivery is retryable.
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { invokeFinalizeTripCapture } from "../../_shared/invokeFinalizeTripCapture.ts";
 import { applyCompleteTripCaptureOutcome } from "./applyCompleteTripCaptureOutcome.ts";
 import { tripProviderOrderId } from "../../_shared/tripPaymentProviderSSOT.ts";

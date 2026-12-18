@@ -1,5 +1,7 @@
 # Roadmap — Roles & Permissions
 
+- [x] Clear the reported preview type errors; all 11 affected functions typecheck and 104 focused regressions pass. Browser smoke check confirms sign-in renders without page errors; signed-in dashboard and live function deployment were not checked. Git sync unchanged.
+
 - [x] Fix the shared admin module-import recovery: retry failed downloads, scope reloads per route, and replace persistent crashes with a retry action. Six focused tests pass; a real-browser retry loaded the Service Areas component without errors. The signed-in preview disconnected during navigation, so the full signed-in screen remains unverified.
 
 - [x] Verify trip-detail monitoring finding: later migration already restored signed-in lookup access; closed as stale.
@@ -27,3 +29,4 @@
 - [x] Driver Details: service-area mandatory/optional checklist only, one current vehicle; focused checks pass. Signed-in screen verification unavailable for external Supabase.
 - [ ] Fix Chrome-blocked document viewing in Driver Details and vehicle review; verify PDF preview and downloads without weakening private file access.
 - [ ] Make region deletion strictly permanent only when no service areas, drivers, or historical records remain; preserve Uganda and explain its blockers.
+- [ ] Fix Vehicles document counts so all applicable uploaded documents for the assigned service area are represented accurately.

@@ -129,6 +129,7 @@ interface ScheduledTrip {
   driver_id: string | null;
   status: string;
   dispatch_status?: string | null;
+  broadcast_started_at?: string | null;
   searching_expires_at?: string | null;
   updated_at?: string | null;
   pickup_address: string;
@@ -300,7 +301,7 @@ async function triggerAutoDispatch(args: {
 async function releaseAndRebroadcast(
   supabase: AnySupabaseClient,
   args: {
-    trip: ScheduledTrip;
+    trip: { id: string; scheduled_broadcast_at?: string | null; confirmed_driver_id?: string | null; driver_id?: string | null };
     reason: string;
     now: Date;
     nowMs: number;
@@ -1131,7 +1132,7 @@ Deno.serve(async (req) => {
         supabaseServiceKey,
         releaseAndRebroadcast: async (args) => {
           await releaseAndRebroadcast(supabase, {
-            trip: args.trip as ScheduledTrip,
+            trip: { id: args.trip.id, confirmed_driver_id: args.trip.confirmed_driver_id, driver_id: args.trip.driver_id },
             reason: args.reason,
             now: args.now,
             nowMs: args.nowMs,
@@ -1392,7 +1393,7 @@ Deno.serve(async (req) => {
             exclude_driver: timeoutDisposition.excludeDriver,
           });
           await releaseAndRebroadcast(supabase, {
-            trip: trip as ScheduledTrip,
+            trip,
             reason: timeoutDisposition.reason,
             now,
             nowMs,
@@ -1660,7 +1661,7 @@ Deno.serve(async (req) => {
         offersByTrip.set(offer.trip_id, list);
       }
 
-      for (const trip of ridesToConvert as ScheduledTrip[]) {
+      for (const trip of ridesToConvert) {
         if (isTripTerminalForDispatch(trip)) continue;
 
         const tripOffers = offersByTrip.get(trip.id) ?? [];
@@ -1833,7 +1834,7 @@ Deno.serve(async (req) => {
     // ============================================================
 
     const expireSelect =
-      "id, status, scheduled_status, dispatch_status, dispatch_mode, updated_at, searching_expires_at, scheduled_at, passenger_id, confirmed_driver_id, is_scheduled, broadcast_enabled";
+      "id, status, scheduled_status, dispatch_status, dispatch_mode, updated_at, searching_expires_at, scheduled_at, passenger_id, confirmed_driver_id, is_scheduled, broadcast_enabled, service_area_id";
 
     const { data: expireConverted, error: expireConvertedError } = await supabase
       .from("trips")
@@ -1871,8 +1872,8 @@ Deno.serve(async (req) => {
       console.error("[scheduled-dispatch] Error fetching past-pickup rides to expire:", expirePastError);
     }
 
-    const expireById = new Map<string, ScheduledTrip>();
-    for (const row of [...(expireConverted ?? []), ...(expirePastPickup ?? [])] as ScheduledTrip[]) {
+    const expireById = new Map<string, NonNullable<typeof expireConverted>[number]>();
+    for (const row of [...(expireConverted ?? []), ...(expirePastPickup ?? [])]) {
       if (row?.id) expireById.set(row.id, row);
     }
     const expireCandidates = [...expireById.values()];

@@ -22,6 +22,8 @@ import {
   type TripStaleSnapshot,
 } from "./customerLifecycleNotifyDurableSSOT.ts";
 
+export type CustomerLifecycleNotifyClient = Pick<SupabaseClient, "from" | "rpc">;
+
 type DeliveryRow = {
   id: string;
   status: string;
@@ -35,7 +37,7 @@ type DeliveryRow = {
 };
 
 async function loadDelivery(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   notificationId: string,
 ): Promise<DeliveryRow | null> {
   const { data } = await supabase
@@ -50,7 +52,7 @@ async function loadDelivery(
 }
 
 async function markDelivery(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   deliveryId: string,
   patch: Record<string, unknown>,
 ): Promise<void> {
@@ -102,7 +104,7 @@ export type PersistLifecycleIntentResult =
  * Does not call FCM/APNs.
  */
 export async function persistCustomerLifecycleNotifyIntent(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: {
     kind: Sn1LifecycleKind;
     tripId: string;
@@ -205,7 +207,7 @@ export async function persistCustomerLifecycleNotifyIntent(
 }
 
 async function loadTripSnapshot(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   tripId: string,
 ): Promise<TripStaleSnapshot | null> {
   const { data } = await supabase
@@ -239,7 +241,7 @@ export type DeliverLifecycleResult =
  * Lease pending/failed/stale-sending → anti-stale → notify → settle ledger.
  */
 export async function deliverCustomerLifecycleNotify(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: {
     notificationId: string;
     title?: string;
@@ -445,7 +447,7 @@ export async function deliverCustomerLifecycleNotify(
 
 /** Convenience: deliver by kind after intent already persisted. */
 export async function deliverCustomerLifecycleNotifyByKind(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: {
     kind: Sn1LifecycleKind;
     tripId: string;
@@ -474,7 +476,7 @@ export async function deliverCustomerLifecycleNotifyByKind(
  * Call persist on the HTTP path; schedule the thunk via scheduleEdgeBackground.
  */
 export async function persistCustomerLifecycleNotifyForAsyncDeliver(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: Parameters<typeof persistCustomerLifecycleNotifyIntent>[1],
 ): Promise<{
   intent: PersistLifecycleIntentResult;
@@ -580,7 +582,7 @@ export type CustomerTripCancelNotifyInput = {
  * Schedule `deliver` via waitUntil / scheduleEdgeBackground (provider async).
  */
 export async function persistCustomerTripCancelledForAsyncDeliver(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: CustomerTripCancelNotifyInput,
 ): Promise<{
   intent:
@@ -625,7 +627,7 @@ export async function persistCustomerTripCancelledForAsyncDeliver(
  * Persist on the caller’s commit path; await deliver or schedule via waitUntil.
  */
 export async function persistAndDeliverCustomerTripCancelled(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input: CustomerTripCancelNotifyInput,
 ): Promise<
   | { ok: true; notificationId: string; delivered: boolean }
@@ -653,7 +655,7 @@ export async function persistAndDeliverCustomerTripCancelled(
  * Bounded batch — Shared CPU safe.
  */
 export async function reclaimPendingCustomerLifecycleNotifies(
-  supabase: SupabaseClient,
+  supabase: CustomerLifecycleNotifyClient,
   input?: { limit?: number; nowMs?: number },
 ): Promise<{
   scanned: number;

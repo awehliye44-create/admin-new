@@ -11,29 +11,35 @@ const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 describe('vehicle list authorized read + compliance summary lock', () => {
   const mig = read(
+    'supabase/migrations/20261214083026_dbf63120-9656-467d-9a14-c187780c7423.sql',
+  );
+  const listMigration = read(
     'supabase/migrations/20270305130000_admin_vehicle_list_doc_compliance_history.sql',
   );
   const lib = read('src/lib/vehicleLifecycleAdmin.ts');
   const vehicles = read('src/pages/Vehicles.tsx');
 
   it('adds page-RBAC RPCs for change requests and per-vehicle compliance', () => {
-    expect(mig).toContain('admin_list_vehicle_change_requests');
+    expect(listMigration).toContain('admin_list_vehicle_change_requests');
     expect(mig).toContain('admin_vehicle_document_compliance_summaries');
-    expect(mig).toMatch(/staff_has_any_page_access\(ARRAY\['vehicles',\s*'drivers'\]\)/);
+    expect(listMigration).toMatch(/staff_has_any_page_access\(ARRAY\['vehicles',\s*'drivers'\]\)/);
     expect(mig).toMatch(
       /staff_has_any_page_access\(ARRAY\['vehicles',\s*'drivers',\s*'documents'\]\)/,
     );
-    expect(mig).toMatch(/REVOKE ALL ON FUNCTION public\.admin_list_vehicle_change_requests/);
+    expect(listMigration).toMatch(/REVOKE ALL ON FUNCTION public\.admin_list_vehicle_change_requests/);
     expect(mig).toMatch(
       /REVOKE ALL ON FUNCTION public\.admin_vehicle_document_compliance_summaries/,
     );
     expect(mig).not.toMatch(/GRANT EXECUTE[^;]*TO anon/i);
   });
 
-  it('compliance intersects SA required docs with vehicle_change_document_slugs for THAT vehicle only', () => {
-    expect(mig).toContain('vehicle_change_document_slugs()');
+  it('compliance uses the full SA checklist with separate driver and vehicle document scopes', () => {
+    expect(mig).not.toContain('vehicle_change_document_slugs()');
     expect(mig).toContain('get_driver_document_eligibility_internal');
+    expect(mig).toContain('WITH ORDINALITY AS req(slug, ord)');
+    expect(mig).toContain('public.is_vehicle_scoped_document_slug(v_slug)');
     expect(mig).toContain("d.vehicle_id = v_vehicle.id");
+    expect(mig).toContain("d.vehicle_id IS NULL");
     expect(mig).toContain("'action_needed'");
     expect(mig).toContain("'pending_review'");
     expect(mig).toContain("'complete'");

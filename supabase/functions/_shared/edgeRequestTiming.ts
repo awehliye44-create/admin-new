@@ -182,7 +182,6 @@ export function finishEdgeRequestLog(
     trip_id: typeof fields?.trip_id === "string" ? fields.trip_id : null,
     error_code: perf.performance_status,
     metadata: {
-      request_id: requestId,
       flow_type: "backend_edge",
       ...perf,
       ...fields,

@@ -7251,6 +7251,67 @@ export type Database = {
           },
         ]
       }
+      driver_alert_sound_device_status: {
+        Row: {
+          app_version: string | null
+          configured_version: string | null
+          created_at: string
+          driver_id: string | null
+          effective_source: string
+          event_key: string
+          failure_reason: string | null
+          installation_id: string
+          installed_version: string | null
+          last_synced_at: string
+          loaded_update_id: string | null
+          locked_sound: boolean
+          outcome: string
+          platform: string
+          runtime_version: string | null
+          sound_uri_class: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          driver_id?: string | null
+          effective_source: string
+          event_key: string
+          failure_reason?: string | null
+          installation_id: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome: string
+          platform: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Update: {
+          app_version?: string | null
+          configured_version?: string | null
+          created_at?: string
+          driver_id?: string | null
+          effective_source?: string
+          event_key?: string
+          failure_reason?: string | null
+          installation_id?: string
+          installed_version?: string | null
+          last_synced_at?: string
+          loaded_update_id?: string | null
+          locked_sound?: boolean
+          outcome?: string
+          platform?: string
+          runtime_version?: string | null
+          sound_uri_class?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       driver_alerts: {
         Row: {
           alert_type: string
@@ -14995,6 +15056,7 @@ export type Database = {
           fairness_idle_minutes: number
           fleet_max_pickup_distance_miles: number | null
           id: string
+          jit_adaptive_postpone_enabled: boolean
           jit_auto_activate_enabled: boolean
           jit_eta_spike_confirm_samples: number
           jit_local_safety_buffer_minutes: number
@@ -15100,6 +15162,7 @@ export type Database = {
           fairness_idle_minutes?: number
           fleet_max_pickup_distance_miles?: number | null
           id?: string
+          jit_adaptive_postpone_enabled?: boolean
           jit_auto_activate_enabled?: boolean
           jit_eta_spike_confirm_samples?: number
           jit_local_safety_buffer_minutes?: number
@@ -15204,6 +15267,7 @@ export type Database = {
           fairness_idle_minutes?: number
           fleet_max_pickup_distance_miles?: number | null
           id?: string
+          jit_adaptive_postpone_enabled?: boolean
           jit_auto_activate_enabled?: boolean
           jit_eta_spike_confirm_samples?: number
           jit_local_safety_buffer_minutes?: number
@@ -27313,6 +27377,11 @@ export type Database = {
           scheduled_jit_eta_observed_at: string | null
           scheduled_jit_eta_source: string | null
           scheduled_jit_eta_spike_samples: number
+          scheduled_jit_postpone_candidate_at: string | null
+          scheduled_jit_postpone_confirm_samples: number
+          scheduled_jit_postpone_evidence_key: string | null
+          scheduled_jit_postpone_observed_at: string | null
+          scheduled_jit_pre_postpone_activate_at: string | null
           scheduled_publish_attempts: number
           scheduled_status: string | null
           searching_expires_at: string | null
@@ -27681,6 +27750,11 @@ export type Database = {
           scheduled_jit_eta_observed_at?: string | null
           scheduled_jit_eta_source?: string | null
           scheduled_jit_eta_spike_samples?: number
+          scheduled_jit_postpone_candidate_at?: string | null
+          scheduled_jit_postpone_confirm_samples?: number
+          scheduled_jit_postpone_evidence_key?: string | null
+          scheduled_jit_postpone_observed_at?: string | null
+          scheduled_jit_pre_postpone_activate_at?: string | null
           scheduled_publish_attempts?: number
           scheduled_status?: string | null
           searching_expires_at?: string | null
@@ -28020,6 +28094,11 @@ export type Database = {
           scheduled_jit_eta_observed_at?: string | null
           scheduled_jit_eta_source?: string | null
           scheduled_jit_eta_spike_samples?: number
+          scheduled_jit_postpone_candidate_at?: string | null
+          scheduled_jit_postpone_confirm_samples?: number
+          scheduled_jit_postpone_evidence_key?: string | null
+          scheduled_jit_postpone_observed_at?: string | null
+          scheduled_jit_pre_postpone_activate_at?: string | null
           scheduled_publish_attempts?: number
           scheduled_status?: string | null
           searching_expires_at?: string | null
@@ -36599,6 +36678,7 @@ export type Database = {
           p_lng: number
           p_radius_meters?: number
           p_stale_seconds?: number
+          p_vehicle_type_id?: string
         }
         Returns: {
           distance_meters: number

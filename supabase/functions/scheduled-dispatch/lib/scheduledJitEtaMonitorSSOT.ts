@@ -496,7 +496,6 @@ export function buildJitMonitorClearPatch(nowIso: string): Record<string, unknow
     scheduled_jit_basis_scheduled_at: null,
     scheduled_jit_eta_spike_samples: 0,
     scheduled_jit_pre_postpone_activate_at: null,
-    scheduled_jit_postpone_observed_at: null,
     ...buildJitPostponePendingFields(null),
     updated_at: nowIso,
   };

@@ -7,7 +7,7 @@
  * Tip-capture outcomes must never be classified as fare payment_shortfall.
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { recordTripCaptureFailure } from "./digitalPaymentCapture.ts";
 import { handleQueuedTripAfterPaymentFailure } from "../../_shared/stackedRideLifecycle.ts";
 import { durableSettlementColumns } from "../../_shared/durableSettlementOutcomeSSOT.ts";
