@@ -26,6 +26,8 @@ BEGIN;
 -- WHERE upper(code) = 'MKWELCOME'
 -- ORDER BY updated_at DESC NULLS LAST, created_at DESC;
 
+-- Production row (verified 2026-12-18): code = 'MKWELCOME  4' (two spaces),
+-- id = cb535bc5-39a7-4150-91ff-70feaede4dff, min_fare_pence currently 15 (bug).
 UPDATE public.offers
 SET
   discount_value = 5.00,
@@ -34,19 +36,14 @@ SET
   banner_subtitle = '£5.00 off your ride. Minimum ride fare: £15.00',
   terms = '£5.00 off the ride fare. minimum ride fare £15.00 (airport charges, scheduled booking fees, waiting, tips and other extras excluded). ONECAB-funded promotion — driver earnings unchanged.',
   updated_at = now()
-WHERE id = (
-  SELECT id
-  FROM public.offers
-  WHERE upper(code) = 'MKWELCOME'
-  ORDER BY updated_at DESC NULLS LAST, created_at DESC
-  LIMIT 1
-)
-AND min_fare_pence IS DISTINCT FROM 1500;
+WHERE id = 'cb535bc5-39a7-4150-91ff-70feaede4dff'
+  AND code = 'MKWELCOME  4'
+  AND min_fare_pence IS DISTINCT FROM 1500;
 
 -- Verify:
 -- SELECT id, code, discount_value, min_fare_pence, max_discount_pence,
 --        banner_subtitle, terms
 -- FROM public.offers
--- WHERE upper(code) = 'MKWELCOME';
+-- WHERE id = 'cb535bc5-39a7-4150-91ff-70feaede4dff';
 
 COMMIT;
