@@ -1,6 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getDirections } from "../_shared/googleMaps.ts";
 import { resolvePricingZone } from "./lib/zoneRoutePricing.ts";
+import { validateEstimateRoute } from "./lib/routeRequestGuard.ts";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Website / legacy single-fare quote envelope.
@@ -171,11 +174,29 @@ Deno.serve(async (req) => {
       pickup_lat != null && pickup_lng != null &&
       dropoff_lat != null && dropoff_lng != null
     ) {
+      // Bound what reaches the metered routing provider: real coordinates, capped stops,
+      // and only for a service area that exists.
+      const route = validateEstimateRoute({ pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, waypoints });
+      if (!route.ok) {
+        return new Response(
+          JSON.stringify({ error: route.error }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      const knownArea = typeof service_area_id === "string" && UUID_PATTERN.test(service_area_id)
+        ? (await supabase.from("service_areas").select("id").eq("id", service_area_id).maybeSingle()).data
+        : null;
+      if (!knownArea) {
+        return new Response(
+          JSON.stringify({ error: "Missing required fields" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
       try {
         const directions = await getDirections(
-          pickup_lat, pickup_lng,
-          dropoff_lat, dropoff_lng,
-          waypoints,
+          route.pickup.lat, route.pickup.lng,
+          route.dropoff.lat, route.dropoff.lng,
+          route.waypoints,
         );
         estimated_distance_km = directions.distance_km;
         estimated_duration_min = directions.duration_min;

@@ -80,7 +80,7 @@ export async function invokeAdminDeleteAccount(input: {
     };
   }
 
-  const payload = data as AdminDeleteAccountSuccess & {
+  const payload = data as Omit<AdminDeleteAccountSuccess, 'ok'> & {
     ok?: boolean;
     error?: string;
     code?: string;
