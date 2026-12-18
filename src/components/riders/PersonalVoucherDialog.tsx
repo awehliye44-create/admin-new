@@ -216,7 +216,7 @@ export function PersonalVoucherDialog({ open, onOpenChange, rider }: Props) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="min-fare">Minimum Fare (£)</Label>
+              <Label htmlFor="min-fare">Minimum ride fare (£)</Label>
               <Input
                 id="min-fare"
                 type="number"
@@ -224,7 +224,11 @@ export function PersonalVoucherDialog({ open, onOpenChange, rider }: Props) {
                 step="0.01"
                 value={form.min_fare}
                 onChange={(e) => setForm((prev) => ({ ...prev, min_fare: e.target.value }))}
+                placeholder="0 = no minimum"
               />
+              <p className="text-[11px] text-muted-foreground">
+                Per-voucher GBP amount. Applies to eligible ride fare only (airport charges and booking fees excluded). Leave 0 for no minimum.
+              </p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="max-uses">Maximum Uses</Label>

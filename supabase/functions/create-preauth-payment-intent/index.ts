@@ -2,7 +2,7 @@ import { serveWithEdgeTiming } from "../_shared/edgeFunctionTiming.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { resolveBestOfferForTrip } from "../_shared/resolve-offer.ts";
 import {
-  PERSONAL_VOUCHER_ERROR_MESSAGES,
+  personalVoucherErrorMessage,
   resolvePersonalVoucherForTrip,
 } from "../_shared/resolve-personal-voucher.ts";
 import {
@@ -543,7 +543,9 @@ serveWithEdgeTiming("create-preauth-payment-intent", corsHeaders, async (req) =>
         });
         if (!voucherResult.ok) {
           return new Response(
-            JSON.stringify({ error: PERSONAL_VOUCHER_ERROR_MESSAGES[voucherResult.error] }),
+            JSON.stringify({
+              error: personalVoucherErrorMessage(voucherResult.error, voucherResult.minFareMajor),
+            }),
             { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
           );
         }

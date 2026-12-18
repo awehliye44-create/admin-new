@@ -151,9 +151,18 @@ export async function issueServerAuthoritativeBookingQuote(
     customer_id: customerId,
     currency: artifact.currency,
   });
+  const rideFarePence = Math.max(
+    0,
+    grossFarePence
+      - Math.max(0, Math.round(Number(artifact.airport_charge_pence) || 0))
+      - scheduledBookingFeePence,
+  );
   const discountResult = await resolveServerBookingDiscount(admin, {
     serviceAreaId: artifact.service_area_id,
     grossFarePence,
+    rideFarePence,
+    airportChargePence: artifact.airport_charge_pence,
+    scheduledBookingFeePence,
     userId: input.userId,
     customerId,
     personalVoucherCode: fields.personal_voucher_code,

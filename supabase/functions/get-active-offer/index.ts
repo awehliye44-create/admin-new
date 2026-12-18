@@ -2,6 +2,7 @@
 // Strict scope: an offer is only eligible if it is explicitly linked to the
 // service area in `offer_service_areas`.
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
+import { buildOfferMinFareRequiredMessage } from "../_shared/promotionEligibleRideFareSSOT.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -137,6 +138,7 @@ Deno.serve(async (req) => {
     }
 
     const eligible: { offer: OfferRow; discountP: number }[] = [];
+    const minFareBlocked: OfferRow[] = [];
 
     for (const o of (offers ?? []) as OfferRow[]) {
       // Time window
@@ -155,14 +157,51 @@ Deno.serve(async (req) => {
           .eq("status", "applied");
         if ((count ?? 0) >= o.per_user_limit) continue;
       }
-      // Min fare (only when fare known)
-      if (fareP > 0 && fareP < o.min_fare_pence) continue;
+      // Min fare against eligible RIDE fare only (caller must pass ride fare).
+      if (fareP > 0 && fareP < o.min_fare_pence) {
+        minFareBlocked.push(o);
+        continue;
+      }
 
       const discountP = fareP > 0 ? calcDiscountPence(o, fareP) : 0;
       eligible.push({ offer: o, discountP });
     }
 
     if (eligible.length === 0) {
+      // Surface the best otherwise-eligible offer blocked only by min fare.
+      minFareBlocked.sort((a, b) => b.priority - a.priority);
+      const blocked = minFareBlocked[0] ?? null;
+      if (blocked && fareP > 0) {
+        return new Response(
+          JSON.stringify({
+            offer: {
+              id: blocked.id,
+              name: blocked.name,
+              code: blocked.code,
+              banner_title: blocked.banner_title,
+              banner_subtitle: blocked.banner_subtitle,
+              badge_text: blocked.badge_text,
+              cta_text: blocked.cta_text,
+              offer_type: blocked.offer_type,
+              discount_value: Number(blocked.discount_value),
+              currency: blocked.currency,
+              min_fare_pence: blocked.min_fare_pence,
+              max_discount_pence: blocked.max_discount_pence,
+              terms: blocked.terms,
+              style_variant: blocked.style_variant,
+            },
+            discount_pence: 0,
+            estimated_fare_pence: fareP,
+            final_fare_pence: fareP,
+            reason: "min_fare_not_met",
+            min_fare_required_message: buildOfferMinFareRequiredMessage(
+              blocked.min_fare_pence,
+              blocked.currency,
+            ),
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
       return new Response(JSON.stringify({ offer: null, reason: "not_eligible" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -196,6 +235,7 @@ Deno.serve(async (req) => {
         discount_pence: best.discountP,
         estimated_fare_pence: fareP,
         final_fare_pence: Math.max(0, fareP - best.discountP),
+        reason: best.discountP > 0 || fareP <= 0 ? "ok" : "no_discount",
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

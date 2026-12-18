@@ -14,6 +14,12 @@ import { useServiceAreas } from "@/hooks/useServiceAreas";
 import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
 import type { OfferWithAreas } from "@/hooks/useOffers";
 import { toast } from "sonner";
+import {
+  buildOfferBannerSubtitle,
+  buildOfferFinancialTerms,
+  gbpMajorToPence,
+  penceToGbpMajor,
+} from "@/lib/offerFinancialTerms";
 
 interface Props {
   open: boolean;
@@ -28,8 +34,10 @@ const EMPTY = {
   offer_type: "percent_discount" as "percent_discount" | "fixed_amount_discount",
   discount_value: 10,
   currency: "GBP",
-  min_fare_pence: 0,
-  max_discount_pence: null as number | null,
+  /** Admin edits GBP major; converted to min_fare_pence on save. */
+  min_fare_gbp: 0,
+  /** Admin edits GBP major; null = no cap; converted to max_discount_pence on save. */
+  max_discount_gbp: null as number | null,
   starts_at: new Date().toISOString().slice(0, 16),
   ends_at: "" as string,
   is_enabled: true,
@@ -39,7 +47,8 @@ const EMPTY = {
   per_user_limit: null as number | null,
   total_usage_limit: null as number | null,
   priority: 100,
-  terms: "",
+  /** Extra non-financial terms only — financial terms are auto-generated. */
+  extra_terms: "",
   banner_title: "",
   banner_subtitle: "",
   cta_text: "View offer",
@@ -47,6 +56,26 @@ const EMPTY = {
   style_variant: "default",
   service_area_ids: [] as string[],
 };
+
+function financialInputFromForm(form: typeof EMPTY) {
+  return {
+    offer_type: form.offer_type,
+    discount_value: form.discount_value,
+    currency: form.currency,
+    min_fare_pence: gbpMajorToPence(form.min_fare_gbp),
+    max_discount_pence: form.max_discount_gbp == null || form.max_discount_gbp === 0
+      ? null
+      : gbpMajorToPence(form.max_discount_gbp),
+    first_ride_only: form.first_ride_only,
+    new_customer_only: form.new_customer_only,
+  };
+}
+
+function composeTerms(form: typeof EMPTY): string {
+  const financial = buildOfferFinancialTerms(financialInputFromForm(form));
+  const extra = form.extra_terms.trim();
+  return extra ? `${financial} ${extra}` : financial;
+}
 
 export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
   const qc = useQueryClient();
@@ -57,6 +86,19 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
   useEffect(() => {
     if (!open) return;
     if (offer) {
+      const autoFinancial = buildOfferFinancialTerms({
+        offer_type: offer.offer_type,
+        discount_value: Number(offer.discount_value),
+        currency: offer.currency,
+        min_fare_pence: offer.min_fare_pence,
+        max_discount_pence: offer.max_discount_pence,
+        first_ride_only: offer.first_ride_only,
+        new_customer_only: offer.new_customer_only,
+      });
+      const storedTerms = (offer.terms ?? "").trim();
+      const extra = storedTerms.startsWith(autoFinancial)
+        ? storedTerms.slice(autoFinancial.length).trim()
+        : "";
       setForm({
         name: offer.name,
         code: offer.code,
@@ -64,8 +106,10 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
         offer_type: offer.offer_type,
         discount_value: Number(offer.discount_value),
         currency: offer.currency,
-        min_fare_pence: offer.min_fare_pence,
-        max_discount_pence: offer.max_discount_pence,
+        min_fare_gbp: penceToGbpMajor(offer.min_fare_pence),
+        max_discount_gbp: offer.max_discount_pence == null
+          ? null
+          : penceToGbpMajor(offer.max_discount_pence),
         starts_at: offer.starts_at.slice(0, 16),
         ends_at: offer.ends_at ? offer.ends_at.slice(0, 16) : "",
         is_enabled: offer.is_enabled,
@@ -75,7 +119,7 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
         per_user_limit: offer.per_user_limit,
         total_usage_limit: offer.total_usage_limit,
         priority: offer.priority,
-        terms: offer.terms ?? "",
+        extra_terms: extra,
         banner_title: offer.banner_title,
         banner_subtitle: offer.banner_subtitle ?? "",
         cta_text: offer.cta_text,
@@ -95,6 +139,8 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
       if (!form.name.trim() || !form.code.trim() || !form.banner_title.trim()) {
         throw new Error("Name, code, and banner title are required");
       }
+      const financial = financialInputFromForm(form);
+      const autoSubtitle = buildOfferBannerSubtitle(financial);
       const payload = {
         name: form.name.trim(),
         code: form.code.trim().toUpperCase(),
@@ -102,8 +148,8 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
         offer_type: form.offer_type,
         discount_value: form.discount_value,
         currency: form.currency,
-        min_fare_pence: form.min_fare_pence,
-        max_discount_pence: form.max_discount_pence,
+        min_fare_pence: financial.min_fare_pence,
+        max_discount_pence: financial.max_discount_pence,
         starts_at: new Date(form.starts_at).toISOString(),
         ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
         is_enabled: form.is_enabled,
@@ -113,9 +159,10 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
         per_user_limit: form.per_user_limit,
         total_usage_limit: form.total_usage_limit,
         priority: form.priority,
-        terms: form.terms.trim() || null,
+        terms: composeTerms(form),
         banner_title: form.banner_title.trim(),
-        banner_subtitle: form.banner_subtitle.trim() || null,
+        // Prefer structured subtitle from money fields; keep manual only if empty config.
+        banner_subtitle: autoSubtitle || form.banner_subtitle.trim() || null,
         cta_text: form.cta_text.trim() || "View offer",
         badge_text: form.badge_text.trim() || null,
         style_variant: form.style_variant,
@@ -147,6 +194,7 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
     onError: (e: any) => toast.error(e.message ?? "Failed to save offer"),
   });
 
+  const previewFinancial = financialInputFromForm(form);
   const previewOffer = {
     id: "preview",
     name: form.name,
@@ -155,21 +203,23 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
     offer_type: form.offer_type,
     discount_value: form.discount_value,
     currency: form.currency,
-    min_fare_pence: form.min_fare_pence,
-    max_discount_pence: form.max_discount_pence,
+    min_fare_pence: previewFinancial.min_fare_pence,
+    max_discount_pence: previewFinancial.max_discount_pence,
     starts_at: new Date().toISOString(),
     ends_at: null,
     is_enabled: true,
     status: "active" as const,
-    first_ride_only: false,
-    new_customer_only: false,
+    first_ride_only: form.first_ride_only,
+    new_customer_only: form.new_customer_only,
     per_user_limit: null,
     total_usage_limit: null,
     usage_count: 0,
     priority: 100,
-    terms: null,
+    terms: composeTerms(form),
     banner_title: form.banner_title || "Your offer title",
-    banner_subtitle: form.banner_subtitle || "A short description shown under the title",
+    banner_subtitle: buildOfferBannerSubtitle(previewFinancial)
+      || form.banner_subtitle
+      || "A short description shown under the title",
     cta_text: form.cta_text || "View offer",
     badge_text: form.badge_text || null,
     style_variant: form.style_variant,
@@ -345,31 +395,56 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
                 />
               </div>
               <div>
-                <Label>Min fare (pence)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.min_fare_pence}
-                  onChange={(e) =>
-                    setForm({ ...form, min_fare_pence: e.target.value === "" ? 0 : parseInt(e.target.value) || 0 })
-                  }
-                />
+                <Label>Minimum ride fare (£)</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">£</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="pl-7"
+                    value={form.min_fare_gbp || ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        min_fare_gbp: e.target.value === "" ? 0 : Number.parseFloat(e.target.value) || 0,
+                      })
+                    }
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Stored as {gbpMajorToPence(form.min_fare_gbp)} pence
+                </p>
               </div>
               <div>
-                <Label>Max discount cap (pence, optional)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  placeholder="No cap"
-                  value={form.max_discount_pence ?? ""}
-                  onChange={(e) =>
-                    setForm({ ...form, max_discount_pence: e.target.value ? parseInt(e.target.value) : null })
-                  }
-                />
+                <Label>Max discount cap (£, optional)</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">£</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="pl-7"
+                    placeholder="No cap"
+                    value={form.max_discount_gbp ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        max_discount_gbp: e.target.value === "" ? null : Number.parseFloat(e.target.value) || 0,
+                      })
+                    }
+                  />
+                </div>
+                {form.max_discount_gbp != null && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Stored as {gbpMajorToPence(form.max_discount_gbp)} pence
+                  </p>
+                )}
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Discount applies only to ride fare. Waiting fees, cancellation fees, no-show fees, tolls and tips are excluded.
+              Enter all money fields in pounds (£). Discount and minimum fare apply only to the eligible ride fare —
+              airport charges, scheduled booking fees, waiting, tips and other extras are excluded. Do not enter pence.
             </p>
           </TabsContent>
 
@@ -401,8 +476,20 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
               </div>
             </div>
             <div>
-              <Label>Terms (shown to customer)</Label>
-              <Textarea value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} rows={3} />
+              <Label>Financial terms (auto-generated from Discount)</Label>
+              <Textarea value={composeTerms({ ...form, extra_terms: "" })} readOnly rows={3} className="bg-muted/40" />
+            </div>
+            <div>
+              <Label>Additional non-financial terms (optional)</Label>
+              <Textarea
+                value={form.extra_terms}
+                onChange={(e) => setForm({ ...form, extra_terms: e.target.value })}
+                rows={2}
+                placeholder="e.g. Limited time. Cannot be combined with other offers."
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Do not restate discount, minimum fare or cap here — those sync from the Discount tab.
+              </p>
             </div>
           </TabsContent>
 
@@ -413,7 +500,20 @@ export function OfferFormDialog({ open, onOpenChange, offer }: Props) {
             </div>
             <div>
               <Label>Banner subtitle</Label>
-              <Input value={form.banner_subtitle} onChange={(e) => setForm({ ...form, banner_subtitle: e.target.value })} />
+              {buildOfferBannerSubtitle(previewFinancial) ? (
+                <>
+                  <Input value={buildOfferBannerSubtitle(previewFinancial)} readOnly className="bg-muted/40" />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Auto-synced from Discount (discount + minimum fare). Not edited manually.
+                  </p>
+                </>
+              ) : (
+                <Input
+                  value={form.banner_subtitle}
+                  onChange={(e) => setForm({ ...form, banner_subtitle: e.target.value })}
+                  placeholder="Optional when no discount / min fare configured"
+                />
+              )}
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>

@@ -46,8 +46,9 @@ function calcDiscountPence(o: OfferRow, fareP: number): number {
 
 /**
  * Resolve the best eligible offer for the given customer, service area and fare.
- * Returns null when no offer applies. Uses the service-role client so RLS does
- * not block lookups during trip creation.
+ * `estimatedFarePence` MUST be the eligible RIDE fare only (exclude airport,
+ * scheduled booking fee, waiting, tips). Returns null when no offer applies.
+ * Uses the service-role client so RLS does not block lookups during trip creation.
  */
 export async function resolveBestOfferForTrip(opts: {
   admin: SupabaseClient;
