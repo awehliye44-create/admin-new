@@ -34,7 +34,7 @@ jobs:
         run: bash scripts/check-admin-modified-fare-ssot.sh
 
       - name: SSOT unit tests
-        run: npx vitest run src/lib/__tests__/digitalFinanceSSOT.test.ts src/lib/__tests__/tripCaptureStatus.test.ts
+        run: npx vitest run src/lib/__tests__/digitalFinanceSSOT.test.ts src/lib/__tests__/tripCaptureStatus.test.ts src/lib/__tests__/adminAssetCacheBust.lock.test.ts
 
       - name: Committed offer fare SSOT tests
         run: npx vitest run tests/committedBookingOfferFareSSOT.test.ts tests/committedOfferFareSqlExecution.test.ts
