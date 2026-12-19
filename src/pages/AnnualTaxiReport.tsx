@@ -100,7 +100,10 @@ export default function AnnualTaxiReport() {
     queryKey: ["atr-drivers", regionId],
     queryFn: async () => {
       const { adminPageSelect } = await import("@/lib/adminPageGatedData");
-      const filters: import("@/lib/adminPageGatedData").AdminPageFilter[] = [];
+      const filters: import("@/lib/adminPageGatedData").AdminPageFilter[] = [
+        { op: "is_null", col: "deleted_at" },
+        { op: "neq", col: "driver_status", val: "deleted" },
+      ];
       if (regionId) filters.push({ op: "eq", col: "region_id", val: regionId });
       const { rows } = await adminPageSelect<DriverRow>("annual-taxi-report", "drivers", {
         columns: ["id", "first_name", "last_name", "driver_code", "region_id"],
