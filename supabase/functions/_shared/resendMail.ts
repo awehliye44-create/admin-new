@@ -165,3 +165,27 @@ export async function sendResendEmail(args: {
 
   return { ok: true, id: payload?.id as string | undefined };
 }
+
+/** Read-only provider status for an accepted message. Does not send mail. */
+export async function retrieveResendEmail(
+  id: string,
+): Promise<{ ok: true; lastEvent: string | null } | { ok: false; message: string }> {
+  const apiKey = getResendApiKey();
+  if (!apiKey) return { ok: false, message: "RESEND_API_KEY is not configured" };
+
+  const response = await fetch(`https://api.resend.com/emails/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+  if (!response.ok) {
+    const raw = typeof payload?.message === "string" ? payload.message : "Resend status lookup failed";
+    return { ok: false, message: raw };
+  }
+  const lastEvent = typeof payload.last_event === "string" ? payload.last_event : null;
+  return { ok: true, lastEvent };
+}

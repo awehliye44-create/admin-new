@@ -16078,6 +16078,7 @@ export type Database = {
           invoice_email_sent: boolean
           invoice_email_sent_at: string | null
           invoice_email_status: string | null
+          invoice_email_claimed_at: string | null
           invoice_generated_at: string | null
           invoice_number: string
           invoice_pdf_error: string | null
@@ -16137,6 +16138,7 @@ export type Database = {
           invoice_email_sent?: boolean
           invoice_email_sent_at?: string | null
           invoice_email_status?: string | null
+          invoice_email_claimed_at?: string | null
           invoice_generated_at?: string | null
           invoice_number: string
           invoice_pdf_error?: string | null
@@ -16195,6 +16197,7 @@ export type Database = {
           invoice_email_sent?: boolean
           invoice_email_sent_at?: string | null
           invoice_email_status?: string | null
+          invoice_email_claimed_at?: string | null
           invoice_generated_at?: string | null
           invoice_number?: string
           invoice_pdf_error?: string | null
@@ -24813,6 +24816,7 @@ export type Database = {
           total_amount_pence: number
           total_invoices: number
           triggered_by: string | null
+          auto_delivery_requested: boolean
         }
         ComputedFields: never
         Insert: {
@@ -24831,6 +24835,7 @@ export type Database = {
           total_amount_pence?: number
           total_invoices?: number
           triggered_by?: string | null
+          auto_delivery_requested?: boolean
         }
         Update: {
           completed_at?: string | null
@@ -24848,6 +24853,7 @@ export type Database = {
           total_amount_pence?: number
           total_invoices?: number
           triggered_by?: string | null
+          auto_delivery_requested?: boolean
         }
         Relationships: [
           {
@@ -24889,6 +24895,14 @@ export type Database = {
           last_run_error: string | null
           last_run_invoice_count: number | null
           last_run_status: string | null
+          last_scheduler_checked_at: string | null
+          last_delivery_at: string | null
+          last_delivery_status: string | null
+          last_delivery_sent_count: number | null
+          last_delivery_failed_count: number | null
+          automation_health: string | null
+          automation_error: string | null
+          automation_activated_at: string | null
           next_run_at: string | null
           scope_region_id: string | null
           scope_service_area_id: string | null
@@ -24917,6 +24931,14 @@ export type Database = {
           last_run_error?: string | null
           last_run_invoice_count?: number | null
           last_run_status?: string | null
+          last_scheduler_checked_at?: string | null
+          last_delivery_at?: string | null
+          last_delivery_status?: string | null
+          last_delivery_sent_count?: number | null
+          last_delivery_failed_count?: number | null
+          automation_health?: string | null
+          automation_error?: string | null
+          automation_activated_at?: string | null
           next_run_at?: string | null
           scope_region_id?: string | null
           scope_service_area_id?: string | null
@@ -24944,6 +24966,14 @@ export type Database = {
           last_run_error?: string | null
           last_run_invoice_count?: number | null
           last_run_status?: string | null
+          last_scheduler_checked_at?: string | null
+          last_delivery_at?: string | null
+          last_delivery_status?: string | null
+          last_delivery_sent_count?: number | null
+          last_delivery_failed_count?: number | null
+          automation_health?: string | null
+          automation_error?: string | null
+          automation_activated_at?: string | null
           next_run_at?: string | null
           scope_region_id?: string | null
           scope_service_area_id?: string | null
@@ -24980,6 +25010,9 @@ export type Database = {
           error_message: string | null
           id: string
           invoice_count: number | null
+          sent_count: number | null
+          failed_count: number | null
+          delivery_status: string | null
           period_end: string | null
           period_start: string | null
           region_id: string | null
@@ -24996,6 +25029,9 @@ export type Database = {
           error_message?: string | null
           id?: string
           invoice_count?: number | null
+          sent_count?: number | null
+          failed_count?: number | null
+          delivery_status?: string | null
           period_end?: string | null
           period_start?: string | null
           region_id?: string | null
@@ -25011,6 +25047,9 @@ export type Database = {
           error_message?: string | null
           id?: string
           invoice_count?: number | null
+          sent_count?: number | null
+          failed_count?: number | null
+          delivery_status?: string | null
           period_end?: string | null
           period_start?: string | null
           region_id?: string | null

@@ -49,6 +49,13 @@ interface ScheduleConfig {
   last_run_error: string | null;
   last_run_invoice_count: number | null;
   next_run_at: string | null;
+  last_scheduler_checked_at: string | null;
+  last_delivery_at: string | null;
+  last_delivery_status: string | null;
+  last_delivery_sent_count: number | null;
+  last_delivery_failed_count: number | null;
+  automation_health: string | null;
+  automation_error: string | null;
 }
 
 const DEFAULT_CONFIG: ScheduleConfig = {
@@ -71,6 +78,13 @@ const DEFAULT_CONFIG: ScheduleConfig = {
   last_run_error: null,
   last_run_invoice_count: null,
   next_run_at: null,
+  last_scheduler_checked_at: null,
+  last_delivery_at: null,
+  last_delivery_status: null,
+  last_delivery_sent_count: null,
+  last_delivery_failed_count: null,
+  automation_health: null,
+  automation_error: null,
 };
 
 function ordinalSuffix(n: number): string {
@@ -90,7 +104,7 @@ export default function StatementScheduleConfig() {
       const { data, error } = await supabase
         .from("statement_schedule_configs")
         .select(
-          "id, is_auto_generate_enabled, is_auto_send_enabled, frequency, generation_day, send_mode, send_day, send_hour, statement_period_mode, custom_period_days, due_days_after_generation, timezone, scope_type, scope_region_id, scope_service_area_id, last_run_at, last_run_status, last_run_error, last_run_invoice_count, next_run_at",
+          "id, is_auto_generate_enabled, is_auto_send_enabled, frequency, generation_day, send_mode, send_day, send_hour, statement_period_mode, custom_period_days, due_days_after_generation, timezone, scope_type, scope_region_id, scope_service_area_id, last_run_at, last_run_status, last_run_error, last_run_invoice_count, next_run_at, last_scheduler_checked_at, last_delivery_at, last_delivery_status, last_delivery_sent_count, last_delivery_failed_count, automation_health, automation_error",
         )
         .order("created_at", { ascending: true })
         .limit(1)
@@ -106,7 +120,7 @@ export default function StatementScheduleConfig() {
       const { data, error } = await supabase
         .from("statement_schedule_run_log")
         .select(
-          "id, triggered_at, status, invoice_count, error_message, period_start, period_end, scope_type, scope_region_id, scope_service_area_id, regions(name), service_areas(name)",
+          "id, triggered_at, status, invoice_count, sent_count, failed_count, delivery_status, error_message, period_start, period_end, region_id, service_area_id, regions(name), service_areas(name)",
         )
         .order("triggered_at", { ascending: false })
         .limit(10);
@@ -148,14 +162,6 @@ export default function StatementScheduleConfig() {
         scope_region_id: config.scope_type === "region" ? config.scope_region_id : null,
         scope_service_area_id: config.scope_type === "service_area" ? config.scope_service_area_id : null,
       };
-
-      // Calculate next_run_at
-      const now = new Date();
-      let nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, config.generation_day, config.send_hour, 0, 0);
-      if (now.getDate() < config.generation_day) {
-        nextMonth = new Date(now.getFullYear(), now.getMonth(), config.generation_day, config.send_hour, 0, 0);
-      }
-      payload.next_run_at = config.is_auto_generate_enabled ? nextMonth.toISOString() : null;
 
       if (config.id) {
         const { error } = await supabase
@@ -216,14 +222,15 @@ export default function StatementScheduleConfig() {
           <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm space-y-2">
             <p className="font-medium text-foreground">Admin-controlled monthly driver statements</p>
             <p className="text-muted-foreground">
-              Use the switches below to turn auto-generate and auto-email on or off. Set Generation Day to
-              <strong> 8</strong> for the 8th of each month (Europe/London recommended). Changes apply after
-              <strong> Save Settings</strong>.
+              Use the switches below to turn auto-generate and auto-email on or off. Generation day, send hour,
+              timezone, and statement period all come from the saved settings below. Changes apply after
+              <strong> Save Settings</strong>. Scheduled delivery is controlled only by
+              <strong> Auto-Send to Drivers</strong>.
             </p>
             <p className="text-muted-foreground">
-              Manual generate → email also respects the template toggle on{" "}
-              <Link to="/invoice-templates" className="underline text-foreground">Invoice Templates</Link>
-              {" "}(<code className="text-xs">auto_email_enabled</code>).
+              The Invoice Templates toggle{" "}
+              <Link to="/invoice-templates" className="underline text-foreground">auto_email_enabled</Link>
+              {" "}applies to manual statement generation only. It does not turn scheduled Auto-Send on or off.
             </p>
           </div>
           {/* Toggles */}
@@ -524,11 +531,11 @@ export default function StatementScheduleConfig() {
         <Card>
           <CardContent className="py-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-              <Calendar className="h-4 w-4" /> Next Scheduled Run
+              <Calendar className="h-4 w-4" /> Next Scheduled Generation
             </div>
             <p className="font-medium text-foreground">
               {config.next_run_at
-                ? format(new Date(config.next_run_at), "dd MMM yyyy 'at' HH:mm")
+                ? `${format(new Date(config.next_run_at), "dd MMM yyyy 'at' HH:mm")} UTC`
                 : "Not scheduled"}
             </p>
           </CardContent>
@@ -536,28 +543,60 @@ export default function StatementScheduleConfig() {
         <Card>
           <CardContent className="py-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-              <CheckCircle className="h-4 w-4" /> Last Successful Run
+              <Clock className="h-4 w-4" /> Last Scheduled Execution
             </div>
             <p className="font-medium text-foreground">
-              {config.last_run_status === "success" && config.last_run_at
-                ? `${format(new Date(config.last_run_at), "dd MMM yyyy HH:mm")} — ${config.last_run_invoice_count} invoices`
-                : "No successful run yet"}
+              {config.last_scheduler_checked_at
+                ? format(new Date(config.last_scheduler_checked_at), "dd MMM yyyy HH:mm")
+                : "No scheduler check recorded yet"}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="py-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-              <AlertTriangle className="h-4 w-4" /> Last Failed Run
+              <CheckCircle className="h-4 w-4" /> Last Successful Generation
             </div>
             <p className="font-medium text-foreground">
-              {config.last_run_status === "failed" && config.last_run_at
-                ? format(new Date(config.last_run_at), "dd MMM yyyy HH:mm")
-                : "No failures"}
+              {(config.last_run_status === "success" || config.last_run_status === "partial") && config.last_run_at
+                ? `${format(new Date(config.last_run_at), "dd MMM yyyy HH:mm")} — ${config.last_run_invoice_count ?? 0} statements`
+                : "No successful generation yet"}
             </p>
-            {config.last_run_status === "failed" && config.last_run_error && (
-              <p className="text-xs text-destructive mt-1">{config.last_run_error}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+              <Send className="h-4 w-4" /> Last Email Provider Acceptance
+            </div>
+            <p className="font-medium text-foreground">
+              {config.last_delivery_status === "success" && config.last_delivery_at
+                ? `${format(new Date(config.last_delivery_at), "dd MMM yyyy HH:mm")} — ${config.last_delivery_sent_count ?? 0} accepted by the email provider`
+                : "No provider-accepted delivery run yet"}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+              <AlertTriangle className="h-4 w-4" /> Failed Or Awaiting Retry
+            </div>
+            <p className="font-medium text-foreground">
+              {config.last_delivery_failed_count ?? 0} failed
+            </p>
+            {(config.automation_error || config.last_run_error) && (
+              <p className="text-xs text-destructive mt-1">{config.automation_error || config.last_run_error}</p>
             )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+              <CheckCircle className="h-4 w-4" /> Automation Health
+            </div>
+            <p className="font-medium text-foreground">
+              {config.automation_health || "Not yet reported by the scheduler"}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -588,7 +627,7 @@ export default function StatementScheduleConfig() {
                     )}
                   </div>
                   <div className="flex items-center gap-3 text-muted-foreground">
-                    <span>{log.invoice_count ?? 0} invoices</span>
+                    <span>{log.invoice_count ?? 0} generated · {log.sent_count ?? 0} provider-accepted · {log.failed_count ?? 0} failed</span>
                     <span>{format(new Date(log.triggered_at), "dd MMM yyyy HH:mm")}</span>
                   </div>
                 </div>

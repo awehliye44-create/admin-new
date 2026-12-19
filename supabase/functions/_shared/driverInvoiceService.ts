@@ -12,7 +12,7 @@ import {
 } from "./driverInvoiceHtml.ts";
 import { buildDriverInvoicePdf, isBrandedDriverInvoicePdf } from "./driverInvoicePdf.ts";
 import { prepareDriverInvoiceHtmlForPdf } from "./driverInvoiceHtml.ts";
-import { formatResendFromAddress, sendResendEmail } from "./resendMail.ts";
+import { formatResendFromAddress, retrieveResendEmail, sendResendEmail } from "./resendMail.ts";
 
 const BUCKET = "driver-invoices";
 const LEGACY_BUCKET = "driver-statement-pdfs";
@@ -855,6 +855,32 @@ export async function sendDriverInvoiceEmail(
   if (!invoice) return { ok: false, error: "Invoice not found" };
   if (invoice.invoice_email_sent && !forceResend) return { ok: true };
 
+  // Provider acceptance already happened. Reconcile status and never send again.
+  if (!forceResend && typeof invoice.provider_message_id === "string" && invoice.provider_message_id) {
+    await reconcileAcceptedDriverInvoiceEmail(supabase, invoiceId, invoice.provider_message_id);
+    return { ok: true };
+  }
+
+  const { data: claim, error: claimError } = await supabase.rpc("claim_driver_invoice_email", {
+    p_invoice_id: invoiceId,
+    p_force: forceResend,
+  });
+  if (claimError) return { ok: false, error: claimError.message };
+  if (claim === "already_accepted") {
+    const { data: accepted } = await supabase
+      .from("invoices")
+      .select("provider_message_id")
+      .eq("id", invoiceId)
+      .maybeSingle();
+    if (accepted?.provider_message_id) {
+      await reconcileAcceptedDriverInvoiceEmail(supabase, invoiceId, accepted.provider_message_id);
+    }
+    return { ok: true };
+  }
+  if (claim !== "claimed") {
+    return { ok: false, error: claim === "in_flight" ? "email_send_in_flight" : "email_claim_failed" };
+  }
+
   const relinked = await relinkOrphanInvoiceDriver(
     supabase,
     invoice,
@@ -947,29 +973,40 @@ export async function sendDriverInvoiceEmail(
   });
 
   const now = new Date().toISOString();
-  if (!sendResult.ok) {
-    log("email_failed", { invoiceId, error: sendResult.message });
+  if (!sendResult.ok || !sendResult.id) {
+    const message = !sendResult.ok
+      ? sendResult.message
+      : "Email provider did not return an acceptance id";
+    log("email_failed", { invoiceId, error: message });
     await supabase.from("invoices").update({
       invoice_email_sent: false,
       invoice_email_status: "failed",
-      invoice_email_error: sendResult.message,
+      invoice_email_error: message,
     }).eq("id", invoiceId);
     await insertDeliveryLog(supabase, {
       invoice_id: invoiceId,
       sent_to_email: recipientEmail,
       delivery_status: "failed",
-      error_message: sendResult.message,
+      error_message: message,
     });
-    return { ok: false, error: sendResult.message };
+    return { ok: false, error: message };
   }
+
+  // Persist provider acceptance before marking Sent so a retry cannot send again.
+  await supabase.from("invoices").update({
+    provider_message_id: sendResult.id,
+    invoice_email_status: "accepted",
+    invoice_email_error: null,
+  }).eq("id", invoiceId);
 
   await supabase.from("invoices").update({
     status: "sent",
     sent_at: now,
     invoice_email_sent: true,
     invoice_email_sent_at: now,
-    invoice_email_status: "sent",
+    invoice_email_status: "accepted",
     invoice_email_error: null,
+    provider_message_id: sendResult.id,
   }).eq("id", invoiceId);
 
   await insertDeliveryLog(supabase, {
@@ -979,8 +1016,34 @@ export async function sendDriverInvoiceEmail(
     sent_at: now,
   });
 
-  log("email_sent", { invoiceId, invoiceNo: invoice.invoice_number });
+  log("email_sent", { invoiceId, invoiceNo: invoice.invoice_number, providerMessageId: sendResult.id });
   return { ok: true };
+}
+
+async function reconcileAcceptedDriverInvoiceEmail(
+  supabase: SupabaseClient,
+  invoiceId: string,
+  providerMessageId: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const status = await retrieveResendEmail(providerMessageId);
+  let emailStatus = "accepted";
+  if (status.ok && status.lastEvent) {
+    const event = status.lastEvent.toLowerCase();
+    if (event === "delivered") emailStatus = "delivered";
+    else if (event === "bounced" || event === "complained" || event === "failed") emailStatus = event;
+  }
+
+  await supabase.from("invoices").update({
+    status: "sent",
+    invoice_email_sent: true,
+    invoice_email_sent_at: now,
+    invoice_email_status: emailStatus,
+    invoice_email_error: emailStatus === "bounced" || emailStatus === "complained" || emailStatus === "failed"
+      ? `Provider reported ${emailStatus}`
+      : null,
+    provider_message_id: providerMessageId,
+  }).eq("id", invoiceId);
 }
 
 export async function previewDriverInvoiceHtml(
