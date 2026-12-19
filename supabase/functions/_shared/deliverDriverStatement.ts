@@ -254,15 +254,6 @@ export async function deliverDriverStatement(
         invoice_pdf_error: null,
       };
 
-      const markSent = options.markSent !== false;
-      if (markSent && (invoice.status === "draft" || invoice.status === "finalized")) {
-        updatePayload.status = "sent";
-        updatePayload.sent_at = new Date().toISOString();
-      }
-      if (options.sentByUserId) {
-        updatePayload.sent_by = options.sentByUserId;
-      }
-
       const { error: updateError } = await supabase
         .from("invoices")
         .update(updatePayload)
@@ -271,8 +262,21 @@ export async function deliverDriverStatement(
       if (updateError) {
         throw new Error(`Invoice update failed: ${updateError.message}`);
       }
+    }
 
-      invoice.status = (updatePayload.status as string) || invoice.status;
+    const markSent = options.markSent !== false;
+    if (markSent && (invoice.status === "draft" || invoice.status === "finalized")) {
+      const sentAt = new Date().toISOString();
+      const { error: sentError } = await supabase
+        .from("invoices")
+        .update({
+          status: "sent",
+          sent_at: invoice.sent_at ?? sentAt,
+          ...(options.sentByUserId ? { sent_by: options.sentByUserId } : {}),
+        })
+        .eq("id", invoice.id);
+      if (sentError) throw new Error(`Invoice update failed: ${sentError.message}`);
+      invoice.status = "sent";
     }
 
     if (pdfStoragePath) {

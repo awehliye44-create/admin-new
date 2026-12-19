@@ -8,6 +8,8 @@ import {
   type StatementScheduleInput,
 } from "../_shared/statementScheduleSSOT.ts";
 import { retrieveResendEmail } from "../_shared/resendMail.ts";
+import { publishStatementToDriverAccount } from "./lib/publishStatementToDriverAccount.ts";
+import { runAnnualStatementAutomation } from "./lib/annualStatementAutomation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -102,13 +104,10 @@ async function deliverAutomaticInvoice(
     if (!pdf.ok) return { ok: false, error: pdf.error ?? "pdf_failed" };
   }
 
-  if (!invoice.invoice_email_sent && !invoice.provider_message_id) {
-    const delivered = await deliverDriverStatement(supabase, invoiceId, {
-      regeneratePdf: false,
-      markSent: false,
-    });
-    if (!delivered.success) return { ok: false, error: delivered.error ?? "inbox_delivery_failed" };
-  }
+  const published = await publishStatementToDriverAccount(supabase, invoiceId);
+  if (!published.ok) return { ok: false, error: published.error ?? "portal_publish_failed" };
+
+  if (invoice.invoice_email_sent || invoice.provider_message_id) return { ok: true };
 
   const emailed = await sendDriverInvoiceEmail(supabase, invoiceId, false);
   if (!emailed.ok) {
@@ -265,6 +264,7 @@ Deno.serve(async (req) => {
           automation_activated_at: config.automation_activated_at ?? null,
         });
       }
+      results.push(await runAnnualStatementAutomation(supabase, now, true));
       return new Response(JSON.stringify({ results }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -502,6 +502,7 @@ Deno.serve(async (req) => {
                   error: pdfResult.error,
                 });
               }
+              await publishStatementToDriverAccount(supabase, inv.id);
 
             }
 
@@ -593,6 +594,8 @@ Deno.serve(async (req) => {
         results.push({ config_id: config.id, status: "failed", error: message });
       }
     }
+
+    results.push(await runAnnualStatementAutomation(supabase, now, false));
 
     return new Response(JSON.stringify({ results }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

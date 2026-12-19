@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
 import { Info } from "lucide-react";
+import { AnnualStatementAutomationCard } from "@/components/statements/AnnualStatementAutomationCard";
 
 type PeriodMode = "tax_year" | "calendar_year";
 
@@ -232,6 +233,8 @@ export default function AnnualTaxiReport() {
             . Platform commission is not shown on the statement.
           </AlertDescription>
         </Alert>
+
+        <AnnualStatementAutomationCard />
 
         <Card className="print:hidden">
           <CardHeader>
