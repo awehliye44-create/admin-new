@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
       .eq("driver_id", driver.id)
       .in("status", ["sent", "viewed", "finalized"])
       .order("period_end", { ascending: false })
-      .limit(50);
+      .limit(120);
 
     if (listError) throw listError;
 

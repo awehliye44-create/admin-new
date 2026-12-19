@@ -105,6 +105,8 @@ jobs:
             supabase/functions/scheduled-dispatch/lib/scheduledActivationTechnicalRecoveryLock.test.ts \
             supabase/tests/_shared/statementScheduleSSOT.test.ts \
             supabase/tests/_shared/autoGenerateStatementsLock.test.ts \
+            supabase/tests/_shared/annualStatementScheduleSSOT.test.ts \
+            supabase/tests/_shared/annualStatementAutomationLock.test.ts \
             supabase/tests/_shared/driverInvoiceEmailAcceptanceLock.test.ts
 
       # Re-runs vitest + Deno above (cheap). This job has no database: the PostgreSQL gates are NOT

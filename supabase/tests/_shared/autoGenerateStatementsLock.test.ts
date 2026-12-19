@@ -40,7 +40,8 @@ Deno.test("scheduled skip when next_run_at is in the future is the idempotency g
   assertStringIncludes(src, "generationDue");
   assertStringIncludes(src, "generateDriverInvoicePdfOnly");
   assertStringIncludes(src, "deliverDriverStatement");
-  assertStringIncludes(src, "markSent: false");
+  assertStringIncludes(src, "publishStatementToDriverAccount");
+  assertFalse(src.includes("markSent: false"));
   assertStringIncludes(src, "if (!invoice.pdf_storage_path)");
   assertFalse(src.includes("aggregateDriverInvoice(supabase, invoice"));
   assertStringIncludes(src, 'from("invoices")');

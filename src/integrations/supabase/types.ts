@@ -24879,6 +24879,84 @@ export type Database = {
           },
         ]
       }
+      annual_statement_schedule_configs: {
+        Row: {
+          id: string
+          is_auto_generate_enabled: boolean
+          is_auto_send_enabled: boolean
+          period_mode: string | null
+          generation_days_after_period_end: number | null
+          send_hour: number | null
+          timezone: string | null
+          automation_activated_at: string | null
+          last_scheduler_checked_at: string | null
+          last_run_at: string | null
+          last_run_status: string | null
+          last_run_error: string | null
+          last_run_invoice_count: number | null
+          last_delivery_at: string | null
+          last_delivery_status: string | null
+          last_delivery_sent_count: number | null
+          last_delivery_failed_count: number | null
+          next_run_at: string | null
+          automation_health: string | null
+          automation_error: string | null
+          created_at: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: string
+          is_auto_generate_enabled?: boolean
+          is_auto_send_enabled?: boolean
+          period_mode?: string | null
+          generation_days_after_period_end?: number | null
+          send_hour?: number | null
+          timezone?: string | null
+          automation_activated_at?: string | null
+          last_scheduler_checked_at?: string | null
+          last_run_at?: string | null
+          last_run_status?: string | null
+          last_run_error?: string | null
+          last_run_invoice_count?: number | null
+          last_delivery_at?: string | null
+          last_delivery_status?: string | null
+          last_delivery_sent_count?: number | null
+          last_delivery_failed_count?: number | null
+          next_run_at?: string | null
+          automation_health?: string | null
+          automation_error?: string | null
+          created_at?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          is_auto_generate_enabled?: boolean
+          is_auto_send_enabled?: boolean
+          period_mode?: string | null
+          generation_days_after_period_end?: number | null
+          send_hour?: number | null
+          timezone?: string | null
+          automation_activated_at?: string | null
+          last_scheduler_checked_at?: string | null
+          last_run_at?: string | null
+          last_run_status?: string | null
+          last_run_error?: string | null
+          last_run_invoice_count?: number | null
+          last_delivery_at?: string | null
+          last_delivery_status?: string | null
+          last_delivery_sent_count?: number | null
+          last_delivery_failed_count?: number | null
+          next_run_at?: string | null
+          automation_health?: string | null
+          automation_error?: string | null
+          created_at?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       statement_schedule_configs: {
         Row: {
           created_at: string
