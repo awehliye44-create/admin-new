@@ -14,8 +14,10 @@ import {
 import { VehicleChangeReviewDialog } from '@/components/vehicles/VehicleChangeReviewDialog';
 import { AdminVehicleEditDialog } from '@/components/vehicles/AdminVehicleEditDialog';
 import { AdminVehicleReasonDialog } from '@/components/vehicles/AdminVehicleReasonDialog';
+import { VehicleRegistrationPlate } from '@/components/vehicles/VehicleRegistrationPlate';
 import { supabase } from '@/integrations/supabase/client';
 import { adminLookupByIds, adminPageSelect } from '@/lib/adminPageGatedData';
+import { fetchCouncilLicences } from '@/lib/driverCouncilLicence';
 import {
   adminListVehicleChangeRequests,
   adminSuspendDriverVehicle,
@@ -101,9 +103,6 @@ function vehicleStatusBadge(vehicle: Vehicle) {
   return <Badge variant="secondary">Inactive</Badge>;
 }
 
-const displayPlate = (plate: string) =>
-  plate?.startsWith('DELETED-') ? 'Released' : plate;
-
 type VehicleChangeRequest = VehicleChangeRequestRow;
 
 function complianceBadge(summary: VehicleDocComplianceSummary | undefined) {
@@ -131,6 +130,7 @@ export default function Vehicles() {
   const [complianceByVehicle, setComplianceByVehicle] = useState<
     Map<string, VehicleDocComplianceSummary>
   >(new Map());
+  const [councilByDriver, setCouncilByDriver] = useState<Record<string, string | null>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingRequests, setIsLoadingRequests] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -195,6 +195,13 @@ export default function Vehicles() {
         driver: r.driver_id ? driverById.get(r.driver_id) ?? null : null,
       }));
       setVehicles(hydrated);
+
+      try {
+        setCouncilByDriver(await fetchCouncilLicences(driverIds));
+      } catch (councilErr) {
+        console.error('Error fetching vehicle licensing councils:', councilErr);
+        setCouncilByDriver({});
+      }
 
       try {
         const summaries = await adminVehicleDocumentComplianceSummaries(
@@ -377,6 +384,7 @@ export default function Vehicles() {
                   <TableRow>
                     <TableHead>Vehicle</TableHead>
                     <TableHead>License Plate</TableHead>
+                    <TableHead>Licensing council</TableHead>
                     <TableHead>Color</TableHead>
                     <TableHead>Driver</TableHead>
                     <TableHead>Status</TableHead>
@@ -391,7 +399,16 @@ export default function Vehicles() {
                       <TableCell className="font-medium">
                         {vehicle.year} {vehicle.make} {vehicle.model}
                       </TableCell>
-                      <TableCell>{displayPlate(vehicle.license_plate)}</TableCell>
+                      <TableCell>
+                        <VehicleRegistrationPlate registration={vehicle.license_plate} />
+                      </TableCell>
+                      <TableCell>
+                        {vehicle.driver_id && councilByDriver[vehicle.driver_id] ? (
+                          <span className="text-sm">{councilByDriver[vehicle.driver_id]}</span>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">Not recorded</span>
+                        )}
+                      </TableCell>
                       <TableCell>{vehicle.color}</TableCell>
                       <TableCell className="text-muted-foreground">
                         {vehicle.driver
