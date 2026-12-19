@@ -217,7 +217,7 @@ async function upsertInboxMessage(
 export async function deliverDriverStatement(
   supabase: SupabaseClient,
   invoiceId: string,
-  options: { regeneratePdf?: boolean; sentByUserId?: string | null } = {},
+  options: { regeneratePdf?: boolean; sentByUserId?: string | null; markSent?: boolean } = {},
 ): Promise<DeliverStatementResult> {
   const { invoice, driver } = await loadInvoiceBundle(supabase, invoiceId);
   let pdfStoragePath: string | null = invoice.pdf_storage_path;
@@ -254,7 +254,8 @@ export async function deliverDriverStatement(
         invoice_pdf_error: null,
       };
 
-      if (invoice.status === "draft" || invoice.status === "finalized") {
+      const markSent = options.markSent !== false;
+      if (markSent && (invoice.status === "draft" || invoice.status === "finalized")) {
         updatePayload.status = "sent";
         updatePayload.sent_at = new Date().toISOString();
       }

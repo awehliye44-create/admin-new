@@ -15,8 +15,15 @@ Deno.test("auto-generate-statements consumes shared invoice aggregation; no PS d
   assertStringIncludes(src, "buildInvoiceItems");
   assertStringIncludes(src, "assertCronOrServiceRoleAuth");
   assertStringIncludes(src, "statement_schedule_configs");
-  assertStringIncludes(src, "next_run_at");
-  assertStringIncludes(src, 'if (config.next_run_at && new Date(config.next_run_at) > now)');
+  assertStringIncludes(src, "resolveStatementAutomationDecision");
+  assertStringIncludes(src, "statementScheduleSSOT");
+  assertStringIncludes(src, "sendDriverInvoiceEmail");
+  assertStringIncludes(src, "try_claim_statement_automation");
+  assertStringIncludes(src, "auto_delivery_requested");
+  assertStringIncludes(src, "automation_activated_at");
+  assertStringIncludes(src, "periodAlreadyGenerated");
+  assertStringIncludes(src, "dry_run");
+  assertStringIncludes(src, "controlled_delivery_test");
   assertEquals(src.includes('gte("created_at", periodStart)'), false);
   assertEquals(src.includes('lte("created_at", periodEnd'), false);
   assertFalse(src.includes(".from(\"payment_sessions\")"));
@@ -30,9 +37,12 @@ Deno.test("scheduled skip when next_run_at is in the future is the idempotency g
   const src = await Deno.readTextFile(
     new URL("../../functions/auto-generate-statements/index.ts", import.meta.url),
   );
-  assertStringIncludes(src, "continue; // Not time yet");
+  assertStringIncludes(src, "generationDue");
   assertStringIncludes(src, "generateDriverInvoicePdfOnly");
   assertStringIncludes(src, "deliverDriverStatement");
+  assertStringIncludes(src, "markSent: false");
+  assertStringIncludes(src, "if (!invoice.pdf_storage_path)");
+  assertFalse(src.includes("aggregateDriverInvoice(supabase, invoice"));
   assertStringIncludes(src, 'from("invoices")');
   assertStringIncludes(src, 'from("invoice_items")');
   assertStringIncludes(src, 'from("statement_runs")');
@@ -42,8 +52,8 @@ Deno.test("email/PDF boundaries: PDF via shared service; handler does not import
   const src = await Deno.readTextFile(
     new URL("../../functions/auto-generate-statements/index.ts", import.meta.url),
   );
-  assertFalse(src.includes("resendMail"));
-  assertFalse(src.includes("sendResend"));
+  assertStringIncludes(src, "retrieveResendEmail");
+  assertFalse(src.includes("sendResendEmail"));
   assertStringIncludes(src, "is_auto_send_enabled");
   assertStringIncludes(src, "deliverDriverStatement");
   assertStringIncludes(src, 'status: "draft"');
