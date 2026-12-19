@@ -119,6 +119,7 @@ const TRIP_HISTORY_COLUMNS = [
   'invoice_email_sent_at', 'invoice_email_status', 'invoice_email_error', 'invoice_pdf_error',
   'invoice_total_paid_pence', 'invoice_regenerated_at', 'invoice_payment_classification',
   'invoice_paid_pence', 'invoice_outstanding_pence', 'invoice_delivery_eligible',
+  'vehicle_registration_snapshot', 'licensing_council_snapshot', 'licensing_council_verified',
 ];
 
 export type TripHistoryStatusFilter =
