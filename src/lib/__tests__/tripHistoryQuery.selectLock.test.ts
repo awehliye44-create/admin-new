@@ -13,8 +13,14 @@ const SOURCE = readFileSync(
 
 describe('tripHistoryQuery select lock', () => {
   it('selects airport_charge_pence alongside tip stamps (no schema migration)', () => {
-    expect(SOURCE).toMatch(/tip_pence,\s*tip_amount_pence,\s*airport_charge_pence/);
+    expect(SOURCE).toMatch(/['"]tip_pence['"],\s*['"]tip_amount_pence['"],\s*['"]airport_charge_pence['"]/);
     expect(SOURCE).toMatch(/accepted_commission_percent/);
     expect(SOURCE).toMatch(/driver_tier_commission_percent/);
+  });
+
+  it('selects preserved vehicle registration and licensing council snapshots', () => {
+    expect(SOURCE).toContain('vehicle_registration_snapshot');
+    expect(SOURCE).toContain('licensing_council_snapshot');
+    expect(SOURCE).toContain('licensing_council_verified');
   });
 });

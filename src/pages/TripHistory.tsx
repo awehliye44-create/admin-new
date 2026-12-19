@@ -38,7 +38,7 @@ import { useRegions } from '@/hooks/useRegions';
 import { useServiceAreas as useSharedServiceAreas } from '@/hooks/useServiceAreas';
 import { 
   History, Loader2, Search, RefreshCw, MapPin, Phone,
-  CheckCircle, Route, DollarSign, Clock,
+  CheckCircle, Route, DollarSign, Clock, Download,
   Navigation, User, Car, Globe, Settings2, AlertTriangle, Briefcase
 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -105,6 +105,9 @@ import { tripHistoryStatusLabel, pickPrimaryPaymentSession } from '../../shared/
 import { tripHistoryOutcomeBadge } from '@/lib/tripHistoryOutcomeBadge';
 import { useTripLocationEvidence } from '@/hooks/useTripLocationEvidence';
 import { TripLocationEvidencePanel } from '@/components/trips/TripLocationEvidencePanel';
+import { TripLicensingDetails } from '@/components/trips/TripLicensingDetails';
+import { BookingRegisterDialog } from '@/components/trips/BookingRegisterDialog';
+import { VehicleRegistrationPlate } from '@/components/vehicles/VehicleRegistrationPlate';
 import {
   EVIDENCE_ACTION_META,
   PASSENGER_MARKER_COLOR,
@@ -391,6 +394,9 @@ interface CompletedTrip {
     driver_code: string | null;
     region_id: string | null;
   } | null;
+  vehicle_registration_snapshot?: string | null;
+  licensing_council_snapshot?: string | null;
+  licensing_council_verified?: boolean | null;
   /** Joined from service_areas → regions for currency resolution */
   service_area_join?: {
     region_id?: string | null;
@@ -457,6 +463,7 @@ export default function TripHistory() {
 
   // Dialog states
   const [isViewOpen, setIsViewOpen] = useState(false);
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<CompletedTrip | null>(null);
   const [tripStops, setTripStops] = useState<TripStop[]>([]);
   const [isLoadingStops, setIsLoadingStops] = useState(false);
@@ -1186,7 +1193,9 @@ export default function TripHistory() {
       trip.passenger_phone?.includes(debouncedSearchQuery) ||
       trip.pickup_address?.toLowerCase().includes(q) ||
       trip.driver?.first_name?.toLowerCase().includes(q) ||
-      trip.driver?.last_name?.toLowerCase().includes(q);
+      trip.driver?.last_name?.toLowerCase().includes(q) ||
+      trip.vehicle_registration_snapshot?.toLowerCase().includes(q) ||
+      trip.licensing_council_snapshot?.toLowerCase().includes(q);
     
     // Region filter — trip service area (SSOT) with driver region fallback
     if (selectedRegionId !== 'all') {
@@ -1454,6 +1463,10 @@ export default function TripHistory() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={() => setIsRegisterOpen(true)}>
+              <Download className="h-4 w-4 mr-2" />
+              Export Records
+            </Button>
             <Button variant="outline" onClick={() => fetchData()} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
               Refresh
@@ -1513,6 +1526,8 @@ export default function TripHistory() {
                   <TableHead>Passenger</TableHead>
                   <TableHead>Route</TableHead>
                   <TableHead>Driver</TableHead>
+                  <TableHead>Vehicle</TableHead>
+                  <TableHead>Licensing council</TableHead>
                   <TableHead>Stops</TableHead>
                   <TableHead>Distance</TableHead>
                   <TableHead>Payable / Captured</TableHead>
@@ -1591,6 +1606,17 @@ export default function TripHistory() {
                       ) : (
                         <span className="text-muted-foreground text-sm">N/A</span>
                       )}
+                    </TableCell>
+                    <TableCell>
+                      <VehicleRegistrationPlate registration={trip.vehicle_registration_snapshot} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="text-sm">
+                        <div>{trip.licensing_council_snapshot || 'Not recorded'}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {trip.licensing_council_verified ? 'Verified' : 'Not verified'}
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
@@ -1740,6 +1766,8 @@ export default function TripHistory() {
           )}
         </CardContent>
       </Card>
+
+      <BookingRegisterDialog open={isRegisterOpen} onOpenChange={setIsRegisterOpen} />
 
       {/* Trip Details Dialog */}
       <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
@@ -1960,6 +1988,8 @@ export default function TripHistory() {
                       </div>
                     </div>
                   )}
+
+                  <TripLicensingDetails tripId={selectedTrip.id} />
 
                   {/* Route Stops */}
                   <div className="space-y-2">
