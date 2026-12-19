@@ -286,6 +286,10 @@ Deno.serve(async (req) => {
 
       if (!decision.generationDue && !decision.deliveryDue) {
         await reconcileAutomaticEmailDelivery(supabase, config.id);
+        await supabase.from("statement_schedule_configs").update({
+          automation_health: "healthy",
+          automation_error: null,
+        }).eq("id", config.id);
         results.push({ config_id: config.id, status: "skipped", reason: decision.reason });
         continue;
       }
