@@ -49,6 +49,12 @@ describe('vehicle list authorized read + compliance summary lock', () => {
     expect(vehicles).toContain('adminVehicleDocumentComplianceSummaries');
     expect(vehicles).toContain('adminListVehicleChangeRequests');
     expect(vehicles).toContain('Documents');
+    expect(vehicles).toContain('VehicleRegistrationPlate');
+    expect(vehicles).toContain('registration={vehicle.license_plate}');
+    expect(vehicles).toContain('Licensing council');
+    expect(vehicles).toContain('fetchCouncilLicences');
+    expect(vehicles).toContain('councilByDriver[vehicle.driver_id]');
+    expect(vehicles).not.toContain('licensing_council_snapshot');
     expect(vehicles).not.toMatch(/\.from\(\s*['"]vehicles['"]\s*\)/);
     expect(vehicles).not.toMatch(/\.from\(\s*['"]vehicle_change_requests['"]\s*\)/);
     expect(lib).toContain('admin_list_vehicle_change_requests');
